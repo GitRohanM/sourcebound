@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sourcebound-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    envVars:
+      - key: SOURCEBOUND_API_DATABASE_URL
+        sync: false
+      - key: SOURCEBOUND_API_ORIGINS
+        sync: false
+      - key: SOURCEBOUND_API_PUBLIC
+        value: "true"
+      - key: SOURCEBOUND_API_GEMINI_FREE_VERIFIED
+        value: "false"
+      - key: SOURCEBOUND_API_GROQ_FREE_VERIFIED
+        value: "false"

@@ -24,7 +24,7 @@ function Response({ entry, live, released }: { entry: Entry; live: boolean; rele
     </div>
     <h2>{turn.query.question}</h2>
     <p className="scope">{turn.query.document_ids?.map(pageTitle).join(" · ")} · {turn.query.expected_revision.slice(0, 12)}</p>
-    <Answer {...entry} />
+    <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} />
   </article>;
 }
 

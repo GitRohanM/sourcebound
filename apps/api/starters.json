@@ -1,0 +1,10 @@
+{
+  "dev-01": "In the handling-errors example, what status and detail does the missing item produce?",
+  "dev-02": "Two parts of one request use the same sub-dependency. How often does it run by default?",
+  "dev-03": "Which Depends argument makes a dependency run again instead of reusing its value?",
+  "dev-04": "My endpoint returns an object with extra fields. How can I restrict which fields reach the client?",
+  "dev-05": "What value does the FastAPI SSE implementation set for X-Accel-Buffering, and why?",
+  "dev-06": "In FastAPI’s POST chat stream example, which response class streams events, and which exception should I handle to customize invalid request body errors?",
+  "dev-07": "In FastAPI’s POST chat stream example, which response class streams events, and which exception should I handle to customize invalid request body errors?",
+  "dev-08": "What Redis eviction policy and memory limit does the sub-dependency tutorial configure for its cache?"
+}

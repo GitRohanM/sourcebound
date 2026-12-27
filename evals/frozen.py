@@ -31,7 +31,7 @@ def metadata():
         "encoder": FIXTURE,
         "dimensions": DIM,
         "settings": SETTINGS,
-        "encoder_code": digest((ROOT / "ingestion/encoders.py").read_text(encoding="utf8")),
+        "encoder_code": digest((ROOT / "retrieval/encoders.py").read_text(encoding="utf8")),
         "commit": COMMIT,
         "revision": REVISION,
     }

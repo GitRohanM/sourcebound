@@ -4,7 +4,6 @@ import manifest from "../../../fixtures/manifest.json" with { type: "json" };
 import report from "../public/benchmarks/development.json" with { type: "json" };
 
 const api = "http://127.0.0.1:8198";
-const base = "http://127.0.0.1:4173";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
 
 async function snapshot(page: Page, name: string) {
@@ -14,12 +13,12 @@ async function snapshot(page: Page, name: string) {
   }
 }
 
-test("all six static routes work without external traffic", async ({ page }) => {
+test("all six static routes work without external traffic", async ({ page, baseURL }) => {
   const external: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
-    if (new URL(route.request().url()).origin === base) return route.continue();
+    if (new URL(route.request().url()).origin === baseURL) return route.continue();
     external.push(route.request().url());
     return route.abort();
   });
@@ -86,10 +85,10 @@ test("keyboard citations open exact quotes and preserve the original scope after
   expect(traffic).toEqual([]);
 });
 
-test("internal navigation keeps the chosen mode and loads exported route data", async ({ page }) => {
+test("internal navigation keeps the chosen mode and loads exported route data", { tag: "@live" }, async ({ page, baseURL }) => {
   const missing: string[] = [];
   page.on("response", response => {
-    if (response.url().startsWith(base) && response.status() >= 400) missing.push(response.url());
+    if (new URL(response.url()).origin === baseURL && response.status() >= 400) missing.push(response.url());
   });
   await page.route(api + "/**", route => route.abort());
   await page.goto("/");
@@ -114,7 +113,8 @@ test("reports from a different revision are withheld", async ({ page }) => {
   await expect(page.getByText(/Time to final event/)).toHaveCount(0);
 });
 
-test("live Markdown cannot load images, inject HTML or create external citation links", async ({ page }) => {
+test("live Markdown cannot load images, inject HTML or create external citation links", { tag: "@live" }, async ({ page, baseURL }) => {
+  const base = baseURL!;
   const requests: string[] = [];
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -145,7 +145,8 @@ test("live Markdown cannot load images, inject HTML or create external citation 
   expect(requests).toEqual([]);
 });
 
-test("live selection pins each scope, marks incomplete output and never resubmits", async ({ page }) => {
+test("live selection pins each scope, marks incomplete output and never resubmits", { tag: "@live" }, async ({ page, baseURL }) => {
+  const base = baseURL!;
   const calls: string[] = [];
   const submitted: { document_ids: string[]; expected_revision: string; history: unknown[] }[] = [];
   let release: () => void;
@@ -202,6 +203,27 @@ test("live selection pins each scope, marks incomplete output and never resubmit
   expect(submitted).toHaveLength(6);
 });
 
+if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
+  test("signed-out replay cannot submit questions even when Live is selected", async ({ page, baseURL }) => {
+    const unexpected: string[] = [];
+    await page.route("**/*", route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (["GET", "HEAD"].includes(request.method()) && url.origin === baseURL &&
+          !/^\/(api\/|ready|health)/.test(url.pathname)) return route.continue();
+      unexpected.push(request.url());
+      return route.abort();
+    });
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Ask live" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Open replay" }).click();
+    await page.getByRole("tab", { name: "Live" }).click();
+    await expect(page.getByRole("status")).toContainText("unavailable in this build");
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    expect(unexpected).toEqual([]);
+  });
+}
+
 test("unavailable API leaves the recorded example usable", async ({ page }) => {
   await page.route(api + "/**", route => route.abort());
   await page.goto("/chat/");
@@ -212,7 +234,7 @@ test("unavailable API leaves the recorded example usable", async ({ page }) => {
 });
 
 if (process.env.SOURCEBOUND_E2E_LOCAL === "1") {
-  test("real fixture API answers then refuses after removing the error page", async ({ page }) => {
+  test("real fixture API answers then refuses after removing the error page", { tag: "@live" }, async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Ask live" }).click();
     await expect(page.getByText("2 of 20 selected")).toBeVisible();

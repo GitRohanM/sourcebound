@@ -238,6 +238,8 @@ class Workflow:
                         "claims": emitted,
                         "first_claim_ms": first_claim_ms,
                         "provider": state.get("provider", self.model.mode),
+                        "encoder": scope.encoder,
+                        "models": getattr(self.model, "models", [self.model.mode]),
                         "usage": vars(self.model.usage),
                         "timings_ms": timings,
                         "total_ms": round(1000 * (perf_counter() - start)),

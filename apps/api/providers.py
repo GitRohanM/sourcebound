@@ -3,16 +3,17 @@
 import asyncio
 import json
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from ingestion.corpus import MANIFEST
-from ingestion.encoders import COMPARATOR, DIM, unit_vector
+from retrieval.encoders import COMPARATOR, DIM, unit_vector
 
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
+from .starters import STARTERS
 
 
 class Settings(BaseSettings):
@@ -20,6 +21,8 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     corrective: bool = False
+    public: bool = False
+    visitor_requests: int = Field(default=20, ge=1, le=60)
     gemini_free_verified: bool = False
     groq_free_verified: bool = False
     gemini_key: SecretStr | None = None
@@ -31,10 +34,19 @@ class Settings(BaseSettings):
     @field_validator("origins")
     @classmethod
     def explicit_origins(cls, origins):
-        if any(
-            "*" in origin or not origin.startswith(("https://", "http://")) for origin in origins
-        ):
-            raise ValueError("Use explicit frontend origins")
+        for origin in origins:
+            url = urlsplit(origin)
+            if (
+                not url.hostname
+                or url.username is not None
+                or url.scheme not in ("http", "https")
+                or origin != f"{url.scheme}://{url.netloc}"
+                or "*" in origin
+                or any(c.isspace() for c in origin)
+                or url.port == 0
+                or (url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost", "::1"))
+            ):
+                raise ValueError("Use explicit HTTPS or loopback frontend origins")
         return origins
 
 
@@ -110,7 +122,7 @@ TOPICS = {
     "dev-07": [STREAM, VALIDATION],
     "dev-08": ["the Redis eviction policy and memory limit"],
 }
-EXAMPLES = {normalize(c["question"]): TOPICS[c["id"]] for c in MANIFEST["cases"]}
+EXAMPLES = {normalize(question): TOPICS[key] for key, question in STARTERS.items()}
 EXAMPLES[
     normalize(
         "In FastAPI's POST chat stream example, which response class streams events, "
@@ -173,6 +185,7 @@ class Live:
         self.store = store
         self.fallback = bool(settings.groq_free_verified and settings.groq_key)
         self.usage = Usage()
+        self.models = []
         self.blocked = False
 
     async def reserve(self, cost):
@@ -211,6 +224,7 @@ class Live:
         await self.reserve(len(text.encode()) + 128)
         try:
             async with asyncio.timeout(self.settings.timeout), self.google() as client:
+                self.models.append(encoder)
                 response = await client.models.embed_content(
                     model=encoder,
                     contents=text,
@@ -247,8 +261,10 @@ class Live:
                         timeout=self.settings.timeout,
                         max_retries=0,
                     ) as client:
+                        model = "openai/gpt-oss-120b"
+                        self.models.append(model)
                         result = await client.chat.completions.create(
-                            model="openai/gpt-oss-120b",
+                            model=model,
                             temperature=0,
                             max_completion_tokens=3072,
                             messages=[
@@ -261,8 +277,10 @@ class Live:
                     raw = result.choices[0].message.content
                 else:
                     async with self.google() as client:
+                        model = "gemini-helium" if generation else "gemini-3.5-flash-lite"
+                        self.models.append(model)
                         result = await client.models.generate_content(
-                            model="gemini-helium" if generation else "gemini-3.5-flash-lite",
+                            model=model,
                             contents=prompt,
                             config=types.GenerateContentConfig(
                                 system_instruction=system,

@@ -8,13 +8,12 @@ from pgvector.psycopg import register_vector_async
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from ingestion.corpus import MANIFEST, digest, symbols
-from ingestion.encoders import FIXTURE, Encoder, unit_vector
-from ingestion.store import select_hits
+from retrieval.corpus import digest, symbols
+from retrieval.encoders import FIXTURE, Encoder, unit_vector
+from retrieval.ranking import select_hits
 
 from .contracts import Document, Documents, Passage, Query
-
-PUBLIC = frozenset(item["question"] for item in MANIFEST["cases"])
+from .starters import PUBLIC
 
 
 @dataclass(frozen=True)

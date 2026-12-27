@@ -2,7 +2,9 @@
 
 Sourcebound is a documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage behind it. When the selected pages leave a gap, the assistant explains what it could not verify.
 
-**Phase 5** — The [static site](docs/phase-5.md) includes chat, a source browser, benchmarks, an architecture walkthrough and an about page. Replay uses the two-scope starter fixture. The [comparison runner](docs/phase-4.md) produces [development measurements](apps/web/public/benchmarks/development.json). Human review and a budgeted live comparison are pending, so corrective search is off by default.
+**Phase 6** — The [release guide](docs/phase-6.md) covers the local replay build, isolated Docker rehearsal and rollback. The [six-page site](docs/phase-5.md) works without credentials. Public live requests are disabled. Hosting, account eligibility and human review are pending.
+
+The fixture indexes 20 English FastAPI pages and 249 passages from [FastAPI commit a2041ab](https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde). The corpus revision is `fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36` with encoder `fixture-words-v3`. In the [offline development comparison](apps/web/public/benchmarks/development.json), 29 retries changed zero outputs and added 15.006 ms to the median paired completion time across 40 cases. Corrective search stays off by default. Answer quality and live provider cost remain unmeasured.
 
 ## Try the static site
 
@@ -16,6 +18,20 @@ npm run preview
 ```
 
 Open [Sourcebound](http://127.0.0.1:4173/), inspect both citations, then try **Streaming only**. See [Phase 5](docs/phase-5.md) for live mode and browser checks.
+
+## Verify a release locally
+
+With Docker, uv, Python 3.12 and Node 24, run from the repository root. Assembly creates a static site and release record under `data/releases/` and a local API image. It makes no deployment. Use the directory printed by assembly for both checks.
+
+```powershell
+npm --prefix apps/web ci
+uv run --locked --all-extras python -m scripts.release assemble
+$archive = 'data/releases/<printed-directory-name>'
+uv run --locked --all-extras python -m scripts.release verify $archive
+uv run --locked --all-extras python -m scripts.rehearse --restore $archive
+```
+
+The [walkthrough instructions](docs/phase-6.md#record-the-walkthrough) reproduce the identifier lookup, exact passages, refusal and benchmark decision. The [rollback procedure](docs/phase-6.md#restore-a-compatible-release) explains what to retain with each build.
 
 ## Compare the three workflows
 
@@ -44,7 +60,16 @@ uv run --locked --all-extras pytest -q
 uv run --locked --all-extras python -m evals run
 ```
 
-See [Phase 2 evaluation and human review](docs/phase-2.md) for the scope failure demonstration, score definitions, review instructions and the static benchmark page.
+### Reproduce the rejected page filter
+
+On the local test database above, the first command deliberately removes `and p.source = any(pages)` from `hybrid_candidates` inside a transaction. D31 then returns evidence outside the selected pages. The check fails with `ScopeLeak: Scope or revision leak in D31` and rolls back automatically. The second command exercises the restored predicate before ranking candidates.
+
+```powershell
+uv run --locked --all-extras python -m evals scope-control
+uv run --locked --all-extras python -m evals run
+```
+
+The restored query passed 120 searches and 16 literal checks with zero scope leaks. CI requires both the expected failure and the passing rerun. See [Phase 2](docs/phase-2.md) for the review protocol and score definitions.
 
 ## Run the local pilot
 
