@@ -83,6 +83,8 @@ def report(dev, split, reviewed, traces):
                 p.read_text(encoding="utf8")
                 for p in [
                     ROOT / "ingestion/store.py",
+                    ROOT / "retrieval/ranking.py",
+                    ROOT / "retrieval/corpus.py",
                     *sorted((ROOT / "supabase/migrations").glob("*.sql")),
                 ]
             ]

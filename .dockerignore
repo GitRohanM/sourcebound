@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!apps/api/*.py
+!apps/api/starters.json
+!retrieval/*.py
+apps/api/export.py
+**/__pycache__
+**/*.pyc

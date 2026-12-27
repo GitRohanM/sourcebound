@@ -23,6 +23,8 @@ PILOT = ("D01", "D14", "D24", "D31", "D36")
 VERSIONED = (
     "apps/api/*.py",
     "ingestion/*.py",
+    "retrieval/*.py",
+    "apps/api/starters.json",
     "evals/compare/*.py",
     "evals/dataset.py",
     "supabase/migrations/*.sql",
@@ -259,7 +261,7 @@ def publish(report: Report):
     print("Published", path)
 
 
-def replay(run, folder, case_id, variant):
+def approved_replay(run, folder, case_id, variant):
     if run.stage == "heldout":
         raise ValueError("Private replays are forbidden")
     dev = load_development()
@@ -280,15 +282,19 @@ def replay(run, folder, case_id, variant):
         raise ValueError(
             "Replay requires a supported answer or correct refusal and release approval"
         )
-    payload = {
+    return {
         "version": 1,
         "mode": "replay",
         "run_id": run.id,
         "case_id": case_id,
         "variant": variant,
         "question": query.question,
-        "document_ids": scope.pages,
+        "document_ids": list(scope.pages),
         "revision": scope.revision,
         "events": [e.model_dump(mode="json") for e in result.events],
     }
+
+
+def replay(run, folder, case_id, variant):
+    payload = approved_replay(run, folder, case_id, variant)
     write(PUBLIC.parent / "replays" / f"{case_id}-{variant}.json", payload)

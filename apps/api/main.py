@@ -19,6 +19,7 @@ from psycopg_pool import PoolTimeout
 from .contracts import Documents, Event, Health, Query
 from .database import Scope, Store
 from .providers import Fixture, Live, Settings
+from .starters import PUBLIC
 from .workflow import Workflow
 
 MAX_BYTES = 16384
@@ -59,6 +60,8 @@ class RequestLimit:
 
 def create_app(settings=None, *, store=None, model_factory=None):
     config = settings or Settings()
+    if config.public and (config.gemini_free_verified or config.groq_free_verified):
+        raise ValueError("Public hosting currently permits the starter fixture only")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -118,14 +121,25 @@ def create_app(settings=None, *, store=None, model_factory=None):
 
     async def resolve(query: Query, request: Request, response: Response):
         origin = request.headers.get("origin")
-        if origin and origin not in config.origins:
+        if (config.public or origin is not None) and origin not in config.origins:
             raise HTTPException(403, "Origin not allowed")
+        if config.public and (
+            query.question not in PUBLIC
+            or any(turn.question not in PUBLIC for turn in query.history)
+        ):
+            raise HTTPException(403, "Public demo accepts only starter questions")
         now = monotonic()
-        while started and started[0] <= now - 60:
+        # Single worker. Keep at most 60 short-lived process-local keys, never raw addresses.
+        visitor = hash(request.client.host if request.client else "")
+        while started and started[0][0] <= now - 60:
             started.popleft()
-        if slots.locked() or len(started) >= 60:
+        if (
+            slots.locked()
+            or len(started) >= 60
+            or sum(owner == visitor for _, owner in started) >= config.visitor_requests
+        ):
             raise HTTPException(429, "Request limit reached")
-        started.append(now)
+        started.append((now, visitor))
         async with slots:
             docs, encoder = await catalog()
             if query.expected_revision != docs.revision:

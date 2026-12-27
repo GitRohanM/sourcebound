@@ -1,0 +1,44 @@
+-- Read-only. Run as the administrator, never as the serving login.
+do $$
+declare
+    visitor text;
+    rel record;
+    fn record;
+    api constant text := 'sourcebound_api';
+begin
+    if not has_schema_privilege(api, 'sourcebound', 'usage')
+       or has_schema_privilege(api, 'sourcebound', 'create')
+       or not has_table_privilege(api, 'sourcebound.ready_documents', 'select')
+       or exists (select from pg_roles where rolname = api
+                  and (rolsuper or rolcreaterole or rolcreatedb or rolbypassrls or rolcanlogin))
+    then raise exception 'Unexpected API role privileges'; end if;
+
+    for visitor in select rolname from pg_roles where rolname in ('anon','authenticated') loop
+        if has_schema_privilege(visitor, 'sourcebound', 'usage,create')
+            or pg_has_role(visitor, api, 'member')
+        then raise exception 'Visitor role % has private schema access', visitor; end if;
+    end loop;
+    for rel in select oid,relname from pg_class where relnamespace='sourcebound'::regnamespace
+               and relkind in ('r','v','m','p') loop
+        if has_table_privilege(api, rel.oid, 'insert,update,delete,truncate,references,trigger')
+           or (rel.relname <> 'ready_documents' and has_table_privilege(api, rel.oid, 'select'))
+           or exists (select from pg_roles where rolname in ('anon','authenticated')
+                      and has_table_privilege(rolname, rel.oid, 'select,insert,update,delete,truncate,references,trigger'))
+        then raise exception 'Unexpected grants on %', rel.relname; end if;
+    end loop;
+    for fn in select oid,proname,prosecdef,proconfig from pg_proc
+              where pronamespace='sourcebound'::regnamespace loop
+        if has_function_privilege(api, fn.oid, 'execute') <> (fn.proname in ('api_search','reserve_call'))
+           or exists (select from pg_roles where rolname in ('anon','authenticated')
+                      and has_function_privilege(rolname, fn.oid, 'execute'))
+           or (fn.prosecdef and not coalesce(fn.proconfig && array[
+               'search_path=pg_catalog, sourcebound, extensions, pg_temp',
+               'search_path=pg_catalog, sourcebound, pg_temp'], false))
+        then raise exception 'Unexpected grants or definer path on %', fn.proname; end if;
+    end loop;
+end $$;
+
+select pg_database_size(current_database()) as database_bytes,
+       sum(pg_total_relation_size(oid))::bigint as schema_bytes_including_indexes,
+       sum(pg_indexes_size(oid))::bigint as index_bytes
+from pg_class where relnamespace = 'sourcebound'::regnamespace and relkind in ('r','m');
