@@ -22,6 +22,7 @@ from ingestion.store import active, connect, publish, stage
 ROUTE = "/api/v1/query/stream"
 SCENARIO = MANIFEST["cases"][5]
 TRACE = Path(__file__).parents[1] / "fixtures/phase-3-traces.json"
+DEMO = TRACE.with_name("walkthrough.json")
 
 
 class BrokenGrader(Fixture):
@@ -114,6 +115,13 @@ async def walkthrough(url):
         assert "invalid request bodies" in partial[-1]["message"]
         assert all(e["type"] != "claim" for e in partial)
         assert len(store.cache) == 1
+        # Only the two public starter scopes. Never record arbitrary API traffic.
+        demo = {"question": query["question"], "revision": rev}
+        for name, events in (("both", both), ("streaming", partial)):
+            assert events[0]["mode"] == "fixture"
+            anonymous_id = ("a" if name == "both" else "b") * 32
+            demo[name] = [{**event, "request_id": anonymous_id} for event in events]
+        check_snapshot(DEMO, demo)
         for case in MANIFEST["cases"]:
             body = {"question": case["question"], "expected_revision": rev}
             if case["scope"] is not None:
@@ -190,3 +198,32 @@ def test_disposable_walkthrough(monkeypatch):
     if os.getenv("SOURCEBOUND_RECORD_TRACES") == "1":
         TRACE.write_text(json.dumps(traces, indent=2) + "\n", encoding="utf8")
     assert traces == json.loads(TRACE.read_text(encoding="utf8"))
+
+
+def check_snapshot(path, content):
+    if os.getenv("SOURCEBOUND_RECORD_WALKTHROUGH") == "1":
+        path.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+    assert json.loads(path.read_text(encoding="utf8")) == content
+
+
+def test_web_manifest():
+    from ingestion.store import prepare
+
+    pages = read_pages()
+    snapshot = {
+        "revision": prepare(pages, Encoder()).revision,
+        "documents": [
+            {
+                "id": page.source,
+                "title": page.title,
+                "url": page.url,
+                "chunks": len(page.passages),
+                "headings": [
+                    {"title": title, "anchor": anchor}
+                    for title, anchor in dict.fromkeys((p.heading, p.anchor) for p in page.passages)
+                ],
+            }
+            for page in pages
+        ],
+    }
+    check_snapshot(TRACE.with_name("manifest.json"), snapshot)

@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useReducer, useRef, useState } from "react";
+import { ArrowUp, Bot, CirclePlay, FileText, Square } from "lucide-react";
+import { Answer } from "@/components/answer";
+import { origin, useDocuments, useMode } from "@/components/live";
+import { Button } from "@/components/ui/button";
+import { Switcher } from "@/components/ui/tabs";
+import { ask, StreamUnavailable } from "@/lib/client";
+import { conversation, history, type Entry } from "@/lib/conversation";
+import { startTurn, type TurnState } from "@/lib/events";
+import { pageTitle, prompt, replay, twoPages } from "@/lib/replay";
+
+const initial: Entry = { key: 0, turn: replay("both").turn };
+const modes = [["replay", "Replay"], ["live", "Live"]] as const;
+
+function Response({ entry, live, released }: { entry: Entry; live: boolean; released?: string }) {
+  const { turn } = entry;
+  return <article className="turn" aria-label={live ? "Live turn" : "Recorded turn"}>
+    <div className="flex items-center gap-2 text-sm font-semibold text-brand">
+      {live ? <Bot size={18} /> : <CirclePlay size={18} />}
+      {live ? turn.mode === "fixture" ? "Live API · fixture response" : "Live API" :
+        released ? "Replay · development " + released : "Replay · offline fixture"}
+    </div>
+    <h2>{turn.query.question}</h2>
+    <p className="scope">{turn.query.document_ids?.map(pageTitle).join(" · ")} · {turn.query.expected_revision.slice(0, 12)}</p>
+    <Answer {...entry} />
+  </article>;
+}
+
+export default function Chat({ examples }: { examples: { name: string; turn: TurnState }[] }) {
+  const [example, setExample] = useState("");
+  const released = examples.find(item => item.name === example);
+  const { live, select } = useMode();
+  const { data, message, retry, refresh } = useDocuments(live);
+  const [entries, dispatch] = useReducer(conversation, []);
+  const [recordings, setRecordings] = useState([initial]);
+  const [both, setBoth] = useState(true);
+  const [scope, setScope] = useState<{ revision: string; ids: string[] }>();
+  const [question, setQuestion] = useState("");
+  const key = useRef(0);
+  const request = useRef<AbortController | null>(null);
+  const thread = useRef<HTMLDivElement>(null);
+  const scrollRequested = useRef(false);
+  const last = entries.at(-1);
+  const busy = !!last && !last.failure && !last.turn.terminal;
+  const pages = data?.documents ?? [];
+  const selected = scope && scope.revision === data?.revision
+    ? scope.ids.filter(id => pages.some(p => p.id === id))
+    : pages.filter(p => twoPages.includes(p.id)).map(p => p.id);
+  const choose = (ids: string[]) => data && setScope({ revision: data.revision, ids });
+
+  function cancel() {
+    if (!request.current) return;
+    request.current.abort();
+    request.current = null;
+    dispatch({ type: "cancel", key: key.current });
+  }
+
+  useEffect(() => {
+    if (!live) cancel();
+    return () => cancel();
+  }, [live]);
+
+  useEffect(() => {
+    if (!scrollRequested.current) return;
+    thread.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    scrollRequested.current = false;
+  }, [entries.length, recordings.length]);
+
+  async function send() {
+    if (request.current || !data || !selected.length || !question.trim()) return;
+    const query = {
+      question: question.trim(), expected_revision: data.revision, document_ids: selected,
+      history: history(entries, data.revision, selected),
+    };
+    const controller = new AbortController();
+    request.current = controller;
+    const id = ++key.current;
+    const start = performance.now();
+    scrollRequested.current = true;
+    dispatch({ type: "start", entry: { key: id, turn: startTurn("", query) } });
+    setQuestion("");
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
+      const update = (turn: TurnState) => dispatch({
+        type: "progress", key: id, turn,
+        elapsed: turn.terminal ? Math.round(performance.now() - start) : undefined,
+      });
+      const result = await ask(origin, query, signal, update);
+      if (signal.aborted && !controller.signal.aborted) update({ ...result, terminal: "interrupted" });
+    } catch (error) {
+      const status = error instanceof StreamUnavailable ? error.status : null;
+      dispatch({ type: "fail", key: id, reason: status === 409 ? "stale" : status === 429 ? "quota" : "unavailable" });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }
+
+  function repeat() {
+    const next = replay(both ? "both" : "streaming").turn;
+    scrollRequested.current = true;
+    setRecordings(prior => [...prior, { key: prior.length, turn: next }]);
+  }
+
+  return <Switcher label="Chat mode" options={modes} value={live ? "live" : "replay"}
+      heading={<h1>Chat</h1>} onChange={mode => select(mode === "live")}>
+    <div className="chat-layout">
+      <aside className="picker">
+        <h2><FileText size={20} /> Selected pages</h2>
+        {live ? <>
+          {data && <>
+            <div className="flex justify-between items-center gap-3">
+              <p className="text-sm">{selected.length} of {pages.length} selected</p>
+              <button className="link py-2" disabled={busy}
+                onClick={() => choose(selected.length === pages.length ? [] : pages.map(p => p.id))}>
+                {selected.length === pages.length ? "Clear all" : "Select all"}
+              </button>
+            </div>
+            <div className="page-list">
+              {pages.map(p => <label key={p.id}><input type="checkbox" checked={selected.includes(p.id)}
+                disabled={busy} onChange={e => choose(e.target.checked ? [...selected, p.id] : selected.filter(id => id !== p.id))} />
+                {p.title}</label>)}
+            </div>
+            <button className="link mt-3" disabled={busy} onClick={() => refresh?.()}>Refresh page list</button>
+          </>}
+          {!data && <p>Live pages load when the API is ready.</p>}
+        </> : <>
+          {examples.length > 0 && <label>Recording
+            <select value={example} onChange={event => setExample(event.target.value)}>
+              <option value="">Two-page example</option>
+              {examples.map(item => <option key={item.name}>{item.name}</option>)}
+            </select>
+          </label>}
+          {released ? <p>{released.turn.query.document_ids?.map(pageTitle).join(" · ")}</p> : <>
+          <label><input type="checkbox" checked disabled />Server-Sent Events (SSE)</label>
+          <label><input type="checkbox" checked={both} onChange={e => setBoth(e.target.checked)} />Handling Errors</label>
+          <p className="my-4 text-sm">Remove Handling Errors and replay the question to see what changes.</p>
+          <Button onClick={repeat}><CirclePlay /> Replay question</Button>
+          </>}
+        </>}
+      </aside>
+      <div className="thread">
+        {live && !entries.length && data && <div className="empty">
+          <h2>Ask about the selected pages</h2>
+          <p>Live questions go to the configured API. Keep personal information and secrets out of your question.</p>
+          <Button variant="outline" onClick={() => setQuestion(prompt)}>Use example question</Button>
+        </div>}
+        <div className="turns" ref={thread} aria-live="polite">
+          {!live && released ? <Response entry={{ key: 0, turn: released.turn }} live={false} released={released.name} /> :
+            (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live} />)}
+        </div>
+        {live && !data && <div className="empty">
+          <h2 role="status">{message}</h2>
+          <div className="actions">
+            {retry && <Button onClick={retry}>Try again</Button>}
+            <Button variant="outline" onClick={() => select(false)}>Back to replay</Button>
+          </div>
+        </div>}
+        {live && data && <form className="composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+          <textarea aria-label="Question" maxLength={1200} rows={2} value={question}
+            placeholder="Ask about FastAPI…" onChange={e => setQuestion(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (!busy) e.currentTarget.form?.requestSubmit();
+              }
+            }} />
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm">{data && !selected.length ? "Select at least one page." : "Live mode · " + question.length + "/1200"}</p>
+            {busy ? <Button type="button" onClick={cancel}><Square /> Cancel</Button> :
+              <Button type="submit" disabled={!data || !selected.length || !question.trim()}>Ask <ArrowUp /></Button>}
+          </div>
+        </form>}
+      </div>
+    </div>
+  </Switcher>;
+}

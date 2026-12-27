@@ -86,4 +86,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+        env:
+          NEXT_PUBLIC_API_ORIGIN: http://127.0.0.1:8198
       - run: test -s out/index.html
+      - name: Install the Chromium headless shell
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium --only-shell
+      - name: Test static routes, citations and intercepted streams
+        run: npm run test:e2e

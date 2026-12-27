@@ -1,0 +1,114 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { ExternalLink, FileText, CircleAlert, SearchX } from "lucide-react";
+import { useEffect, useRef } from "react";
+import Markdown from "react-markdown";
+import { evidenceFor, type Citation, type Passage, type TurnState } from "@/lib/events";
+import { pageTitle } from "@/lib/replay";
+import type { Entry } from "@/lib/conversation";
+import { Sheet } from "./ui/sheet";
+
+const Python = dynamic(() => import("./code"));
+
+function StoredText({ passage, citation }: { passage: Passage; citation: Citation }) {
+  const mark = useRef<HTMLElement>(null);
+  const span = evidenceFor(passage, citation);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "center" });
+  }, []);
+  return <>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+      <strong>Saved passage</strong>
+      <a className="link" href={span.url} target="_blank" rel="noopener noreferrer">
+        Open FastAPI docs <ExternalLink size={14} />
+      </a>
+    </div>
+    <pre className="passage" tabIndex={0}>{span.before}<mark ref={mark}>{span.quote}</mark>{span.after}</pre>
+  </>;
+}
+
+function Evidence({ turn, citation, provider, elapsed }: {
+  turn: TurnState; citation: Citation; provider: string; elapsed?: number;
+}) {
+  const p = turn.retrieval!.passages.find(p => p.id === citation.passage_id)!;
+  const number = citation.id.slice(1);
+  return <Sheet
+    trigger={<button className="citation" aria-label={"Open citation " + number + ", " + p.heading}>
+      <FileText size={14} />{number}
+    </button>}
+    title={p.heading} description={pageTitle(p.source) + " · Citation " + number}>
+    <StoredText passage={p} citation={citation} />
+    <h3 className="mt-6">Evidence details</h3>
+    <dl className="facts">
+      {[
+        ["Source", p.source], ["Revision", p.revision], ["Passage ID", p.id],
+        ["Quote offsets", citation.start + "–" + citation.end + " (end excluded)"],
+        ["Matched symbols", p.matched.join(", ") || "None"],
+        ["Search", turn.retrieval!.search], ["Fused rank", p.rank],
+        ["Vector rank", p.dense_rank], ["Keyword rank", p.lexical_rank], ["Symbol rank", p.symbol_rank],
+        ["Fusion score", p.score.toFixed(6)], ["Grade", "No separate grade recorded"],
+        ["Search attempt", p.attempt], ["Provider", provider],
+        ["Response time", elapsed === undefined ? "Not recorded" : elapsed + " ms (browser)"],
+      ].map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? "—"}</dd></div>)}
+    </dl>
+    <p className="mt-4 text-sm">The highlighted text matches the saved quote. Check whether it supports the claim.</p>
+  </Sheet>;
+}
+
+export function ClaimText({ text }: { text: string }) {
+  return <Markdown skipHtml allowedElements={["p","strong","em","li","ul","ol","code","pre","a","br","blockquote"]}
+    urlTransform={url => /^https:\/\/fastapi\.tiangolo\.com\/tutorial\//.test(url) ? url : ""}
+    components={{
+      a: ({ href, children }) => href
+        ? <a className="link" href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>,
+      code: ({ className, children }) => /^language-(python|py)$/.test(className ?? "")
+        ? <Python key={String(children)} code={String(children)} /> : <code>{children}</code>,
+    }}>{text}</Markdown>;
+}
+
+const stages = {
+  prepare: "Preparing the question", retrieve: "Searching selected pages", grade: "Checking evidence",
+  correct: "Searching for missing evidence", generate: "Checking citations",
+};
+
+function notice(turn: TurnState, failure: Entry["failure"]) {
+  if (failure === "stale") return "The collection changed. Refresh the page list and select your sources again.";
+  if (failure === "quota") return "The service reached its request limit. Try the replay.";
+  if (failure) return "Live service unavailable. Try again or use replay.";
+  const end = turn.terminal;
+  if (end === "cancelled") return "Cancelled. This response is incomplete.";
+  if (end === "interrupted") return "Stream interrupted. This response is incomplete. Submit again to retry.";
+  if (end?.type === "error") {
+    const detail = {
+      grader: "The service could not grade the passages.", quota: "The provider quota is unavailable.",
+      citation: "A citation failed validation.", generation: "Generation failed.",
+      timeout: "The request timed out.", unavailable: "The provider is unavailable.",
+    };
+    return "Service error. " + detail[end.code] + (end.incomplete ? " This response is incomplete." : "");
+  }
+  return end?.message;
+}
+
+export function Answer({ turn, elapsed, failure }: Pick<Entry, "turn" | "elapsed" | "failure">) {
+  const end = turn.terminal;
+  const outcome = typeof end === "object" && end.type === "done" ? end.outcome : undefined;
+  const message = notice(turn, failure);
+  return <div className="answer">
+    {turn.claims.map(claim => <div key={claim.seq} className="claim">
+      <ClaimText text={claim.text} />
+      {claim.citations.map(ref => <Evidence key={ref.id} turn={turn} provider={claim.provider}
+        citation={ref} elapsed={elapsed} />)}
+    </div>)}
+    {!end && !failure && <p role="status">{stages[turn.stage ?? "prepare"]}…</p>}
+    {message && <div className="notice" role="status">
+      {outcome ? <SearchX /> : <CircleAlert />}
+      <div><strong>{outcome === "abstained" ? "Missing evidence" : outcome === "clarification"
+        ? "Clarification needed" : "No complete answer"}</strong><p>{message}</p></div>
+    </div>}
+    {outcome !== "answered" && (end || failure) && turn.retrieval?.passages.map(p =>
+      <details key={p.id}><summary>Retrieved excerpt · {p.heading}</summary>
+        <pre className="passage">{p.text}</pre>
+      </details>)}
+  </div>;
+}

@@ -1,8 +1,21 @@
 # Sourcebound
 
-Sourcebound is a planned documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage that supports it. If those pages leave a gap, the assistant should explain what it could not verify.
+Sourcebound is a documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage behind it. When the selected pages leave a gap, the assistant explains what it could not verify.
 
-**Phase 4 in progress** — The service streams cited claims from a reader's selected pages. The [comparison runner](docs/phase-4.md) tests hybrid retrieval alone, grading, and one corrective search. The static site reads [development measurements](apps/web/public/benchmarks/development.json) without contacting a provider. Human review and a budgeted live comparison are pending, so corrective search is off by default.
+**Phase 5** — The [static site](docs/phase-5.md) includes chat, a source browser, benchmarks, an architecture walkthrough and an about page. Replay uses the two-scope starter fixture. The [comparison runner](docs/phase-4.md) produces [development measurements](apps/web/public/benchmarks/development.json). Human review and a budgeted live comparison are pending, so corrective search is off by default.
+
+## Try the static site
+
+With Node 24, run these commands from the repository root. Replay needs no API, database or provider keys.
+
+```powershell
+Set-Location apps/web
+npm ci
+npm run build
+npm run preview
+```
+
+Open [Sourcebound](http://127.0.0.1:4173/), inspect both citations, then try **Streaming only**. See [Phase 5](docs/phase-5.md) for live mode and browser checks.
 
 ## Compare the three workflows
 

@@ -1,0 +1,1149 @@
+{
+  "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+  "documents": [
+    {
+      "id": "first-steps",
+      "title": "First Steps",
+      "url": "https://fastapi.tiangolo.com/tutorial/first-steps/",
+      "chunks": 28,
+      "headings": [
+        {
+          "title": "First Steps",
+          "anchor": "first-steps"
+        },
+        {
+          "title": "Check it",
+          "anchor": "check-it"
+        },
+        {
+          "title": "Interactive API docs",
+          "anchor": "interactive-api-docs"
+        },
+        {
+          "title": "Alternative API docs",
+          "anchor": "alternative-api-docs"
+        },
+        {
+          "title": "OpenAPI",
+          "anchor": "openapi"
+        },
+        {
+          "title": "\"Schema\"",
+          "anchor": "schema"
+        },
+        {
+          "title": "API \"schema\"",
+          "anchor": "api-schema"
+        },
+        {
+          "title": "Data \"schema\"",
+          "anchor": "data-schema"
+        },
+        {
+          "title": "OpenAPI and JSON Schema",
+          "anchor": "openapi-and-json-schema"
+        },
+        {
+          "title": "Check the openapi.json",
+          "anchor": "check-the-openapi-json"
+        },
+        {
+          "title": "What is OpenAPI for",
+          "anchor": "what-is-openapi-for"
+        },
+        {
+          "title": "Configure the app entrypoint in pyproject.toml",
+          "anchor": "configure-the-app-entrypoint-in-pyproject-toml"
+        },
+        {
+          "title": "fastapi dev with path or with --entrypoint CLI option",
+          "anchor": "fastapi-dev-with-path-or-with-entrypoint-cli-option"
+        },
+        {
+          "title": "Deploy your app (optional)",
+          "anchor": "deploy-your-app-optional"
+        },
+        {
+          "title": "Recap, step by step",
+          "anchor": "recap-step-by-step"
+        },
+        {
+          "title": "Step 1: import FastAPI",
+          "anchor": "step-1-import-fastapi"
+        },
+        {
+          "title": "Step 2: create a FastAPI \"instance\"",
+          "anchor": "step-2-create-a-fastapi-instance"
+        },
+        {
+          "title": "Step 3: create a path operation",
+          "anchor": "step-3-create-a-path-operation"
+        },
+        {
+          "title": "Path",
+          "anchor": "path"
+        },
+        {
+          "title": "Operation",
+          "anchor": "operation"
+        },
+        {
+          "title": "Define a path operation decorator",
+          "anchor": "define-a-path-operation-decorator"
+        },
+        {
+          "title": "Step 4: define the path operation function",
+          "anchor": "step-4-define-the-path-operation-function"
+        },
+        {
+          "title": "Step 5: return the content",
+          "anchor": "step-5-return-the-content"
+        },
+        {
+          "title": "Step 6: Deploy it",
+          "anchor": "step-6-deploy-it"
+        },
+        {
+          "title": "About FastAPI Cloud",
+          "anchor": "about-fastapi-cloud"
+        },
+        {
+          "title": "Deploy to other cloud providers",
+          "anchor": "deploy-to-other-cloud-providers"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "path-params",
+      "title": "Path Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/path-params/",
+      "chunks": 20,
+      "headings": [
+        {
+          "title": "Path Parameters",
+          "anchor": "path-parameters"
+        },
+        {
+          "title": "Path parameters with types",
+          "anchor": "path-parameters-with-types"
+        },
+        {
+          "title": "Data conversion",
+          "anchor": "data-conversion"
+        },
+        {
+          "title": "Data validation",
+          "anchor": "data-validation"
+        },
+        {
+          "title": "Documentation",
+          "anchor": "documentation"
+        },
+        {
+          "title": "Standards-based benefits, alternative documentation",
+          "anchor": "standards-based-benefits-alternative-documentation"
+        },
+        {
+          "title": "Pydantic",
+          "anchor": "pydantic"
+        },
+        {
+          "title": "Order matters",
+          "anchor": "order-matters"
+        },
+        {
+          "title": "Predefined values",
+          "anchor": "predefined-values"
+        },
+        {
+          "title": "Create an Enum class",
+          "anchor": "create-an-enum-class"
+        },
+        {
+          "title": "Declare a path parameter",
+          "anchor": "declare-a-path-parameter"
+        },
+        {
+          "title": "Check the docs",
+          "anchor": "check-the-docs"
+        },
+        {
+          "title": "Working with Python enumerations",
+          "anchor": "working-with-python-enumerations"
+        },
+        {
+          "title": "Compare enumeration members",
+          "anchor": "compare-enumeration-members"
+        },
+        {
+          "title": "Get the enumeration value",
+          "anchor": "get-the-enumeration-value"
+        },
+        {
+          "title": "Return enumeration members",
+          "anchor": "return-enumeration-members"
+        },
+        {
+          "title": "Path parameters containing paths",
+          "anchor": "path-parameters-containing-paths"
+        },
+        {
+          "title": "OpenAPI support",
+          "anchor": "openapi-support"
+        },
+        {
+          "title": "Path convertor",
+          "anchor": "path-convertor"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "query-params",
+      "title": "Query Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/query-params/",
+      "chunks": 6,
+      "headings": [
+        {
+          "title": "Query Parameters",
+          "anchor": "query-parameters"
+        },
+        {
+          "title": "Defaults",
+          "anchor": "defaults"
+        },
+        {
+          "title": "Optional parameters",
+          "anchor": "optional-parameters"
+        },
+        {
+          "title": "Query parameter type conversion",
+          "anchor": "query-parameter-type-conversion"
+        },
+        {
+          "title": "Multiple path and query parameters",
+          "anchor": "multiple-path-and-query-parameters"
+        },
+        {
+          "title": "Required query parameters",
+          "anchor": "required-query-parameters"
+        }
+      ]
+    },
+    {
+      "id": "body",
+      "title": "Request Body",
+      "url": "https://fastapi.tiangolo.com/tutorial/body/",
+      "chunks": 11,
+      "headings": [
+        {
+          "title": "Request Body",
+          "anchor": "request-body"
+        },
+        {
+          "title": "Import Pydantic's BaseModel",
+          "anchor": "import-pydantics-basemodel"
+        },
+        {
+          "title": "Create your data model",
+          "anchor": "create-your-data-model"
+        },
+        {
+          "title": "Declare it as a parameter",
+          "anchor": "declare-it-as-a-parameter"
+        },
+        {
+          "title": "Results",
+          "anchor": "results"
+        },
+        {
+          "title": "Automatic docs",
+          "anchor": "automatic-docs"
+        },
+        {
+          "title": "Editor support",
+          "anchor": "editor-support"
+        },
+        {
+          "title": "Use the model",
+          "anchor": "use-the-model"
+        },
+        {
+          "title": "Request body + path parameters",
+          "anchor": "request-body-path-parameters"
+        },
+        {
+          "title": "Request body + path + query parameters",
+          "anchor": "request-body-path-query-parameters"
+        },
+        {
+          "title": "Without Pydantic",
+          "anchor": "without-pydantic"
+        }
+      ]
+    },
+    {
+      "id": "query-params-str-validations",
+      "title": "Query Parameters and String Validations",
+      "url": "https://fastapi.tiangolo.com/tutorial/query-params-str-validations/",
+      "chunks": 25,
+      "headings": [
+        {
+          "title": "Query Parameters and String Validations",
+          "anchor": "query-parameters-and-string-validations"
+        },
+        {
+          "title": "Additional validation",
+          "anchor": "additional-validation"
+        },
+        {
+          "title": "Import Query and Annotated",
+          "anchor": "import-query-and-annotated"
+        },
+        {
+          "title": "Use Annotated in the type for the q parameter",
+          "anchor": "use-annotated-in-the-type-for-the-q-parameter"
+        },
+        {
+          "title": "Add Query to Annotated in the q parameter",
+          "anchor": "add-query-to-annotated-in-the-q-parameter"
+        },
+        {
+          "title": "Alternative (old): Query as the default value",
+          "anchor": "alternative-old-query-as-the-default-value"
+        },
+        {
+          "title": "Query as the default value or in Annotated",
+          "anchor": "query-as-the-default-value-or-in-annotated"
+        },
+        {
+          "title": "Advantages of Annotated",
+          "anchor": "advantages-of-annotated"
+        },
+        {
+          "title": "Add more validations",
+          "anchor": "add-more-validations"
+        },
+        {
+          "title": "Add regular expressions",
+          "anchor": "add-regular-expressions"
+        },
+        {
+          "title": "Default values",
+          "anchor": "default-values"
+        },
+        {
+          "title": "Required parameters",
+          "anchor": "required-parameters"
+        },
+        {
+          "title": "Required parameters and None",
+          "anchor": "required-parameters-and-none"
+        },
+        {
+          "title": "Query parameter list / multiple values",
+          "anchor": "query-parameter-list-multiple-values"
+        },
+        {
+          "title": "Query parameter list / multiple values with defaults",
+          "anchor": "query-parameter-list-multiple-values-with-defaults"
+        },
+        {
+          "title": "Using just list",
+          "anchor": "using-just-list"
+        },
+        {
+          "title": "Declare more metadata",
+          "anchor": "declare-more-metadata"
+        },
+        {
+          "title": "Alias parameters",
+          "anchor": "alias-parameters"
+        },
+        {
+          "title": "Deprecating parameters",
+          "anchor": "deprecating-parameters"
+        },
+        {
+          "title": "Exclude parameters from OpenAPI",
+          "anchor": "exclude-parameters-from-openapi"
+        },
+        {
+          "title": "Custom Validation",
+          "anchor": "custom-validation"
+        },
+        {
+          "title": "Understand that Code",
+          "anchor": "understand-that-code"
+        },
+        {
+          "title": "String with value.startswith()",
+          "anchor": "string-with-value-startswith"
+        },
+        {
+          "title": "A Random Item",
+          "anchor": "a-random-item"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "path-params-numeric-validations",
+      "title": "Path Parameters and Numeric Validations",
+      "url": "https://fastapi.tiangolo.com/tutorial/path-params-numeric-validations/",
+      "chunks": 10,
+      "headings": [
+        {
+          "title": "Path Parameters and Numeric Validations",
+          "anchor": "path-parameters-and-numeric-validations"
+        },
+        {
+          "title": "Import Path",
+          "anchor": "import-path"
+        },
+        {
+          "title": "Declare metadata",
+          "anchor": "declare-metadata"
+        },
+        {
+          "title": "Order the parameters as you need",
+          "anchor": "order-the-parameters-as-you-need"
+        },
+        {
+          "title": "Order the parameters as you need, tricks",
+          "anchor": "order-the-parameters-as-you-need-tricks"
+        },
+        {
+          "title": "Better with Annotated",
+          "anchor": "better-with-annotated"
+        },
+        {
+          "title": "Number validations: greater than or equal",
+          "anchor": "number-validations-greater-than-or-equal"
+        },
+        {
+          "title": "Number validations: greater than and less than or equal",
+          "anchor": "number-validations-greater-than-and-less-than-or-equal"
+        },
+        {
+          "title": "Number validations: floats, greater than and less than",
+          "anchor": "number-validations-floats-greater-than-and-less-than"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "body-nested-models",
+      "title": "Body - Nested Models",
+      "url": "https://fastapi.tiangolo.com/tutorial/body-nested-models/",
+      "chunks": 15,
+      "headings": [
+        {
+          "title": "Body - Nested Models",
+          "anchor": "body-nested-models"
+        },
+        {
+          "title": "List fields",
+          "anchor": "list-fields"
+        },
+        {
+          "title": "List fields with type parameter",
+          "anchor": "list-fields-with-type-parameter"
+        },
+        {
+          "title": "Declare a list with a type parameter",
+          "anchor": "declare-a-list-with-a-type-parameter"
+        },
+        {
+          "title": "Set types",
+          "anchor": "set-types"
+        },
+        {
+          "title": "Nested Models",
+          "anchor": "nested-models"
+        },
+        {
+          "title": "Define a submodel",
+          "anchor": "define-a-submodel"
+        },
+        {
+          "title": "Use the submodel as a type",
+          "anchor": "use-the-submodel-as-a-type"
+        },
+        {
+          "title": "Special types and validation",
+          "anchor": "special-types-and-validation"
+        },
+        {
+          "title": "Attributes with lists of submodels",
+          "anchor": "attributes-with-lists-of-submodels"
+        },
+        {
+          "title": "Deeply nested models",
+          "anchor": "deeply-nested-models"
+        },
+        {
+          "title": "Bodies of pure lists",
+          "anchor": "bodies-of-pure-lists"
+        },
+        {
+          "title": "Editor support everywhere",
+          "anchor": "editor-support-everywhere"
+        },
+        {
+          "title": "Bodies of arbitrary dicts",
+          "anchor": "bodies-of-arbitrary-dicts"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "header-params",
+      "title": "Header Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/header-params/",
+      "chunks": 6,
+      "headings": [
+        {
+          "title": "Header Parameters",
+          "anchor": "header-parameters"
+        },
+        {
+          "title": "Import Header",
+          "anchor": "import-header"
+        },
+        {
+          "title": "Declare Header parameters",
+          "anchor": "declare-header-parameters"
+        },
+        {
+          "title": "Automatic conversion",
+          "anchor": "automatic-conversion"
+        },
+        {
+          "title": "Duplicate headers",
+          "anchor": "duplicate-headers"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "response-model",
+      "title": "Response Model - Return Type",
+      "url": "https://fastapi.tiangolo.com/tutorial/response-model/",
+      "chunks": 22,
+      "headings": [
+        {
+          "title": "Response Model - Return Type",
+          "anchor": "response-model-return-type"
+        },
+        {
+          "title": "response_model Parameter",
+          "anchor": "response-model-parameter"
+        },
+        {
+          "title": "response_model Priority",
+          "anchor": "response-model-priority"
+        },
+        {
+          "title": "Return the same input data",
+          "anchor": "return-the-same-input-data"
+        },
+        {
+          "title": "Add an output model",
+          "anchor": "add-an-output-model"
+        },
+        {
+          "title": "response_model or Return Type",
+          "anchor": "response-model-or-return-type"
+        },
+        {
+          "title": "Return Type and Data Filtering",
+          "anchor": "return-type-and-data-filtering"
+        },
+        {
+          "title": "Type Annotations and Tooling",
+          "anchor": "type-annotations-and-tooling"
+        },
+        {
+          "title": "FastAPI Data Filtering",
+          "anchor": "fastapi-data-filtering"
+        },
+        {
+          "title": "See it in the docs",
+          "anchor": "see-it-in-the-docs"
+        },
+        {
+          "title": "Other Return Type Annotations",
+          "anchor": "other-return-type-annotations"
+        },
+        {
+          "title": "Return a Response Directly",
+          "anchor": "return-a-response-directly"
+        },
+        {
+          "title": "Annotate a Response Subclass",
+          "anchor": "annotate-a-response-subclass"
+        },
+        {
+          "title": "Invalid Return Type Annotations",
+          "anchor": "invalid-return-type-annotations"
+        },
+        {
+          "title": "Disable Response Model",
+          "anchor": "disable-response-model"
+        },
+        {
+          "title": "Response Model encoding parameters",
+          "anchor": "response-model-encoding-parameters"
+        },
+        {
+          "title": "Use the response_model_exclude_unset parameter",
+          "anchor": "use-the-response-model-exclude-unset-parameter"
+        },
+        {
+          "title": "Data with values for fields with defaults",
+          "anchor": "data-with-values-for-fields-with-defaults"
+        },
+        {
+          "title": "Data with the same values as the defaults",
+          "anchor": "data-with-the-same-values-as-the-defaults"
+        },
+        {
+          "title": "response_model_include and response_model_exclude",
+          "anchor": "response-model-include-and-response-model-exclude"
+        },
+        {
+          "title": "Using lists instead of sets",
+          "anchor": "using-lists-instead-of-sets"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "response-status-code",
+      "title": "Response Status Code",
+      "url": "https://fastapi.tiangolo.com/tutorial/response-status-code/",
+      "chunks": 4,
+      "headings": [
+        {
+          "title": "Response Status Code",
+          "anchor": "response-status-code"
+        },
+        {
+          "title": "About HTTP status codes",
+          "anchor": "about-http-status-codes"
+        },
+        {
+          "title": "Shortcut to remember the names",
+          "anchor": "shortcut-to-remember-the-names"
+        },
+        {
+          "title": "Changing the default",
+          "anchor": "changing-the-default"
+        }
+      ]
+    },
+    {
+      "id": "request-files",
+      "title": "Request Files",
+      "url": "https://fastapi.tiangolo.com/tutorial/request-files/",
+      "chunks": 11,
+      "headings": [
+        {
+          "title": "Request Files",
+          "anchor": "request-files"
+        },
+        {
+          "title": "Import File",
+          "anchor": "import-file"
+        },
+        {
+          "title": "Define File Parameters",
+          "anchor": "define-file-parameters"
+        },
+        {
+          "title": "File Parameters with UploadFile",
+          "anchor": "file-parameters-with-uploadfile"
+        },
+        {
+          "title": "UploadFile",
+          "anchor": "uploadfile"
+        },
+        {
+          "title": "What is \"Form Data\"",
+          "anchor": "what-is-form-data"
+        },
+        {
+          "title": "Optional File Upload",
+          "anchor": "optional-file-upload"
+        },
+        {
+          "title": "UploadFile with Additional Metadata",
+          "anchor": "uploadfile-with-additional-metadata"
+        },
+        {
+          "title": "Multiple File Uploads",
+          "anchor": "multiple-file-uploads"
+        },
+        {
+          "title": "Multiple File Uploads with Additional Metadata",
+          "anchor": "multiple-file-uploads-with-additional-metadata"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "handling-errors",
+      "title": "Handling Errors",
+      "url": "https://fastapi.tiangolo.com/tutorial/handling-errors/",
+      "chunks": 13,
+      "headings": [
+        {
+          "title": "Handling Errors",
+          "anchor": "handling-errors"
+        },
+        {
+          "title": "Use HTTPException",
+          "anchor": "use-httpexception"
+        },
+        {
+          "title": "Import HTTPException",
+          "anchor": "import-httpexception"
+        },
+        {
+          "title": "Raise an HTTPException in your code",
+          "anchor": "raise-an-httpexception-in-your-code"
+        },
+        {
+          "title": "The resulting response",
+          "anchor": "the-resulting-response"
+        },
+        {
+          "title": "Add custom headers",
+          "anchor": "add-custom-headers"
+        },
+        {
+          "title": "Install custom exception handlers",
+          "anchor": "install-custom-exception-handlers"
+        },
+        {
+          "title": "Override the default exception handlers",
+          "anchor": "override-the-default-exception-handlers"
+        },
+        {
+          "title": "Override request validation exceptions",
+          "anchor": "override-request-validation-exceptions"
+        },
+        {
+          "title": "Override the HTTPException error handler",
+          "anchor": "override-the-httpexception-error-handler"
+        },
+        {
+          "title": "Use the RequestValidationError body",
+          "anchor": "use-the-requestvalidationerror-body"
+        },
+        {
+          "title": "FastAPI's HTTPException vs Starlette's HTTPException",
+          "anchor": "fastapis-httpexception-vs-starlettes-httpexception"
+        },
+        {
+          "title": "Reuse FastAPI's exception handlers",
+          "anchor": "reuse-fastapis-exception-handlers"
+        }
+      ]
+    },
+    {
+      "id": "encoder",
+      "title": "JSON Compatible Encoder",
+      "url": "https://fastapi.tiangolo.com/tutorial/encoder/",
+      "chunks": 2,
+      "headings": [
+        {
+          "title": "JSON Compatible Encoder",
+          "anchor": "json-compatible-encoder"
+        },
+        {
+          "title": "Using the jsonable_encoder",
+          "anchor": "using-the-jsonable-encoder"
+        }
+      ]
+    },
+    {
+      "id": "body-updates",
+      "title": "Body - Updates",
+      "url": "https://fastapi.tiangolo.com/tutorial/body-updates/",
+      "chunks": 7,
+      "headings": [
+        {
+          "title": "Body - Updates",
+          "anchor": "body-updates"
+        },
+        {
+          "title": "Update replacing with PUT",
+          "anchor": "update-replacing-with-put"
+        },
+        {
+          "title": "Warning about replacing",
+          "anchor": "warning-about-replacing"
+        },
+        {
+          "title": "Partial updates with PATCH",
+          "anchor": "partial-updates-with-patch"
+        },
+        {
+          "title": "Using Pydantic's exclude_unset parameter",
+          "anchor": "using-pydantics-exclude-unset-parameter"
+        },
+        {
+          "title": "Using Pydantic's update parameter",
+          "anchor": "using-pydantics-update-parameter"
+        },
+        {
+          "title": "Partial updates recap",
+          "anchor": "partial-updates-recap"
+        }
+      ]
+    },
+    {
+      "id": "sub-dependencies",
+      "title": "Sub-dependencies",
+      "url": "https://fastapi.tiangolo.com/tutorial/dependencies/sub-dependencies/",
+      "chunks": 6,
+      "headings": [
+        {
+          "title": "Sub-dependencies",
+          "anchor": "sub-dependencies"
+        },
+        {
+          "title": "First dependency \"dependable\"",
+          "anchor": "first-dependency-dependable"
+        },
+        {
+          "title": "Second dependency, \"dependable\" and \"dependant\"",
+          "anchor": "second-dependency-dependable-and-dependant"
+        },
+        {
+          "title": "Use the dependency",
+          "anchor": "use-the-dependency"
+        },
+        {
+          "title": "Using the same dependency multiple times",
+          "anchor": "using-the-same-dependency-multiple-times"
+        },
+        {
+          "title": "Recap",
+          "anchor": "recap"
+        }
+      ]
+    },
+    {
+      "id": "dependencies-with-yield",
+      "title": "Dependencies with yield",
+      "url": "https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/",
+      "chunks": 16,
+      "headings": [
+        {
+          "title": "Dependencies with yield",
+          "anchor": "dependencies-with-yield"
+        },
+        {
+          "title": "A database dependency with yield",
+          "anchor": "a-database-dependency-with-yield"
+        },
+        {
+          "title": "Lifespan dependencies",
+          "anchor": "lifespan-dependencies"
+        },
+        {
+          "title": "A dependency with yield and try",
+          "anchor": "a-dependency-with-yield-and-try"
+        },
+        {
+          "title": "Sub-dependencies with yield",
+          "anchor": "sub-dependencies-with-yield"
+        },
+        {
+          "title": "Dependencies with yield and HTTPException",
+          "anchor": "dependencies-with-yield-and-httpexception"
+        },
+        {
+          "title": "Dependencies with yield and except",
+          "anchor": "dependencies-with-yield-and-except"
+        },
+        {
+          "title": "Always raise in Dependencies with yield and except",
+          "anchor": "always-raise-in-dependencies-with-yield-and-except"
+        },
+        {
+          "title": "Execution of dependencies with yield",
+          "anchor": "execution-of-dependencies-with-yield"
+        },
+        {
+          "title": "Early exit and scope",
+          "anchor": "early-exit-and-scope"
+        },
+        {
+          "title": "scope for sub-dependencies",
+          "anchor": "scope-for-sub-dependencies"
+        },
+        {
+          "title": "Dependencies with yield, HTTPException, except and Background Tasks",
+          "anchor": "dependencies-with-yield-httpexception-except-and-background-tasks"
+        },
+        {
+          "title": "Context Managers",
+          "anchor": "context-managers"
+        },
+        {
+          "title": "What are \"Context Managers\"",
+          "anchor": "what-are-context-managers"
+        },
+        {
+          "title": "Use a decorated function as a dependency",
+          "anchor": "use-a-decorated-function-as-a-dependency"
+        },
+        {
+          "title": "Using context managers in dependencies with yield",
+          "anchor": "using-context-managers-in-dependencies-with-yield"
+        }
+      ]
+    },
+    {
+      "id": "middleware",
+      "title": "Middleware",
+      "url": "https://fastapi.tiangolo.com/tutorial/middleware/",
+      "chunks": 5,
+      "headings": [
+        {
+          "title": "Middleware",
+          "anchor": "middleware"
+        },
+        {
+          "title": "Create a middleware",
+          "anchor": "create-a-middleware"
+        },
+        {
+          "title": "Before and after the response",
+          "anchor": "before-and-after-the-response"
+        },
+        {
+          "title": "Multiple middleware execution order",
+          "anchor": "multiple-middleware-execution-order"
+        },
+        {
+          "title": "Other middlewares",
+          "anchor": "other-middlewares"
+        }
+      ]
+    },
+    {
+      "id": "cors",
+      "title": "CORS (Cross-Origin Resource Sharing)",
+      "url": "https://fastapi.tiangolo.com/tutorial/cors/",
+      "chunks": 8,
+      "headings": [
+        {
+          "title": "CORS (Cross-Origin Resource Sharing)",
+          "anchor": "cors-cross-origin-resource-sharing"
+        },
+        {
+          "title": "Origin",
+          "anchor": "origin"
+        },
+        {
+          "title": "Steps",
+          "anchor": "steps"
+        },
+        {
+          "title": "Wildcards",
+          "anchor": "wildcards"
+        },
+        {
+          "title": "Use CORSMiddleware",
+          "anchor": "use-corsmiddleware"
+        },
+        {
+          "title": "CORS preflight requests",
+          "anchor": "cors-preflight-requests"
+        },
+        {
+          "title": "Simple requests",
+          "anchor": "simple-requests"
+        },
+        {
+          "title": "More info",
+          "anchor": "more-info"
+        }
+      ]
+    },
+    {
+      "id": "bigger-applications",
+      "title": "Bigger Applications - Multiple Files",
+      "url": "https://fastapi.tiangolo.com/tutorial/bigger-applications/",
+      "chunks": 23,
+      "headings": [
+        {
+          "title": "Bigger Applications - Multiple Files",
+          "anchor": "bigger-applications-multiple-files"
+        },
+        {
+          "title": "An example file structure",
+          "anchor": "an-example-file-structure"
+        },
+        {
+          "title": "APIRouter",
+          "anchor": "apirouter"
+        },
+        {
+          "title": "Import APIRouter",
+          "anchor": "import-apirouter"
+        },
+        {
+          "title": "Path operations with APIRouter",
+          "anchor": "path-operations-with-apirouter"
+        },
+        {
+          "title": "Dependencies",
+          "anchor": "dependencies"
+        },
+        {
+          "title": "Another module with APIRouter",
+          "anchor": "another-module-with-apirouter"
+        },
+        {
+          "title": "Import the dependencies",
+          "anchor": "import-the-dependencies"
+        },
+        {
+          "title": "How relative imports work",
+          "anchor": "how-relative-imports-work"
+        },
+        {
+          "title": "Add some custom tags, responses, and dependencies",
+          "anchor": "add-some-custom-tags-responses-and-dependencies"
+        },
+        {
+          "title": "The main FastAPI",
+          "anchor": "the-main-fastapi"
+        },
+        {
+          "title": "Import FastAPI",
+          "anchor": "import-fastapi"
+        },
+        {
+          "title": "Import the APIRouter",
+          "anchor": "import-the-apirouter"
+        },
+        {
+          "title": "How the importing works",
+          "anchor": "how-the-importing-works"
+        },
+        {
+          "title": "Avoid name collisions",
+          "anchor": "avoid-name-collisions"
+        },
+        {
+          "title": "Include the APIRouters for users and items",
+          "anchor": "include-the-apirouters-for-users-and-items"
+        },
+        {
+          "title": "Include an APIRouter with a custom prefix, tags, responses, and dependencies",
+          "anchor": "include-an-apirouter-with-a-custom-prefix-tags-responses-and-dependencies"
+        },
+        {
+          "title": "Include a path operation",
+          "anchor": "include-a-path-operation"
+        },
+        {
+          "title": "Configure the entrypoint in pyproject.toml",
+          "anchor": "configure-the-entrypoint-in-pyproject-toml"
+        },
+        {
+          "title": "Check the automatic API docs",
+          "anchor": "check-the-automatic-api-docs"
+        },
+        {
+          "title": "Include the same router multiple times with different prefix",
+          "anchor": "include-the-same-router-multiple-times-with-different-prefix"
+        },
+        {
+          "title": "Include an APIRouter in another",
+          "anchor": "include-an-apirouter-in-another"
+        }
+      ]
+    },
+    {
+      "id": "server-sent-events",
+      "title": "Server-Sent Events (SSE)",
+      "url": "https://fastapi.tiangolo.com/tutorial/server-sent-events/",
+      "chunks": 11,
+      "headings": [
+        {
+          "title": "Server-Sent Events (SSE)",
+          "anchor": "server-sent-events-sse"
+        },
+        {
+          "title": "What are Server-Sent Events?",
+          "anchor": "what-are-server-sent-events"
+        },
+        {
+          "title": "Stream SSE with FastAPI",
+          "anchor": "stream-sse-with-fastapi"
+        },
+        {
+          "title": "Non-async path operation functions",
+          "anchor": "non-async-path-operation-functions"
+        },
+        {
+          "title": "No Return Type",
+          "anchor": "no-return-type"
+        },
+        {
+          "title": "ServerSentEvent",
+          "anchor": "serversentevent"
+        },
+        {
+          "title": "Raw Data",
+          "anchor": "raw-data"
+        },
+        {
+          "title": "Resuming with Last-Event-ID",
+          "anchor": "resuming-with-last-event-id"
+        },
+        {
+          "title": "SSE with POST",
+          "anchor": "sse-with-post"
+        },
+        {
+          "title": "Technical Details",
+          "anchor": "technical-details"
+        }
+      ]
+    }
+  ]
+}

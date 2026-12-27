@@ -1,0 +1,233 @@
+import { expect, test, type Page } from "@playwright/test";
+import sample from "../../../fixtures/walkthrough.json" with { type: "json" };
+import manifest from "../../../fixtures/manifest.json" with { type: "json" };
+import report from "../public/benchmarks/development.json" with { type: "json" };
+
+const api = "http://127.0.0.1:8198";
+const base = "http://127.0.0.1:4173";
+const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
+
+async function snapshot(page: Page, name: string) {
+  if (process.env.SOURCEBOUND_SCREENSHOTS) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: "test-results/" + test.info().project.name + "-" + name + ".png", fullPage: true, scale: "css" });
+  }
+}
+
+test("all six static routes work without external traffic", async ({ page }) => {
+  const external: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    if (new URL(route.request().url()).origin === base) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  for (const route of ["", "chat", "sources", "benchmarks", "architecture", "about"]) {
+    const response = await page.goto(route ? "/" + route + "/" : "/");
+    expect(response?.status()).toBe(200);
+    await expect(page.locator("h1")).toBeVisible();
+    if (route === "benchmarks") {
+      await expect(page.getByText("Time to final event", { exact: false })).toBeVisible();
+      await expect(page.locator(".recharts-bar").first()).toBeVisible();
+    }
+    await snapshot(page, route || "home");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (route === "sources") {
+      await page.getByRole("searchbox").fill("SSE with POST");
+      await expect(page.getByRole("link", { name: "SSE with POST" })).toBeVisible();
+    }
+    if (route === "architecture") {
+      await page.getByRole("tab", { name: "Streaming only" }).click();
+      await page.getByRole("button", { name: /Retry/ }).click();
+      await expect(page.getByText(/Search again for the missing/)).toBeVisible();
+      await page.getByRole("button", { name: /Abstain/ }).click();
+      await expect(page.getByText(/do not establish/)).toBeVisible();
+    }
+    if (route === "benchmarks") {
+      await page.getByRole("tab", { name: "Method C" }).click();
+      await expect(page.getByText("Abstentions").locator("..")).toContainText(String(report.variants.C.abstained));
+      await page.getByRole("tab", { name: "Held out" }).click();
+      await expect(page.getByRole("status")).toContainText("No matching held-out");
+    }
+  }
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("keyboard citations open exact quotes and preserve the original scope after replay", async ({ page }) => {
+  const traffic: string[] = [];
+  await page.route(api + "/**", route => { traffic.push(route.request().url()); return route.abort(); });
+  await page.goto("/chat/");
+  for (const [i, term] of ["EventSourceResponse", "RequestValidationError"].entries()) {
+    const trigger = page.getByRole("button", { name: "Open citation " + (i+1) });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.getByRole("dialog");
+    await expect(panel.locator("mark")).toContainText(term);
+    await expect(panel.locator("mark")).toBeInViewport();
+    await expect(panel.getByRole("link")).toHaveAttribute("href",
+      /fastapi\.tiangolo\.com\/tutorial\/.+#(sse-with-post|override-request-validation-exceptions)$/);
+    await expect(panel.getByRole("button", { name: "Close panel" })).toBeFocused();
+    if (!i) await snapshot(page, "evidence");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  await page.getByLabel("Handling Errors").uncheck();
+  await page.getByRole("button", { name: "Replay question" }).click();
+  const turns = page.getByRole("article");
+  await expect(turns).toHaveCount(2);
+  await expect(turns.last()).toContainText("invalid request bodies");
+  await expect(turns.last()).not.toContainText("RequestValidationError");
+  await expect(turns.first().getByRole("button", { name: /Open citation/ })).toHaveCount(2);
+  await page.getByLabel("Handling Errors").check();
+  await page.getByRole("button", { name: "Replay question" }).click();
+  await expect(turns.last()).toContainText("RequestValidationError");
+  expect(traffic).toEqual([]);
+});
+
+test("internal navigation keeps the chosen mode and loads exported route data", async ({ page }) => {
+  const missing: string[] = [];
+  page.on("response", response => {
+    if (response.url().startsWith(base) && response.status() >= 400) missing.push(response.url());
+  });
+  await page.route(api + "/**", route => route.abort());
+  await page.goto("/");
+  await page.getByRole("link", { name: "Ask live" }).click();
+  await expect(page.getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("status")).toContainText("unavailable");
+  for (const name of ["Sources", "Benchmarks", "Architecture", "About", "Home"]) {
+    const menu = page.getByRole("button", { name: "Menu" });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole("navigation").getByRole("link", { name }).click();
+    await expect(page.locator("h1")).toContainText(name === "Home" ? "Ask FastAPI" : name);
+  }
+  expect(missing).toEqual([]);
+});
+
+test("reports from a different revision are withheld", async ({ page }) => {
+  await page.route("**/benchmarks/development.json", route => route.fulfill({
+    json: { ...report, run: { ...report.run, config: { ...report.run.config, corpus: "0".repeat(64) } } },
+  }));
+  await page.goto("/benchmarks/");
+  await expect(page.getByRole("status")).toContainText("No valid development report");
+  await expect(page.getByText(/Time to final event/)).toHaveCount(0);
+});
+
+test("live Markdown cannot load images, inject HTML or create external citation links", async ({ page }) => {
+  const requests: string[] = [];
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base) return route.continue();
+    if (url.origin !== api) { requests.push(url.origin); return route.abort(); }
+    const headers = { "Access-Control-Allow-Origin": base, "Access-Control-Expose-Headers": "X-Request-ID" };
+    if (url.pathname === "/ready") return route.fulfill({ headers, json: { status: "ready" } });
+    if (url.pathname === "/api/v1/documents") return route.fulfill({ headers, json: docs });
+    const events = structuredClone(sample.both);
+    events[5]!.text = [
+      '<img src="https://outside.invalid/tracker">', "", "![pixel](https://outside.invalid/px)", "",
+      "[untrusted](https://outside.invalid/)", "[safe](https://fastapi.tiangolo.com/tutorial/)",
+      "", "```python", "print(42)", "```",
+    ].join("\n");
+    return route.fulfill({
+      headers: { ...headers, "X-Request-ID": events[0]!.request_id },
+      contentType: "text/event-stream", body: events.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
+    });
+  });
+  await page.goto("/chat/");
+  await page.getByRole("tab", { name: "Live" }).click();
+  await page.getByRole("textbox").fill(sample.question);
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(page.locator(".claim code span").first()).toBeVisible();
+  await expect(page.locator(".claim img")).toHaveCount(0);
+  await expect(page.locator(".claim a")).toHaveCount(1);
+  await expect(page.locator(".claim a")).toHaveText("safe");
+  expect(requests).toEqual([]);
+});
+
+test("live selection pins each scope, marks incomplete output and never resubmits", async ({ page }) => {
+  const calls: string[] = [];
+  const submitted: { document_ids: string[]; expected_revision: string; history: unknown[] }[] = [];
+  let release: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route(api + "/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = { "Access-Control-Allow-Origin": base, "Access-Control-Expose-Headers": "X-Request-ID" };
+    calls.push(path);
+    if (path === "/ready") return route.fulfill({ headers, json: { status: "ready" } });
+    if (path === "/api/v1/documents") return route.fulfill({ headers, json: docs });
+    submitted.push(request.postDataJSON());
+    const index = submitted.length;
+    const events = index === 2 ? sample.streaming : sample.both;
+    if (index === 4) await waiting;
+    if (index === 5) return route.fulfill({ status: 409, headers });
+    if (index === 6) return route.fulfill({ status: 429, headers });
+    const frames = index === 3 ? events.slice(0, 6) : events;
+    return route.fulfill({
+      headers: { ...headers, "X-Request-ID": events[0]!.request_id },
+      contentType: "text/event-stream",
+      body: frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
+    });
+  });
+  await page.goto("/chat/");
+  expect(calls).toEqual([]);
+  await page.getByRole("tab", { name: "Live" }).click();
+  await expect(page.getByText("2 of 20 selected")).toBeVisible();
+  const submit = async () => {
+    await page.getByRole("textbox").fill(sample.question);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+  };
+  const latest = page.getByRole("article").last();
+  await submit();
+  await expect(latest).toContainText("RequestValidationError");
+  await page.getByLabel("Handling Errors").uncheck();
+  await submit();
+  await expect(latest).toContainText("Missing evidence");
+  await expect(latest).not.toContainText("RequestValidationError");
+  expect(submitted[1]).toMatchObject({ document_ids: ["server-sent-events"], history: [], expected_revision: manifest.revision });
+  await page.getByLabel("Handling Errors").check();
+  await submit();
+  await expect(latest).toContainText("Stream interrupted");
+  await expect(latest).toContainText("EventSourceResponse");
+  await submit();
+  await expect.poll(() => submitted.length).toBe(4);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  release!();
+  await expect(latest).toContainText("Cancelled");
+  await submit();
+  await expect(latest).toContainText("collection changed");
+  await submit();
+  await expect(latest).toContainText("request limit");
+  expect(submitted).toHaveLength(6);
+});
+
+test("unavailable API leaves the recorded example usable", async ({ page }) => {
+  await page.route(api + "/**", route => route.abort());
+  await page.goto("/chat/");
+  await page.getByRole("tab", { name: "Live" }).click();
+  await expect(page.getByRole("status")).toContainText("unavailable");
+  await page.getByRole("tab", { name: "Replay" }).click();
+  await expect(page.getByRole("button", { name: /Open citation 2/ })).toBeVisible();
+});
+
+if (process.env.SOURCEBOUND_E2E_LOCAL === "1") {
+  test("real fixture API answers then refuses after removing the error page", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Ask live" }).click();
+    await expect(page.getByText("2 of 20 selected")).toBeVisible();
+    await page.getByRole("button", { name: "Use example question" }).click();
+    const send = page.getByRole("button", { name: "Ask", exact: true });
+    await send.click();
+    const live = page.getByRole("article");
+    await expect(live.first()).toContainText("RequestValidationError");
+    await expect(live.first()).toContainText("Live API · fixture response");
+    await page.getByLabel("Handling Errors").uncheck();
+    await page.getByRole("textbox").fill(sample.question);
+    await send.click();
+    await expect(live.last()).toContainText("invalid request bodies");
+    await expect(live.last()).not.toContainText("RequestValidationError");
+    await live.first().getByRole("button", { name: /Open citation 2/ }).click();
+    await expect(page.locator("mark")).toContainText("RequestValidationError");
+  });
+}

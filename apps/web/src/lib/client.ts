@@ -5,9 +5,9 @@ import { eventSchema, reduceTurn, startTurn, type Query, type TurnState } from "
 export function jsonClient(baseUrl: string) {
   const api = createClient<paths>({ baseUrl });
   return {
-    documents: () => api.GET("/api/v1/documents"),
+    documents: (signal?: AbortSignal) => api.GET("/api/v1/documents", { signal, cache: "no-store" }),
     health: () => api.GET("/health"),
-    ready: () => api.GET("/ready"),
+    ready: (signal?: AbortSignal) => api.GET("/ready", { signal, cache: "no-store" }),
   };
 }
 
@@ -69,6 +69,12 @@ export async function consume(
   return state;
 }
 
+export class StreamUnavailable extends Error {
+  constructor(readonly status: number) {
+    super("Stream unavailable (" + status + ")");
+  }
+}
+
 export async function ask(
   baseUrl: string, query: Query, signal: AbortSignal, update: (state: TurnState) => void,
 ) {
@@ -81,7 +87,7 @@ export async function ask(
   if (!response.ok || !id || !response.body ||
     !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
     await response.body?.cancel();
-    throw new Error("Stream unavailable (" + response.status + ")");
+    throw new StreamUnavailable(response.status);
   }
   return consume(response.body, id, query, signal, update);
 }

@@ -1,32 +1,55 @@
-import { benchmark as b, revision } from "../split";
-import Comparison from "./comparison";
+"use client";
 
-export default function Page() {
-  return (
-    <main>
-      <header>
-        <strong><span className="mark" aria-hidden="true">[<i>•</i>]</span> Sourcebound</strong>
-        <span>FastAPI docs</span>
-      </header>
-      <section>
-        <p className="label">Evaluation set</p>
-        <h1>Retrieval benchmark</h1>
-        <p>We use {b.development} questions to compare search methods and reserve {b.heldout} for a
-          separate test once the settings are fixed.</p>
-      </section>
-      <table>
-        <caption>Breakdown of {b.total} questions</caption>
-        <thead><tr><th scope="col">Question type</th><th scope="col">Development</th>
-          <th scope="col">Held out</th><th scope="col">Total</th></tr></thead>
-        <tbody>{b.rows.map((r) => (
-          <tr key={r.label}><th scope="row">{r.label}</th><td>{r.development}</td>
-            <td>{r.heldout}</td><td>{r.total}</td></tr>
-        ))}</tbody>
-        <tfoot><tr><th scope="row">All questions</th><td>{b.development}</td>
-          <td>{b.heldout}</td><td>{b.total}</td></tr></tfoot>
-      </table>
-      <Comparison />
-      <footer>Corpus revision <code>{revision}</code></footer>
-    </main>
-  );
+import Link from "next/link";
+import { ArrowRight, AudioLines, BookOpen, CirclePlay, Route } from "lucide-react";
+import { useState } from "react";
+import { Answer } from "@/components/answer";
+import { useMode, origin } from "@/components/live";
+import { Button } from "@/components/ui/button";
+import { Switcher } from "@/components/ui/tabs";
+import { replay, scopeOptions, type Scope } from "@/lib/replay";
+import Book from "./book";
+
+export default function Home() {
+  const [scope, setScope] = useState<Scope>("both");
+  const { turn } = replay(scope);
+  const { select } = useMode();
+  return <div className="frame">
+    <section className="hero">
+      <div>
+        <h1>Ask FastAPI.<br /><em>Check the source.</em></h1>
+        <p>Choose the docs your answer can use. Open each citation to see the exact passage, or find out what’s missing.</p>
+        <div className="actions">
+          <Button asChild><Link href="/chat/" onClick={() => select(false)}>
+            <CirclePlay /> Open replay
+          </Link></Button>
+          {origin ? <Button asChild variant="outline"><Link href="/chat/" onClick={() => select(true)}>
+            <AudioLines /> Ask live
+          </Link></Button> : <Button asChild variant="outline"><Link href="/sources/">
+            <BookOpen /> Browse sources
+          </Link></Button>}
+        </div>
+      </div>
+      <Book />
+    </section>
+    <section className="example">
+      <Switcher label="Example pages" options={scopeOptions} value={scope} onChange={setScope}
+        bar="example-bar" heading={<h2><CirclePlay /> Recorded example</h2>}>
+      <div className="example-grid">
+        <div>
+          <h3>Question</h3>
+          <p className="question">{turn.query.question}</p>
+        </div>
+        <div>
+          <h3>{scope === "both" ? "Cited answer" : "Response"}</h3>
+          <Answer turn={turn} />
+        </div>
+      </div>
+      <div className="example-foot">
+        <span>Offline fixture · {scope === "both" ? "Streaming and error handling" : "Streaming only"}</span>
+        <Link className="link" href="/architecture/"><Route size={16} /> Follow the request <ArrowRight size={16} /></Link>
+      </div>
+      </Switcher>
+    </section>
+  </div>;
 }
