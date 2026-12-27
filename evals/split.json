@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+  "development_hash": "cd7cc1987032e99fd7ad9553e4e3641f3e35a779387c05a1ee5583703554aa37",
+  "heldout_hash": "4da605fd1fa866ad7f4b42fa2b1855548583eb40d353bd981c750301b8ec3c28",
+  "split_id": "7b5d25e9fa9c1183f53c7626336a62203279017dc9305c84bb254b01df7b4772",
+  "counts": {
+    "development": {
+      "conceptual": 13,
+      "exact": 10,
+      "multi": 7,
+      "insufficient": 10
+    },
+    "heldout": {
+      "conceptual": 7,
+      "exact": 5,
+      "multi": 3,
+      "insufficient": 5
+    }
+  }
+}

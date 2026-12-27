@@ -2,7 +2,21 @@
 
 Sourcebound is a planned documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage that supports it. If those pages leave a gap, the assistant should explain what it could not verify.
 
-**Phase 1** — The local command line imports and searches a pinned FastAPI corpus. It returns ranked passages with citation metadata. Answer generation, chat and the 60-case benchmark belong to later phases.
+**Phase 2 in progress** — The local command line imports and searches a pinned FastAPI corpus. The retrieval benchmark runs vector, lexical and hybrid search on 40 development questions. Another 20 questions stay outside this repository. Human label review is pending. Answer generation and chat belong to later phases.
+
+## Check retrieval without a provider
+
+With uv and Docker Compose installed, run these commands from the repository root in PowerShell. The frozen inputs include the pinned pages and vectors. The database recomputes candidate rankings on every run.
+
+```powershell
+uv sync --locked --all-extras
+docker compose up -d --wait postgres
+$env:SOURCEBOUND_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:55432/sourcebound'
+uv run --locked --all-extras pytest -q
+uv run --locked --all-extras python -m evals run
+```
+
+See [Phase 2 evaluation and human review](docs/phase-2.md) for the scope failure demonstration, score definitions, review instructions and the static benchmark page.
 
 ## Run the local pilot
 
@@ -30,7 +44,7 @@ The migration runs on first initialization of the Compose volume. If using an ex
 - `estimate` reports cold document batches, approximate input tokens and raw vector bytes. Query calls, provider-specific tokenization, SQL indexes and retained revisions affect total usage.
 - `pilot` stages four pages. With `--full`, it qualifies the four-page index first and then tests all 20. Only `--publish` switches the active revision. The detailed local report is `data/phase1.json`. Repeating a pilot rechecks queries even when the document import costs zero calls.
 - `search` uses the active corpus. Supply `--revision HASH` to reject stale selections. Omitting `--pages` includes all pages. An empty `--pages` selects none. Use `--lexical-only` to skip query embedding. Ad hoc questions bypass the cache.
-- `pytest` uses rollback-only database tests when `SOURCEBOUND_TEST_DATABASE_URL` is set. Run the render step to enable the corpus test. The optional SDK tests use mocked responses.
+- `pytest` uses rollback-only database tests when `SOURCEBOUND_TEST_DATABASE_URL` is set. The corpus tests use the frozen articles. The optional SDK tests use mocked responses.
 
 See [Phase 1 verification and limitations](docs/phase-1.md) for the measured results and the live comparison procedure.
 

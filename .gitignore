@@ -27,6 +27,7 @@ htmlcov/
 # Next.js, Node and test output
 node_modules/
 .next/
+next-env.d.ts
 .vercel/
 out/
 dist/
@@ -45,6 +46,8 @@ supabase/.branches/
 /evals/private/
 /evals/runs/
 /evals/raw/
+**/heldout*.json
+**/heldout*.md
 *.log
 
 # Editors and OS

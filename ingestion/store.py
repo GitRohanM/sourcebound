@@ -224,7 +224,7 @@ def select_hits(rows):
     return hits
 
 
-def search(
+def candidates(
     db,
     question,
     encoder,
@@ -233,9 +233,11 @@ def search(
     expected=None,
     candidate=None,
     approved=False,
-    lexical_only=False,
+    method="hybrid",
 ):
-    """Use candidate only for offline pilot runs. New queries resolve the active revision."""
+    """Expose scoped branch ranks for diagnostics before overlap removal and top-eight selection."""
+    if method not in ("vector", "lexical", "hybrid"):
+        raise ValueError("Unknown search method")
     rev = candidate or active(db)
     if not rev or (expected is not None and expected != rev):
         raise ValueError("Missing or stale revision")
@@ -255,7 +257,7 @@ def search(
     if not pages:
         return []
     vec = None
-    if not lexical_only:
+    if method != "lexical":
         query = encoder.query(question)
         key = cache_key("query", rev, pages, [encoder.name, DIM, "retrieval_query"], query)
         values = cache_get(db, "query", rev, key) if approved else None
@@ -264,8 +266,36 @@ def search(
             if approved:
                 cache_put(db, "query", rev, key, values, approved=approved)
         vec = Vector(unit_vector(values))
+    # Empty text and symbols disable both non-vector branches during the vector ablation.
+    text = "" if method == "vector" else question
     rows = db.execute(
         "select * from hybrid_candidates(%s,%s,%s,%s,%s)",
-        (rev, pages, question, symbols(question, query=True), vec),
+        (rev, pages, text, symbols(text, query=True), vec),
     ).fetchall()
-    return [{"revision": rev, **r} for r in select_hits(rows)]
+    return [{"revision": rev, **r} for r in rows]
+
+
+def search(
+    db,
+    question,
+    encoder,
+    *,
+    scope=None,
+    expected=None,
+    candidate=None,
+    approved=False,
+    lexical_only=False,
+):
+    """Use candidate only for offline pilot runs. New queries resolve the active revision."""
+    return select_hits(
+        candidates(
+            db,
+            question,
+            encoder,
+            scope=scope,
+            expected=expected,
+            candidate=candidate,
+            approved=approved,
+            method="lexical" if lexical_only else "hybrid",
+        )
+    )
