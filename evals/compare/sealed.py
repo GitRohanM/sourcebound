@@ -99,7 +99,8 @@ async def process(args):
     if run.stage != "heldout" or run.config != report.run.config:
         raise ValueError("Mismatched sealed configuration")
     results = [
-        checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages)[1]) for c in held.cases
+        checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages, run.config.encoder)[1])
+        for c in held.cases
     ]
     audits = review(folder, held.cases, results, [variant], labels)[variant]
     if len(audits) != 20:

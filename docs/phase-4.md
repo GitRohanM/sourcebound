@@ -49,6 +49,8 @@ Run `uv run --locked --all-extras python -m evals.compare validate` to check the
 
 ## Budget and decision rule
 
+Use the [private pilot index](launch-2.md#prepare-a-real-pilot) for live comparisons. The live runner checks the configured encoder and its corresponding revision before sending any question. The offline run still requires the fixture index. If an embedding or generation response lacks token usage, the comparison records unknown usage and the full live run stays blocked.
+
 Live comparisons are opt-in. Verify free access first, set the [API quota controls](phase-3.md#provider-controls) and supply `--live` on both commands. Give the pilot a `--limits` JSON file with three predeclared nonnegative limits. The fields `extra_calls` and `extra_tokens` cap C's total increase over B across the development quality run. The field `p95_added_ms` caps the 95th percentile of paired terminal latency differences. Choose limits before seeing the results. No live budget has been assumed.
 
 The full live run requires a matching pilot, adequate projected daily caps, complete development label review and the Phase 2 baseline. Runtime reservations remain in force. Compare the audit counts for A to B and B to C. A recovery requires an initially refused answerable question followed by a fully supported answer covering every required fact. Losses, overturned correct refusals, newly unsupported claims and service failures are counted separately.

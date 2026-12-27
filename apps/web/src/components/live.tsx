@@ -1,7 +1,7 @@
 "use client";
 
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { jsonClient } from "@/lib/client";
 import { manifest } from "@/lib/replay";
@@ -32,17 +32,25 @@ export function Providers({ children }: { children: ReactNode }) {
   </QueryClientProvider>;
 }
 
-function bounded(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(12000)]);
+function bounded(signal: AbortSignal, timeout = 12000) {
+  return AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
 }
 
 export function useDocuments(enabled: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!enabled) {
+      void client.cancelQueries({ queryKey: ["ready", origin] });
+      void client.cancelQueries({ queryKey: ["documents", origin] });
+    }
+  }, [enabled, client]);
   const ready = useQuery({
     enabled: enabled && !!origin, queryKey: ["ready", origin],
     queryFn: async ({ signal }) => {
-      const { data } = await api.ready(bounded(signal));
+      // A sleeping host can need a minute to boot. Only the readiness GET waits.
+      const { data, response } = await api.ready(bounded(signal, 75000));
       if (data?.status !== "ready") throw new Error("Not ready");
-      return true;
+      return response.headers.get("X-Sourcebound-Access") === "pilot" ? "pilot" : "fixture";
     },
   });
   const docs = useQuery({
@@ -55,6 +63,7 @@ export function useDocuments(enabled: boolean) {
     message: "The live service is unavailable. Try again or switch back to the saved example.",
     retry: () => ready.isError ? ready.refetch() : docs.refetch(),
   };
-  if (ready.isFetching || docs.isFetching || !docs.data) return { message: "Checking the live service…" };
-  return { data: docs.data, refresh: () => docs.refetch() };
+  if (ready.isFetching) return { message: "Connecting to the assistant. A cold start can take about a minute." };
+  if (docs.isFetching || !docs.data) return { message: "Loading the available pages…" };
+  return { data: docs.data, pilot: ready.data === "pilot", refresh: () => docs.refetch() };
 }

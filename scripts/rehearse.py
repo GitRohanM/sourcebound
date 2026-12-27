@@ -22,7 +22,9 @@ from evals.dataset import REVISION
 from evals.frozen import read_pages
 from ingestion.corpus import ROOT
 from ingestion.store import active, publish, stage
-from retrieval.encoders import Encoder
+from retrieval.encoders import PREFERRED, Encoder, fixture
+from retrieval.indexes import INDEXES
+from scripts.pilot import probe
 from scripts.release import fingerprint, inventory, verified_image, verify
 
 ORIGIN = "http://127.0.0.1:4186"
@@ -158,15 +160,64 @@ def smoke(db, client, archive=None):
     print("CORS, two scopes, stale rejection and rollback passed", REVISION[:12])
 
 
+def pilot_check(db, client, token):
+    """Use only the disposable database. No quota reservation can fit in one token."""
+
+    class Simulated(Encoder):
+        def embed(self, texts, *, query=False):
+            return [fixture(text) for text in texts]
+
+    wait_for(lambda: client.get("/health").status_code == 200)
+    assert client.get("/ready").status_code == 503
+    revision = stage(db, read_pages(), Simulated(PREFERRED))
+    assert revision == INDEXES[PREFERRED]
+    publish(db, revision, expected=REVISION)
+    try:
+        assert probe(client, ORIGIN) == revision
+        route = "/api/v1/query/stream"
+        body = {"question": "How do request dependencies work?", "expected_revision": revision}
+        assert client.post(route, json=body).status_code == 401
+        headers = {"Authorization": "Bearer " + token}
+        response = client.post(route, json=body, headers=headers)
+        response.raise_for_status()
+        events = [
+            json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")
+        ]
+        assert events[0]["mode"] == "live" and events[-1]["code"] == "quota"
+        assert all(e["type"] != "claim" for e in events)
+        assert token not in response.text
+        assert not db.execute("select 1 from sourcebound.daily_usage").fetchone()
+    finally:
+        publish(db, REVISION, expected=revision)
+    assert client.get("/ready").status_code == 503
+    print("Simulated pilot passed index switching, preflight, authentication and quota denial")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--record", action="store_true")
+    action.add_argument(
+        "--pilot", action="store_true", help="Test the pilot image with zero provider traffic"
+    )
     action.add_argument("--restore", type=Path, help="Verify a local release and rehearse rollback")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Use Python with assertions enabled")
     image = verified_image(args.restore) if args.restore else IMAGE
+    extras = []
+    if args.pilot:
+        image = "sourcebound-api:pilot"
+        token = secrets.token_urlsafe(32)
+        for setting in (
+            "PUBLIC=false",
+            "GEMINI_FREE_VERIFIED=true",
+            "GEMINI_KEY=simulation-only",
+            "PILOT_TOKEN=" + token,
+            "DAILY_CALLS=1",
+            "DAILY_TOKENS=1",
+        ):
+            extras.extend(["-e", "SOURCEBOUND_API_" + setting])
     password = secrets.token_hex(16)
     with container(
         "-p",
@@ -216,13 +267,24 @@ def main():
                     "-e",
                     "SOURCEBOUND_API_ORIGINS=" + json.dumps([ORIGIN]),
                     "-e",
-                    "SOURCEBOUND_API_CORRECTIVE=" + ("false" if args.restore else "true"),
+                    "SOURCEBOUND_API_CORRECTIVE="
+                    + ("false" if args.restore or args.pilot else "true"),
+                    *extras,
                     image,
                 ) as api,
                 httpx.Client(
                     base_url=url, headers={"Origin": ORIGIN}, timeout=5, trust_env=False
                 ) as client,
             ):
+                if args.pilot:
+                    pilot_check(db, client, token)
+                    logs = subprocess.check_output(
+                        ["docker", "logs", api], stderr=subprocess.STDOUT, text=True
+                    )
+                    assert token not in logs and "How do request dependencies work?" not in logs
+                    rows = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
+                    assert len(rows) == 1 and rows[0]["usage"]["calls"] == 0
+                    return
                 wait_for(lambda: client.get("/ready").status_code == 200)
                 print(
                     "Local container start to readiness (ms)",

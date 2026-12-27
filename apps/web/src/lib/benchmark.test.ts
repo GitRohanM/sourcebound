@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import report from "../../public/benchmarks/development.json";
+import indexes from "../../../../retrieval/indexes.json";
 import { developmentReport } from "./benchmark";
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
@@ -27,4 +28,17 @@ test("a pilot cannot authorize corrective search", () => {
   expect(developmentReport.safeParse({
     ...report, run: { ...report.run, stage: "pilot" }, decision: { retry: true, reasons: [] },
   }).success).toBe(false);
+});
+
+test("provider reports bind each live encoder to its own index", () => {
+  const config = {
+    ...report.run.config, encoder: "gemini-embedding-2", generator: "gemini-helium",
+    grader: "gemini-3.5-flash-lite", max_output_tokens: 3072,
+  };
+  const accepts = (corpus: string) => developmentReport.safeParse({
+    ...report, run: { ...report.run, config: { ...config, corpus } },
+  }).success;
+  expect(accepts(indexes["gemini-embedding-2"])).toBe(true);
+  expect(accepts(indexes["gemini-embedding-001"])).toBe(false);
+  expect(accepts(indexes["fixture-words-v3"])).toBe(false);
 });

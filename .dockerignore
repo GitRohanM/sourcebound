@@ -5,6 +5,7 @@
 !apps/api/*.py
 !apps/api/starters.json
 !retrieval/*.py
+!retrieval/indexes.json
 apps/api/export.py
 **/__pycache__
 **/*.pyc

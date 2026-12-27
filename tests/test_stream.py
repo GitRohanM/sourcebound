@@ -287,7 +287,19 @@ def test_live_adapters_with_sdk_responses_only():
     answer = Answer(claims=[Draft(text="A supported claim", references=[0])])
     client.models.generate_content = AsyncMock(
         side_effect=[
-            SimpleNamespace(usage_metadata=None, text=grade.model_dump_json()),
+            SimpleNamespace(
+                usage_metadata=None,
+                text=json.dumps(
+                    {
+                        "parts": [
+                            {
+                                "topic": "response class",
+                                "evidence": [{"passage": 0, "quote": row().text}],
+                            }
+                        ]
+                    }
+                ),
+            ),
             SimpleNamespace(
                 usage_metadata=SimpleNamespace(total_token_count=12), text=answer.model_dump_json()
             ),

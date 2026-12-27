@@ -3,7 +3,7 @@ import type { Query, TurnState } from "./events";
 export type Entry = {
   key: number;
   turn: TurnState;
-  failure?: "unavailable" | "stale" | "quota";
+  failure?: "unavailable" | "stale" | "quota" | "access";
   elapsed?: number;
 };
 

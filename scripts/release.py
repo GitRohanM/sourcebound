@@ -24,6 +24,7 @@ CONFIG = (
     "pyproject.toml",
     "uv.lock",
     "apps/api/starters.json",
+    "retrieval/indexes.json",
     "apps/web/package.json",
     "apps/web/package-lock.json",
     "apps/web/next.config.ts",
@@ -72,10 +73,13 @@ def run(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
-def inventory(site):
+def inventory(site, *, live=False):
     if not all((site / route / "index.html").is_file() for route in ROUTES):
         raise ValueError("Incomplete static site")
-    if "Ask live" in (site / "index.html").read_text(encoding="utf8"):
+    enabled = "Ask live" in (site / "index.html").read_text(encoding="utf8")
+    if live and not enabled:
+        raise ValueError("Missing pilot frontend")
+    if not live and enabled:
         raise ValueError("Refusing a live-enabled frontend")
     if sha(site / "FASTAPI-LICENSE.txt") != sha(ROOT / "fixtures/FASTAPI-LICENSE"):
         raise ValueError("Missing FastAPI license")
@@ -125,17 +129,17 @@ def verified_image(folder):
     return image
 
 
-def assemble():
+def build_web(api_origin=""):
     validate()
     check_replays(WEB / "public")
-    manifest = json.loads((ROOT / "fixtures/manifest.json").read_text(encoding="utf8"))
-    demo = json.loads((ROOT / "fixtures/walkthrough.json").read_text(encoding="utf8"))
-    if manifest["revision"] != REVISION or demo["revision"] != REVISION:
-        raise ValueError("Incompatible artifact revision")
+    for name in ("manifest", "walkthrough"):
+        data = json.loads((ROOT / f"fixtures/{name}.json").read_text(encoding="utf8"))
+        if data["revision"] != REVISION:
+            raise ValueError("Incompatible artifact revision")
     env = {
         **os.environ,
-        "NEXT_PUBLIC_API_ORIGIN": "",
-        "SOURCEBOUND_RECORD_BUILD": "0",
+        "NEXT_PUBLIC_API_ORIGIN": api_origin,
+        "SOURCEBOUND_RECORD_BUILD": "1" if api_origin else "0",
         "NEXT_TELEMETRY_DISABLED": "1",
     }
     for command in (
@@ -143,13 +147,19 @@ def assemble():
         ["scripts/export-paths.mts"],
     ):
         subprocess.run(["node", *command], cwd=WEB, env=env, check=True)
+    site = WEB / ("dist" if api_origin else "out")
+    content = inventory(site, live=bool(api_origin))
+    if reports(site) != reports(WEB / "public"):
+        raise ValueError("Benchmark changed during export")
+    return site, content
+
+
+def assemble():
+    site, content = build_web()
+    manifest = json.loads((ROOT / "fixtures/manifest.json").read_text(encoding="utf8"))
     source = run("git", "rev-parse", "HEAD")
     image = run("docker", "build", "--quiet", "--tag", "sourcebound-api:phase6", ".")
     image_id = run("docker", "image", "inspect", "--format", "{{.Id}}", image)
-    site = WEB / "out"
-    content = inventory(site)
-    if reports(site) != reports(WEB / "public"):
-        raise ValueError("Benchmark changed during export")
     record = {
         "schema": 1,
         "mode": "replay",

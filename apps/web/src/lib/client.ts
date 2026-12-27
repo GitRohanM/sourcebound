@@ -7,7 +7,7 @@ export function jsonClient(baseUrl: string) {
   return {
     documents: (signal?: AbortSignal) => api.GET("/api/v1/documents", { signal, cache: "no-store" }),
     health: () => api.GET("/health"),
-    ready: (signal?: AbortSignal) => api.GET("/ready", { signal, cache: "no-store" }),
+    ready: (signal?: AbortSignal) => api.GET("/ready", { signal, cache: "no-store", redirect: "error" }),
   };
 }
 
@@ -77,10 +77,14 @@ export class StreamUnavailable extends Error {
 
 export async function ask(
   baseUrl: string, query: Query, signal: AbortSignal, update: (state: TurnState) => void,
+  pilotToken?: string,
 ) {
   const response = await fetch(new URL("/api/v1/query/stream", baseUrl), {
-    method: "POST", signal, redirect: "error", cache: "no-store",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    method: "POST", signal, redirect: "error", cache: "no-store", credentials: "omit",
+    headers: {
+      "Content-Type": "application/json", Accept: "text/event-stream",
+      ...(pilotToken ? { Authorization: "Bearer " + pilotToken } : {}),
+    },
     body: JSON.stringify(query),
   });
   const id = response.headers.get("X-Request-ID");

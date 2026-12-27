@@ -73,6 +73,7 @@ const stages = {
 };
 
 function notice(turn: TurnState, failure: Entry["failure"]) {
+  if (failure === "access") return "The access code was rejected. Check the code and submit again.";
   if (failure === "stale") return "The collection changed. Refresh the page list and select your sources again.";
   if (failure === "quota") return "The service reached its request limit. Try the replay.";
   if (failure) return "Live service unavailable. Try again or use replay.";
