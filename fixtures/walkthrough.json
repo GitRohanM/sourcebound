@@ -1,0 +1,249 @@
+{
+  "question": "In FastAPI’s POST chat stream example, which response class streams events, and which exception should I handle to customize invalid request body errors?",
+  "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+  "both": [
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 1,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "prepare",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 2,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "retrieve",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 3,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "grade",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 4,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "retrieval",
+      "document_ids": [
+        "handling-errors",
+        "server-sent-events"
+      ],
+      "passages": [
+        {
+          "id": "52978495acc5d4e685947de10780da1757b0a6b462cdd193da12808463023cfc",
+          "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+          "source": "server-sent-events",
+          "heading": "SSE with POST",
+          "anchor": "sse-with-post",
+          "url": "https://fastapi.tiangolo.com/tutorial/server-sent-events/",
+          "text": "SSE with POST\n\nSSE works with any HTTP method, not just GET.\n\nThis is useful for protocols like MCP that stream SSE over POST:\n\nfrom collections.abc import AsyncIterable\n\nfrom fastapi import FastAPI\nfrom fastapi.sse import EventSourceResponse, ServerSentEvent\nfrom pydantic import BaseModel\n\napp = FastAPI()\n\n\nclass Prompt(BaseModel):\n    text: str\n\n\n@app.post(\"/chat/stream\", response_class=EventSourceResponse)\nasync def stream_chat(prompt: Prompt) -> AsyncIterable[ServerSentEvent]:\n    words = prompt.text.split()\n    for word in words:\n        yield ServerSentEvent(data=word, event=\"token\")\n    yield ServerSentEvent(raw_data=\"[DONE]\", event=\"done\")",
+          "attempt": 1,
+          "rank": 4,
+          "dense_rank": 1,
+          "lexical_rank": 9,
+          "symbol_rank": 11,
+          "score": 0.04497070328839275,
+          "matched": [
+            "fastapi"
+          ]
+        },
+        {
+          "id": "83422967215cb5d4270867675caf07c5ad4e0df0a740c681f4fed1e69b3f49d8",
+          "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+          "source": "handling-errors",
+          "heading": "Override request validation exceptions",
+          "anchor": "override-request-validation-exceptions",
+          "url": "https://fastapi.tiangolo.com/tutorial/handling-errors/",
+          "text": "Override request validation exceptions\n\nWhen a request contains invalid data, FastAPI internally raises a RequestValidationError.\n\nAnd it also includes a default exception handler for it.\n\nTo override it, import the RequestValidationError and use it with @app.exception_handler(RequestValidationError) to decorate the exception handler.\n\nThe exception handler will receive a Request and the exception.\n\nfrom fastapi import FastAPI, HTTPException\nfrom fastapi.exceptions import RequestValidationError\nfrom fastapi.responses import PlainTextResponse\nfrom starlette.exceptions import HTTPException as StarletteHTTPException\n\napp = FastAPI()\n\n\n@app.exception_handler(StarletteHTTPException)\nasync def http_exception_handler(request, exc):\n    return PlainTextResponse(str(exc.detail), status_code=exc.status_code)\n\n\n@app.exception_handler(RequestValidationError)\nasync def validation_exception_handler(request, exc: RequestValidationError):\n    message = \"Validation errors:\"\n    for error in exc.errors():\n        message += f\"\\nField: {error['loc']}, Error: {error['msg']}\"\n    return PlainTextResponse(message, status_code=400)\n\n\n@app.get(\"/items/{item_id}\")\nasync def read_item(item_id: int):\n    if item_id == 3:\n        raise HTTPException(status_code=418, detail=\"Nope! I don't like 3.\")\n    return {\"item_id\": item_id}\n\nNow, if you go to /items/foo, instead of getting the default JSON error with:\n\n{\n    \"detail\": [\n        {\n            \"loc\": [\n                \"path\",\n                \"item_id\"\n            ],\n            \"msg\": \"value is not a valid integer\",\n            \"type\": \"type_error.integer\"\n        }\n    ]\n}\n\nyou will get a text version, with:\n\nValidation errors:\nField: ('path', 'item_id'), Error: Input should be a valid integer, unable to parse string as an integer",
+          "attempt": 1,
+          "rank": 6,
+          "dense_rank": 7,
+          "lexical_rank": 3,
+          "symbol_rank": 14,
+          "score": 0.044311902520857746,
+          "matched": [
+            "fastapi"
+          ]
+        }
+      ],
+      "search": "hybrid"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 5,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "generate",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 6,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "claim",
+      "text": "The POST chat example streams events with EventSourceResponse.",
+      "citations": [
+        {
+          "passage_id": "52978495acc5d4e685947de10780da1757b0a6b462cdd193da12808463023cfc",
+          "start": 351,
+          "end": 412,
+          "quote": "@app.post(\"/chat/stream\", response_class=EventSourceResponse)",
+          "id": "c1"
+        }
+      ],
+      "provider": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 7,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "claim",
+      "text": "Handle RequestValidationError for invalid request bodies.",
+      "citations": [
+        {
+          "passage_id": "83422967215cb5d4270867675caf07c5ad4e0df0a740c681f4fed1e69b3f49d8",
+          "start": 40,
+          "end": 129,
+          "quote": "When a request contains invalid data, FastAPI internally raises a RequestValidationError.",
+          "id": "c2"
+        }
+      ],
+      "provider": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "seq": 8,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "done",
+      "outcome": "answered",
+      "message": ""
+    }
+  ],
+  "streaming": [
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 1,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "prepare",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 2,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "retrieve",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 3,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "grade",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 4,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 1,
+      "type": "status",
+      "stage": "correct",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 5,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 2,
+      "type": "status",
+      "stage": "retrieve",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 6,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 2,
+      "type": "status",
+      "stage": "grade",
+      "mode": "fixture"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 7,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 2,
+      "type": "retrieval",
+      "document_ids": [
+        "server-sent-events"
+      ],
+      "passages": [
+        {
+          "id": "52978495acc5d4e685947de10780da1757b0a6b462cdd193da12808463023cfc",
+          "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+          "source": "server-sent-events",
+          "heading": "SSE with POST",
+          "anchor": "sse-with-post",
+          "url": "https://fastapi.tiangolo.com/tutorial/server-sent-events/",
+          "text": "SSE with POST\n\nSSE works with any HTTP method, not just GET.\n\nThis is useful for protocols like MCP that stream SSE over POST:\n\nfrom collections.abc import AsyncIterable\n\nfrom fastapi import FastAPI\nfrom fastapi.sse import EventSourceResponse, ServerSentEvent\nfrom pydantic import BaseModel\n\napp = FastAPI()\n\n\nclass Prompt(BaseModel):\n    text: str\n\n\n@app.post(\"/chat/stream\", response_class=EventSourceResponse)\nasync def stream_chat(prompt: Prompt) -> AsyncIterable[ServerSentEvent]:\n    words = prompt.text.split()\n    for word in words:\n        yield ServerSentEvent(data=word, event=\"token\")\n    yield ServerSentEvent(raw_data=\"[DONE]\", event=\"done\")",
+          "attempt": 1,
+          "rank": 1,
+          "dense_rank": 1,
+          "lexical_rank": 3,
+          "symbol_rank": 6,
+          "score": 0.04741797364748184,
+          "matched": [
+            "fastapi"
+          ]
+        }
+      ],
+      "search": "hybrid"
+    },
+    {
+      "version": 1,
+      "request_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "seq": 8,
+      "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+      "attempt": 2,
+      "type": "done",
+      "outcome": "abstained",
+      "message": "The selected pages do not establish the exception for invalid request bodies."
+    }
+  ]
+}
