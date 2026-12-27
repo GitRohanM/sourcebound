@@ -6,10 +6,22 @@ from dataclasses import replace
 import psycopg
 import pytest
 
-from ingestion.corpus import MANIFEST, ROOT, check_evidence, extract, load_pages
+from evals.dataset import load_development
+from evals.frozen import load_encoder, read_pages
+from ingestion.corpus import MANIFEST, check_evidence, extract
 from ingestion.encoders import COMPARATOR, Encoder
 from ingestion.pilot import check_literals, run_pilot
-from ingestion.store import active, cache_get, cache_put, connect, publish, search, stage
+from ingestion.store import (
+    active,
+    cache_get,
+    cache_put,
+    candidates,
+    connect,
+    publish,
+    search,
+    select_hits,
+    stage,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -112,11 +124,9 @@ def test_cache_changes_with_page_set_revision_and_expiry(db):
 
 
 def test_original_starters(db):
-    checkout = ROOT / "data/pinned"
-    if not (checkout / "site").is_dir():
-        pytest.skip("Render the pinned docs to run the corpus test")
+    corpus = read_pages()
     for full in (False, True):
-        pages = load_pages(checkout, full=full)
+        pages = [p for p in corpus if full or p.source in MANIFEST["smoke_sources"]]
         spans = [s for s in check_evidence(pages) if s["case"] == "dev-05"]
         article = next(p.article for p in pages if p.source == spans[0]["source"])
         assert article[spans[0]["start"] : spans[1]["end"]] == "X-Accel-Buffering: no"
@@ -125,3 +135,25 @@ def test_original_starters(db):
         assert result["repeat_import_calls"] == 0
         assert len(result["cases"]) == len(MANIFEST["cases"])
         assert all(h["source"] == "server-sent-events" for h in result["cases"][6]["top8"])
+
+
+def test_retrieval_methods_isolate_branches_and_share_scope(db):
+    dev = load_development()
+    pages = read_pages()
+    encoder = load_encoder(dev, pages)
+    rev = stage(db, pages, encoder)
+    case = next(c for c in dev.cases if c.expected == "partial")
+    kwargs = {"scope": case.scope, "candidate": rev}
+    calls = encoder.calls
+    lex = candidates(db, case.question, encoder, method="lexical", **kwargs)
+    assert encoder.calls == calls
+    assert lex and all(r["dense_rank"] is None for r in lex)
+    vec = candidates(db, case.question, encoder, method="vector", **kwargs)
+    assert vec and all(r["lexical_rank"] is None and r["symbol_rank"] is None for r in vec)
+    hybrid = candidates(db, case.question, encoder, method="hybrid", **kwargs)
+    assert {r["id"] for r in hybrid} == {r["id"] for r in vec + lex}
+    assert all(r["source"] in case.scope and r["revision"] == rev for r in hybrid)
+    assert select_hits(hybrid) == search(db, case.question, encoder, **kwargs)
+    assert select_hits(lex) == search(db, case.question, encoder, lexical_only=True, **kwargs)
+    with pytest.raises(ValueError, match="Unknown search method"):
+        candidates(db, case.question, encoder, method="unknown", **kwargs)

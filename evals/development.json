@@ -1,0 +1,986 @@
+{
+  "version": 1,
+  "revision": "fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36",
+  "split": "development",
+  "cases": [
+    {
+      "id": "D01",
+      "family": "route-precedence",
+      "kind": "conceptual",
+      "question": "My current-user URL is being interpreted as an ID. How should I order the two routes?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Register the fixed path before the parameterized path.",
+          "source": "path-params",
+          "anchor": "order-matters",
+          "spans": [
+            {
+              "quote": "Because path operations are evaluated in order, you need to make sure that the path for /users/me is declared before the one for /users/{user_id}",
+              "start": 3365,
+              "end": 3510
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D02",
+      "family": "path-conversion",
+      "kind": "conceptual",
+      "question": "Will the handler for a typed integer path segment receive digits as text or a number?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "A path value declared as an integer is parsed to a Python int.",
+          "source": "path-params",
+          "anchor": "data-conversion",
+          "spans": [
+            {
+              "quote": "as a Python int, not a string \"3\"",
+              "start": 1112,
+              "end": 1145
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D03",
+      "family": "required-query",
+      "kind": "conceptual",
+      "question": "How can I make a query argument mandatory without giving it a fallback?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Omit the query parameter default.",
+          "source": "query-params",
+          "anchor": "required-query-parameters",
+          "spans": [
+            {
+              "quote": "when you want to make a query parameter required, you can just not declare any default value",
+              "start": 4214,
+              "end": 4306
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D04",
+      "family": "query-bools",
+      "kind": "conceptual",
+      "question": "Which inputs are treated as false when a URL argument is a boolean?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "0, false, off and no are recognized regardless of letter case.",
+          "source": "query-params",
+          "anchor": "query-parameter-type-conversion",
+          "spans": [
+            {
+              "quote": "Values such as 0, false, off, and no (including case variations) are converted to False.",
+              "start": 2995,
+              "end": 3083
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D05",
+      "family": "body-source",
+      "kind": "conceptual",
+      "question": "When an endpoint accepts several arguments, which declaration tells FastAPI to read an argument from the request body?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "An argument typed as a Pydantic model comes from the body.",
+          "source": "body",
+          "anchor": "request-body-path-query-parameters",
+          "spans": [
+            {
+              "quote": "If the parameter is declared to be of the type of a Pydantic model, it will be interpreted as a request body.",
+              "start": 6600,
+              "end": 6709
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D06",
+      "family": "unique-tags",
+      "kind": "conceptual",
+      "question": "How should I model a collection of string tags if duplicates should be eliminated?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use a set of strings.",
+          "source": "body-nested-models",
+          "anchor": "set-types",
+          "spans": [
+            {
+              "quote": "Then we can declare tags as a set of strings",
+              "start": 1798,
+              "end": 1842
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D07",
+      "family": "duplicate-headers",
+      "kind": "conceptual",
+      "question": "How does an endpoint collect every value of a repeated HTTP header?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Declare the header as a list to receive all values.",
+          "source": "header-params",
+          "anchor": "duplicate-headers",
+          "spans": [
+            {
+              "quote": "You can define those cases using a list in the type declaration.\n\nYou will receive all the values from the duplicate header as a Python list.",
+              "start": 3405,
+              "end": 3546
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D08",
+      "family": "response-precedence",
+      "kind": "conceptual",
+      "question": "When both the return annotation and decorator define an output model, which one wins?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "The decorator response_model wins.",
+          "source": "response-model",
+          "anchor": "response-model-priority",
+          "spans": [
+            {
+              "quote": "If you declare both a return type and a response_model, the response_model will take priority and be used by FastAPI.",
+              "start": 3809,
+              "end": 3926
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D09",
+      "family": "spooled-file",
+      "kind": "conceptual",
+      "question": "What happens to a spooled upload when its size exceeds the in-memory limit?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "The spooled upload moves to disk.",
+          "source": "request-files",
+          "anchor": "file-parameters-with-uploadfile",
+          "spans": [
+            {
+              "quote": "A file stored in memory up to a maximum size limit, and after passing this limit it will be stored on disk.",
+              "start": 3450,
+              "end": 3557
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D10",
+      "family": "partial-update",
+      "kind": "conceptual",
+      "question": "Which HTTP operation lets me change only supplied fields while leaving the rest untouched?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "PATCH allows partial updates.",
+          "source": "body-updates",
+          "anchor": "partial-updates-with-patch",
+          "spans": [
+            {
+              "quote": "You can also use the HTTP PATCH operation to partially update data.",
+              "start": 1583,
+              "end": 1650
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D11",
+      "family": "middleware-stack",
+      "kind": "conceptual",
+      "question": "If I install two middleware layers, which one sees the incoming request first and the outgoing response last?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "The last layer added runs first on requests and last on responses.",
+          "source": "middleware",
+          "anchor": "multiple-middleware-execution-order",
+          "spans": [
+            {
+              "quote": "The last middleware added is the outermost, and the first is the innermost.\n\nOn the request path, the outermost middleware runs first.\n\nOn the response path, it runs last.",
+              "start": 3188,
+              "end": 3359
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D12",
+      "family": "cors-origin",
+      "kind": "conceptual",
+      "question": "If two local frontends differ only by port, are they the same browser origin?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "No. The port is part of the origin.",
+          "source": "cors",
+          "anchor": "origin",
+          "spans": [
+            {
+              "quote": "An origin is the combination of protocol (http, https), domain (myapp.com, localhost, localhost.tiangolo.com), and port (80, 443, 8080).",
+              "start": 265,
+              "end": 401
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D13",
+      "family": "router-reuse",
+      "kind": "conceptual",
+      "question": "How can I expose a single group of routes under two version prefixes without duplicating the handlers?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Include the same router more than once with distinct prefixes.",
+          "source": "bigger-applications",
+          "anchor": "include-the-same-router-multiple-times-with-different-prefix",
+          "spans": [
+            {
+              "quote": "You can also use .include_router() multiple times with the same router using different prefixes.",
+              "start": 22812,
+              "end": 22908
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D14",
+      "family": "path-converter",
+      "kind": "exact",
+      "question": "What path template makes file_path match the remaining path, including slashes, under /files?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use /files/{file_path:path}.",
+          "source": "path-params",
+          "anchor": "path-convertor",
+          "spans": [
+            {
+              "quote": "/files/{file_path:path}",
+              "start": 9357,
+              "end": 9380
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D15",
+      "family": "query-alias",
+      "kind": "exact",
+      "question": "How does the example use Query to accept the URL name item-query for q?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Pass alias=\"item-query\" to Query.",
+          "source": "query-params-str-validations",
+          "anchor": "alias-parameters",
+          "spans": [
+            {
+              "quote": "q: Annotated[str | None, Query(alias=\"item-query\")]",
+              "start": 18930,
+              "end": 18981
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D16",
+      "family": "query-schema",
+      "kind": "exact",
+      "question": "Which Query option hides a parameter from the generated OpenAPI documentation?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use include_in_schema=False.",
+          "source": "query-params-str-validations",
+          "anchor": "exclude-parameters-from-openapi",
+          "spans": [
+            {
+              "quote": "Query(include_in_schema=False)",
+              "start": 21403,
+              "end": 21433
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D17",
+      "family": "numeric-limits",
+      "kind": "exact",
+      "question": "Which arguments to Path constrain item_id to the interval (0, 1000]?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use gt=0 and le=1000.",
+          "source": "path-params-numeric-validations",
+          "anchor": "number-validations-greater-than-and-less-than-or-equal",
+          "spans": [
+            {
+              "quote": "gt=0, le=1000",
+              "start": 8139,
+              "end": 8152
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D18",
+      "family": "header-conversion",
+      "kind": "exact",
+      "question": "How do I disable automatic underscore replacement in Header?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use convert_underscores=False.",
+          "source": "header-params",
+          "anchor": "automatic-conversion",
+          "spans": [
+            {
+              "quote": "Header(convert_underscores=False)",
+              "start": 2731,
+              "end": 2764
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D19",
+      "family": "upload-rewind",
+      "kind": "exact",
+      "question": "After awaiting myfile.read(), how can I rewind the upload to the beginning?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use await myfile.seek(0).",
+          "source": "request-files",
+          "anchor": "uploadfile",
+          "spans": [
+            {
+              "quote": "await myfile.seek(0) would go to the start of the file.",
+              "start": 4622,
+              "end": 4677
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D20",
+      "family": "custom-handler",
+      "kind": "exact",
+      "question": "Which decorator registers a global handler for a custom exception?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use @app.exception_handler().",
+          "source": "handling-errors",
+          "anchor": "install-custom-exception-handlers",
+          "spans": [
+            {
+              "quote": "You could add a custom exception handler with @app.exception_handler()",
+              "start": 3989,
+              "end": 4059
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D21",
+      "family": "partial-update",
+      "kind": "exact",
+      "question": "What model_dump argument omits fields I never set when building a partial update?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use exclude_unset=True.",
+          "source": "body-updates",
+          "anchor": "using-pydantics-exclude-unset-parameter",
+          "spans": [
+            {
+              "quote": "item.model_dump(exclude_unset=True)",
+              "start": 2194,
+              "end": 2229
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D22",
+      "family": "yield-scope",
+      "kind": "exact",
+      "question": "Which Depends scope runs cleanup before sending the response?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use scope=\"function\".",
+          "source": "dependencies-with-yield",
+          "anchor": "early-exit-and-scope",
+          "spans": [
+            {
+              "quote": "Depends(scope=\"function\") to tell FastAPI that it should close the dependency after the path operation function returns, but before the response is sent.",
+              "start": 14231,
+              "end": 14384
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D23",
+      "family": "sse-raw",
+      "kind": "exact",
+      "question": "What field should I use instead of data to send a preformatted SSE log line without JSON encoding?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use raw_data.",
+          "source": "server-sent-events",
+          "anchor": "raw-data",
+          "spans": [
+            {
+              "quote": "If you need to send data without JSON encoding, use raw_data instead of data.",
+              "start": 9073,
+              "end": 9150
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D24",
+      "family": "local-docs",
+      "kind": "multi",
+      "question": "What are the local URLs for Swagger UI and the raw OpenAPI document in the first example?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Swagger UI is at http://127.0.0.1:8000/docs.",
+          "source": "first-steps",
+          "anchor": "interactive-api-docs",
+          "spans": [
+            {
+              "quote": "http://127.0.0.1:8000/docs",
+              "start": 3607,
+              "end": 3633
+            }
+          ]
+        },
+        {
+          "claim": "The schema is at http://127.0.0.1:8000/openapi.json.",
+          "source": "first-steps",
+          "anchor": "check-the-openapi-json",
+          "spans": [
+            {
+              "quote": "http://127.0.0.1:8000/openapi.json",
+              "start": 4898,
+              "end": 4932
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D25",
+      "family": "upload-transport",
+      "kind": "multi",
+      "question": "Which package enables file uploads and which form encoding carries the files?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Install python-multipart.",
+          "source": "request-files",
+          "anchor": "request-files",
+          "spans": [
+            {
+              "quote": "To receive uploaded files, first install python-multipart.",
+              "start": 84,
+              "end": 142
+            }
+          ]
+        },
+        {
+          "claim": "Use multipart/form-data.",
+          "source": "request-files",
+          "anchor": "what-is-form-data",
+          "spans": [
+            {
+              "quote": "when the form includes files, it is encoded as multipart/form-data",
+              "start": 5857,
+              "end": 5923
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D26",
+      "family": "cors-requests",
+      "kind": "multi",
+      "question": "Which headers identify a CORS preflight OPTIONS request, and how is a simple request with Origin handled?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Preflight OPTIONS includes Origin and Access-Control-Request-Method.",
+          "source": "cors",
+          "anchor": "cors-preflight-requests",
+          "spans": [
+            {
+              "quote": "OPTIONS request with Origin and Access-Control-Request-Method headers.",
+              "start": 4286,
+              "end": 4356
+            }
+          ]
+        },
+        {
+          "claim": "Simple requests pass through and get CORS response headers.",
+          "source": "cors",
+          "anchor": "simple-requests",
+          "spans": [
+            {
+              "quote": "the middleware will pass the request through as normal, but will include appropriate CORS headers on the response.",
+              "start": 4592,
+              "end": 4706
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D27",
+      "family": "update-copy",
+      "kind": "multi",
+      "question": "How do I copy a stored model with updated data and convert the resulting object to a JSON-compatible representation?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use model_copy(update=update_data).",
+          "source": "body-updates",
+          "anchor": "using-pydantics-update-parameter",
+          "spans": [
+            {
+              "quote": "stored_item_model.model_copy(update=update_data)",
+              "start": 3664,
+              "end": 3712
+            }
+          ]
+        },
+        {
+          "claim": "Use jsonable_encoder to convert the model.",
+          "source": "encoder",
+          "anchor": "using-the-jsonable-encoder",
+          "spans": [
+            {
+              "quote": "You can use jsonable_encoder for that.",
+              "start": 693,
+              "end": 731
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D28",
+      "family": "path-converter",
+      "kind": "multi",
+      "question": "How does the files example capture a nested path, and can OpenAPI describe that feature directly?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Use the :path converter.",
+          "source": "path-params",
+          "anchor": "path-convertor",
+          "spans": [
+            {
+              "quote": "/files/{file_path:path}",
+              "start": 9357,
+              "end": 9380
+            }
+          ]
+        },
+        {
+          "claim": "OpenAPI cannot express a nested path parameter directly.",
+          "source": "path-params",
+          "anchor": "openapi-support",
+          "spans": [
+            {
+              "quote": "OpenAPI doesn't support a way to declare a path parameter to contain a path inside",
+              "start": 8860,
+              "end": 8942
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D29",
+      "family": "sse-resume",
+      "kind": "multi",
+      "question": "What object lets me set an SSE event ID and which header carries the last ID on reconnect?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Yield a ServerSentEvent.",
+          "source": "server-sent-events",
+          "anchor": "serversentevent",
+          "spans": [
+            {
+              "quote": "If you need to set SSE fields like event, id, retry, or comment, you can yield ServerSentEvent objects instead of plain data.",
+              "start": 8082,
+              "end": 8207
+            }
+          ]
+        },
+        {
+          "claim": "The browser sends Last-Event-ID.",
+          "source": "server-sent-events",
+          "anchor": "resuming-with-last-event-id",
+          "spans": [
+            {
+              "quote": "it sends the last received id in the Last-Event-ID header.",
+              "start": 9955,
+              "end": 10013
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D30",
+      "family": "numeric-limits",
+      "kind": "multi",
+      "question": "How can I require a path ID of at least one and declare a query parameter matching exactly fixedquery?",
+      "scope": null,
+      "expected": "answer",
+      "facts": [
+        {
+          "claim": "Set ge=1 on the path parameter.",
+          "source": "path-params-numeric-validations",
+          "anchor": "number-validations-greater-than-or-equal",
+          "spans": [
+            {
+              "quote": "with ge=1, item_id will need to be an integer number \"greater than or equal\" to 1",
+              "start": 7046,
+              "end": 7127
+            }
+          ]
+        },
+        {
+          "claim": "Use an anchored Query pattern.",
+          "source": "query-params-str-validations",
+          "anchor": "add-regular-expressions",
+          "spans": [
+            {
+              "quote": "pattern=\"^fixedquery$\"",
+              "start": 8824,
+              "end": 8846
+            }
+          ]
+        }
+      ],
+      "missing": []
+    },
+    {
+      "id": "D31",
+      "family": "upload-transport",
+      "kind": "insufficient",
+      "question": "Which package do I install for uploads, and what maximum attachment size does the tutorial mandate?",
+      "scope": [
+        "request-files"
+      ],
+      "expected": "partial",
+      "facts": [
+        {
+          "claim": "Install python-multipart.",
+          "source": "request-files",
+          "anchor": "request-files",
+          "spans": [
+            {
+              "quote": "first install python-multipart",
+              "start": 111,
+              "end": 141
+            }
+          ]
+        }
+      ],
+      "missing": [
+        "A mandatory attachment size limit."
+      ]
+    },
+    {
+      "id": "D32",
+      "family": "local-docs",
+      "kind": "insufficient",
+      "question": "Where is the interactive API documentation, and what exact session lifetime does its login enforce?",
+      "scope": [
+        "first-steps"
+      ],
+      "expected": "partial",
+      "facts": [
+        {
+          "claim": "Swagger UI is at /docs.",
+          "source": "first-steps",
+          "anchor": "interactive-api-docs",
+          "spans": [
+            {
+              "quote": "http://127.0.0.1:8000/docs",
+              "start": 3607,
+              "end": 3633
+            }
+          ]
+        }
+      ],
+      "missing": [
+        "A login session lifetime."
+      ]
+    },
+    {
+      "id": "D33",
+      "family": "cors-preflight-limits",
+      "kind": "insufficient",
+      "question": "What status codes may CORS preflight return, and what is the per-IP preflight request limit?",
+      "scope": [
+        "cors"
+      ],
+      "expected": "partial",
+      "facts": [
+        {
+          "claim": "Preflight may return 200 or 400.",
+          "source": "cors",
+          "anchor": "cors-preflight-requests",
+          "spans": [
+            {
+              "quote": "either a 200 or 400 response",
+              "start": 4469,
+              "end": 4497
+            }
+          ]
+        }
+      ],
+      "missing": [
+        "The request rate limit per IP."
+      ]
+    },
+    {
+      "id": "D34",
+      "family": "middleware-stack",
+      "kind": "insufficient",
+      "question": "Which middleware runs first on requests and what is the CPU budget per middleware layer?",
+      "scope": [
+        "middleware"
+      ],
+      "expected": "partial",
+      "facts": [
+        {
+          "claim": "The outermost middleware runs first.",
+          "source": "middleware",
+          "anchor": "multiple-middleware-execution-order",
+          "spans": [
+            {
+              "quote": "On the request path, the outermost middleware runs first.",
+              "start": 3265,
+              "end": 3322
+            }
+          ]
+        }
+      ],
+      "missing": [
+        "A CPU budget per middleware layer."
+      ]
+    },
+    {
+      "id": "D35",
+      "family": "query-bools",
+      "kind": "insufficient",
+      "question": "Is short=off false, and what browser cache lifetime is set on that response?",
+      "scope": [
+        "query-params"
+      ],
+      "expected": "partial",
+      "facts": [
+        {
+          "claim": "off maps to False.",
+          "source": "query-params",
+          "anchor": "query-parameter-type-conversion",
+          "spans": [
+            {
+              "quote": "Values such as 0, false, off, and no (including case variations) are converted to False.",
+              "start": 2995,
+              "end": 3083
+            }
+          ]
+        }
+      ],
+      "missing": [
+        "The browser cache lifetime."
+      ]
+    },
+    {
+      "id": "D36",
+      "family": "file-retention",
+      "kind": "insufficient",
+      "question": "How long are uploaded files retained in object storage after a successful request?",
+      "scope": [
+        "request-files"
+      ],
+      "expected": "unanswerable",
+      "facts": [],
+      "missing": [
+        "An object storage retention period."
+      ]
+    },
+    {
+      "id": "D37",
+      "family": "router-deploy",
+      "kind": "insufficient",
+      "question": "How many production workers does the router tutorial recommend per CPU core?",
+      "scope": [
+        "bigger-applications"
+      ],
+      "expected": "unanswerable",
+      "facts": [],
+      "missing": [
+        "A worker-to-core ratio."
+      ]
+    },
+    {
+      "id": "D38",
+      "family": "schema-auth",
+      "kind": "insufficient",
+      "question": "Which OAuth scope grants users permission to download the raw JSON schema?",
+      "scope": [
+        "first-steps"
+      ],
+      "expected": "unanswerable",
+      "facts": [],
+      "missing": [
+        "A required OAuth scope for downloading the schema."
+      ]
+    },
+    {
+      "id": "D39",
+      "family": "cors-quota",
+      "kind": "insufficient",
+      "question": "How many origins can I add before the server rejects the CORS configuration?",
+      "scope": [
+        "cors"
+      ],
+      "expected": "unanswerable",
+      "facts": [],
+      "missing": [
+        "A numerical limit on configured origins."
+      ]
+    },
+    {
+      "id": "D40",
+      "family": "header-cap",
+      "kind": "insufficient",
+      "question": "What is the maximum number of bytes FastAPI accepts in the User-Agent header?",
+      "scope": [
+        "header-params"
+      ],
+      "expected": "unanswerable",
+      "facts": [],
+      "missing": [
+        "The User-Agent size limit."
+      ]
+    }
+  ]
+}
