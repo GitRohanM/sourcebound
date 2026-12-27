@@ -1,0 +1,128 @@
+"""Read-only search sessions. Each database operation returns its lease before inference."""
+
+from dataclasses import dataclass
+from time import monotonic
+
+from pgvector import Vector
+from pgvector.psycopg import register_vector_async
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+from ingestion.corpus import MANIFEST, digest, symbols
+from ingestion.encoders import FIXTURE, Encoder, unit_vector
+from ingestion.store import select_hits
+
+from .contracts import Document, Documents, Passage, Query
+
+PUBLIC = frozenset(item["question"] for item in MANIFEST["cases"])
+
+
+@dataclass(frozen=True)
+class Scope:
+    revision: str
+    pages: tuple[str, ...]
+    encoder: str
+
+
+async def configure(conn):
+    await conn.execute("set role sourcebound_api")
+    await conn.execute("set search_path = sourcebound, extensions, pg_catalog")
+    await conn.execute("set statement_timeout = '3s'")
+    await register_vector_async(conn)
+
+
+class Store:
+    def __init__(self, url):
+        self.pool = AsyncConnectionPool(
+            url,
+            open=False,
+            min_size=0,
+            max_size=3,
+            timeout=2,
+            kwargs={"autocommit": True, "row_factory": dict_row, "connect_timeout": 3},
+            configure=configure,
+        )
+        self.cache = {}
+
+    async def catalog(self) -> tuple[Documents, str]:
+        async with self.pool.connection() as conn:
+            rows = await (
+                await conn.execute("select * from ready_documents order by id")
+            ).fetchall()
+        if not rows:
+            raise RuntimeError("No published corpus")
+        encoder = rows[0]["encoder"]
+        revision = rows[0]["revision"]
+        docs = [
+            Document(id=r["id"], title=r["title"], url=r["url"], chunks=r["chunks"]) for r in rows
+        ]
+        return Documents(revision=revision, documents=docs), encoder
+
+    async def reserve(self, calls, tokens, cost):
+        async with self.pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "select reserve_call(%s,%s,%s) as allowed", (calls, tokens, cost)
+                )
+            ).fetchone()
+        return row["allowed"]
+
+    async def vector(self, scope, text, cacheable, model):
+        encoder = Encoder(scope.encoder)
+        query = encoder.query(text)
+        key = digest(scope.revision, scope.pages, scope.encoder, "retrieval_query", query)
+        now = monotonic()
+        cached = self.cache.get(key) if cacheable else None
+        if cached and cached[0] > now:
+            return cached[1]
+        if scope.encoder == FIXTURE:
+            values = encoder.embed([query], query=True)[0]
+        else:
+            values = await model.embed(scope.encoder, query)
+        vector = Vector(unit_vector(values))
+        if cacheable:
+            if len(self.cache) >= 128:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[key] = now + 3600, vector
+        return vector
+
+    async def retrieve(self, scope: Scope, query: Query, text, attempt, model):
+        if not scope.pages:
+            return [], "none"
+        cacheable = not query.history and text == query.question and text in PUBLIC
+        try:
+            vec = await self.vector(scope, text, cacheable, model)
+        except (ValueError, RuntimeError, TimeoutError):
+            vec = None
+        async with self.pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select * from api_search(%s, %s, %s, %s, %s)",
+                    (scope.revision, list(scope.pages), text, symbols(text, query=True), vec),
+                )
+            ).fetchall()
+        if any(r["source"] not in scope.pages for r in rows):
+            raise ValueError("Scope mismatch")
+        result = []
+        for rank, row in enumerate(select_hits(rows), 1):
+            if row["id"] != digest(row["source"], row["anchor"], row["start_offset"], row["body"]):
+                raise ValueError("Passage identity mismatch")
+            result.append(
+                Passage(
+                    id=row["id"],
+                    revision=scope.revision,
+                    source=row["source"],
+                    heading=row["heading"],
+                    anchor=row["anchor"],
+                    url=row["url"],
+                    text=row["body"],
+                    rank=rank,
+                    attempt=attempt,
+                    dense_rank=row["dense_rank"],
+                    lexical_rank=row["lexical_rank"],
+                    symbol_rank=row["symbol_rank"],
+                    score=row["score"],
+                    matched=row["matched"],
+                )
+            )
+        return result, "hybrid" if vec is not None else "lexical"

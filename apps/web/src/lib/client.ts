@@ -1,0 +1,87 @@
+import createClient from "openapi-fetch";
+import type { paths } from "./api.generated";
+import { eventSchema, reduceTurn, startTurn, type Query, type TurnState } from "./events.ts";
+
+export function jsonClient(baseUrl: string) {
+  const api = createClient<paths>({ baseUrl });
+  return {
+    documents: () => api.GET("/api/v1/documents"),
+    health: () => api.GET("/health"),
+    ready: () => api.GET("/ready"),
+  };
+}
+
+// FastAPI sends JSON in data fields. Comments are heartbeats. Keep incomplete UTF-8
+// characters, CRLF pairs and frames across reads without replaying the POST.
+export async function* frames(stream: ReadableStream<Uint8Array>, signal: AbortSignal) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener("abort", cancel, { once: true });
+  let pending = "";
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      pending += decoder.decode(value, { stream: !done });
+      let end;
+      while ((end = /\r?\n\r?\n/.exec(pending))) {
+        const frame = pending.slice(0, end.index);
+        pending = pending.slice(end.index + end[0].length);
+        if (frame.length > 1_000_000) throw new Error("Frame too large");
+        const lines = frame.split(/\r?\n/).filter(line => line.startsWith("data:"));
+        if (lines.length) {
+          signal.throwIfAborted();
+          yield eventSchema.parse(JSON.parse(lines.map(line => line.slice(5)).join("\n")));
+        }
+      }
+      if (pending.length > 1_000_000) throw new Error("Frame too large");
+      if (done) {
+        if (pending.trim()) throw new Error("Truncated frame");
+        return;
+      }
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+export async function consume(
+  stream: ReadableStream<Uint8Array>, id: string, query: Query, signal: AbortSignal,
+  update: (state: TurnState) => void,
+): Promise<TurnState> {
+  let state = startTurn(id, query);
+  try {
+    for await (const event of frames(stream, signal)) {
+      state = reduceTurn(state, event);
+      // Commit terminal state after EOF so duplicate terminals cannot mark a broken reply complete.
+      if (!state.terminal) update(state);
+    }
+    if (!state.terminal) state = reduceTurn(state, "interrupted");
+  } catch {
+    state = { ...state, terminal: signal.aborted ? "cancelled" : "interrupted" };
+  }
+  if (signal.aborted) return { ...state, terminal: "cancelled" };
+  update(state);
+  return state;
+}
+
+export async function ask(
+  baseUrl: string, query: Query, signal: AbortSignal, update: (state: TurnState) => void,
+) {
+  const response = await fetch(new URL("/api/v1/query/stream", baseUrl), {
+    method: "POST", signal, redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(query),
+  });
+  const id = response.headers.get("X-Request-ID");
+  if (!response.ok || !id || !response.body ||
+    !response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+    await response.body?.cancel();
+    throw new Error("Stream unavailable (" + response.status + ")");
+  }
+  return consume(response.body, id, query, signal, update);
+}

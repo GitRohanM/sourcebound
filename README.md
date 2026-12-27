@@ -2,7 +2,11 @@
 
 Sourcebound is a planned documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage that supports it. If those pages leave a gap, the assistant should explain what it could not verify.
 
-**Phase 2 in progress** — The local command line imports and searches a pinned FastAPI corpus. The retrieval benchmark runs vector, lexical and hybrid search on 40 development questions. Another 20 questions stay outside this repository. Human label review is pending. Answer generation and chat belong to later phases.
+**Phase 3 in progress** — The FastAPI service streams cited claims from the pages a reader selects. Its local demonstration uses deterministic fixtures. Live providers stay off by default. The Phase 2 benchmark still needs human label review before scores can be published.
+
+## Try the scoped answer workflow
+
+The [Phase 3 walkthrough](docs/phase-3.md) connects the TypeScript client to the local API. It checks that the same question produces two cited claims with both pages selected and a precise refusal after removing the validation page. See the [sanitized event traces](fixtures/phase-3-traces.json) for both outcomes and a simulated grader failure.
 
 ## Check retrieval without a provider
 
@@ -36,7 +40,7 @@ uv run --locked --all-extras ruff check .
 uv run --locked --all-extras ruff format --check .
 ```
 
-The migration runs on first initialization of the Compose volume. If using an existing local Supabase project, apply the migration under `supabase/migrations/` with the Supabase CLI and point the environment variables to that development database instead. Keep the database on loopback. The sample password is for local development only. Use `docker compose stop postgres` to stop the local service while retaining the volume.
+Migrations run on first initialization of the Compose volume. For an existing Compose volume, follow the [upgrade instructions](docs/phase-3.md#local-setup). If using an existing local Supabase project, apply the migrations under `supabase/migrations/` with the Supabase CLI and point the environment variables to that development database instead. Keep the database on loopback. The sample password is for local development only. Use `docker compose stop postgres` to stop the local service while retaining the volume.
 
 ### What the commands do
 
