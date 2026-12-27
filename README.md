@@ -2,7 +2,18 @@
 
 Sourcebound is a planned documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage that supports it. If those pages leave a gap, the assistant should explain what it could not verify.
 
-**Phase 3 in progress** — The FastAPI service streams cited claims from the pages a reader selects. Its local demonstration uses deterministic fixtures. Live providers stay off by default. The Phase 2 benchmark still needs human label review before scores can be published.
+**Phase 4 in progress** — The service streams cited claims from a reader's selected pages. The [comparison runner](docs/phase-4.md) tests hybrid retrieval alone, grading, and one corrective search. The static site reads [development measurements](apps/web/public/benchmarks/development.json) without contacting a provider. Human review and a budgeted live comparison are pending, so corrective search is off by default.
+
+## Compare the three workflows
+
+Use the published fixture corpus and API login from the [local setup](docs/phase-3.md#local-setup). Run the following from the repository root. The five-case pilot runs without any model credentials.
+
+```powershell
+uv run --locked --all-extras python -m evals.compare pilot
+uv run --locked --all-extras python -m evals.compare validate
+```
+
+The pilot writes local checkpoints, an audit worksheet and a report under `data/comparisons/`. The validation command checks the bundled static report. See [Phase 4](docs/phase-4.md) for the full development comparison, release checks and limits.
 
 ## Try the scoped answer workflow
 

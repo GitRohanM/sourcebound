@@ -32,7 +32,8 @@ async def configure(conn):
 
 
 class Store:
-    def __init__(self, url):
+    def __init__(self, url, *, cache_queries=True):
+        self.cache_queries = cache_queries
         self.pool = AsyncConnectionPool(
             url,
             open=False,
@@ -89,7 +90,9 @@ class Store:
     async def retrieve(self, scope: Scope, query: Query, text, attempt, model):
         if not scope.pages:
             return [], "none"
-        cacheable = not query.history and text == query.question and text in PUBLIC
+        cacheable = (
+            self.cache_queries and not query.history and text == query.question and text in PUBLIC
+        )
         try:
             vec = await self.vector(scope, text, cacheable, model)
         except (ValueError, RuntimeError, TimeoutError):

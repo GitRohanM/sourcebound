@@ -55,6 +55,8 @@ jobs:
         run: uv run --locked --all-extras pytest -q
       - name: Check scoped retrieval and literal fixtures after rollback
         run: uv run --locked --all-extras python -m evals run
+      - name: Validate public benchmark reports and review counts
+        run: uv run --locked --all-extras python -m evals.compare validate
       - name: Verify OpenAPI schema
         run: |
           uv run --locked --all-extras python -m apps.api.export

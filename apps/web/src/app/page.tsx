@@ -1,4 +1,5 @@
 import { benchmark as b, revision } from "../split";
+import Comparison from "./comparison";
 
 export default function Page() {
   return (
@@ -24,9 +25,7 @@ export default function Page() {
         <tfoot><tr><th scope="row">All questions</th><td>{b.development}</td>
           <td>{b.heldout}</td><td>{b.total}</td></tr></tfoot>
       </table>
-      <aside><strong>Label review pending</strong>
-        <p>Each expected answer and evidence passage needs human review before it contributes to a score.</p>
-      </aside>
+      <Comparison />
       <footer>Corpus revision <code>{revision}</code></footer>
     </main>
   );

@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SOURCEBOUND_API_")
     database_url: SecretStr | None = None
     origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    corrective: bool = True
+    corrective: bool = False
     gemini_free_verified: bool = False
     groq_free_verified: bool = False
     gemini_key: SecretStr | None = None
@@ -55,6 +55,12 @@ class Usage:
     calls: int = 0
     tokens: int = 0
     reserved: int = 0
+    token_reports: int = 0
+
+    def record(self, total):
+        if total is not None:
+            self.tokens += total
+            self.token_reports += 1
 
 
 # Rules are limited to local walkthroughs. Every answer still needs matching passage text.
@@ -251,7 +257,7 @@ class Live:
                             ],
                             response_format={"type": "json_object"},
                         )
-                    self.usage.tokens += result.usage.total_tokens if result.usage else 0
+                    self.usage.record(result.usage.total_tokens if result.usage else None)
                     raw = result.choices[0].message.content
                 else:
                     async with self.google() as client:
@@ -270,7 +276,7 @@ class Live:
                             ),
                         )
                     if result.usage_metadata:
-                        self.usage.tokens += result.usage_metadata.total_token_count or 0
+                        self.usage.record(result.usage_metadata.total_token_count)
                     raw = result.text
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise Retryable from exc

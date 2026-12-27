@@ -62,7 +62,7 @@ def summary(events):
 
 
 async def walkthrough(url):
-    settings = Settings(database_url=url, gemini_free_verified=False)
+    settings = Settings(database_url=url, gemini_free_verified=False, corrective=True)
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),

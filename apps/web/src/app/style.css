@@ -19,9 +19,22 @@ thead { color: #fff; background: #102e34; }
 tfoot { background: #e0f2eb; font-weight: 650; }
 aside { margin: 2rem 0 1rem; padding-left: 1rem; border-left: .2rem solid #c85630; }
 footer { color: #4b6469; margin-top: 2rem; }
+article { margin-top: 3rem; padding: 2.25rem 0 1rem; border-top: 1px solid #b6c7c4; }
+article h2 { margin: .85rem 0; font: normal clamp(1.8rem, 5vw, 2.65rem)/1.12 Georgia, serif; letter-spacing: -.035em; }
+article > p { max-width: 40rem; }
+article table { margin-top: 1.6rem; }
+.difference { margin-top: .85rem; font-size: .9rem; }
+.difference strong { white-space: nowrap; color: #102e34; }
+article td { white-space: nowrap; }
+article a { color: #006651; text-underline-offset: .25em; font-weight: 600; }
+.eyebrow { display: flex; justify-content: space-between; align-items: center; gap: .8rem; }
+.policy { font: 600 .8rem monospace; color: #274c49; background: #e0f2eb; padding: .32rem .65rem; border-radius: 1rem; white-space: nowrap; }
+.key { display: inline-block; margin-right: .75rem; font: bold .85rem monospace; color: #006651; }
 @media (max-width: 35rem) {
   table { font-size: .82rem; }
   th, td { padding: .75rem .25rem; }
   header > span { font-size: .68rem; }
   th:first-child { overflow-wrap: anywhere; }
+  .key { margin-right: .35rem; }
+  article td { font-size: .76rem; }
 }

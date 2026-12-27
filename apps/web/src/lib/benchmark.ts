@@ -1,0 +1,92 @@
+import { z } from "zod";
+import split from "../../../../evals/split.json";
+
+const count = z.number().int().nonnegative();
+const ms = z.number().nonnegative();
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const distribution = z.strictObject({
+  n: count,
+  p50: z.number().nullable(),
+  p95: z.number().nullable(),
+}).refine(({ n, p50, p95 }) => n === 0
+  ? p50 === null && p95 === null
+  : p50 !== null && p95 !== null && p50 <= p95);
+const fraction = z.strictObject({ count, total: count })
+  .refine((x) => x.count <= x.total);
+const metrics = z.strictObject({
+  retrieval_n: count,
+  section_recall_at_8: z.number().min(0).max(1).nullable(),
+  complete_coverage_at_8: fraction,
+  valid_citations: fraction,
+  supported_claims: fraction.nullable(),
+  required_facts: fraction.nullable(),
+  correct_refusals: fraction.nullable(),
+  false_refusals: fraction.nullable(),
+});
+const measures = z.strictObject({
+  answered: count, abstained: count, clarification: count, service_errors: count,
+  timed_errors: count, retries: count, searches: count, grades: count, generations: count,
+  provider_calls: count, tokens: count.nullable(), audited: count, scores: metrics.nullable(),
+  first_claim_ms: distribution, terminal_ms: distribution,
+});
+const changes = z.strictObject({
+  changed: count, audited_changes: count, recovered: count.nullable(), lost: count.nullable(),
+  overturned_refusals: count.nullable(), newly_unsupported_answers: count.nullable(),
+  newly_unsupported_claims: count.nullable(), prevented_unsupported_answers: count.nullable(),
+  extra_calls: z.number().int(), extra_tokens: z.number().int().nullable(),
+  added_terminal_ms: distribution,
+});
+const config = z.strictObject({
+  corpus: z.literal(split.revision), dataset: z.literal(split.development_hash),
+  split_id: z.literal(split.split_id), code: digest, prompt: digest,
+  encoder: z.literal("fixture-words-v3"),
+  generator: z.enum(["extractive-v1", "gemini-helium"]),
+  grader: z.enum(["overlap-v1", "gemini-3.5-flash-lite"]),
+  retrieval_k: z.literal(8), selected_k: z.literal(5),
+  max_output_tokens: z.literal(3072).nullable(),
+  fallback: z.literal(false), cache: z.literal(false),
+  timing: z.enum(["cold", "warm"]), timeout_seconds: ms,
+  limits: z.strictObject({ extra_calls: count, extra_tokens: count, p95_added_ms: ms }).nullable(),
+});
+const reason = z.enum([
+  "pilot_only", "fixture_only", "labels_pending", "audits_pending", "missing_usage",
+  "no_net_recovery", "new_unsupported", "over_budget", "no_budget", "service_failure",
+]);
+
+export const developmentReport = z.strictObject({
+  schema_version: z.literal(1),
+  split: z.literal("development"),
+  run: z.strictObject({
+    id: z.string().regex(/^[0-9a-f]{32}$/), commit: z.string().regex(/^[0-9a-f]{40}$/),
+    stage: z.enum(["pilot", "development"]), dirty: z.boolean(), config,
+  }),
+  cases: count, approved_labels: count,
+  variants: z.strictObject({ A: measures, B: measures, C: measures }),
+  comparisons: z.strictObject({ A_to_B: changes, B_to_C: changes }),
+  decision: z.strictObject({ retry: z.boolean(), reasons: z.array(reason) }),
+  projection: z.strictObject({
+    sample: count, target_cases: z.literal(40), calls: count, tokens: count.nullable(),
+    reserved_tokens: count.nullable(),
+  }),
+}).refine((r) => {
+  const n = r.cases;
+  const fixture = r.run.config.generator === "extractive-v1";
+  const delta = r.comparisons.B_to_C;
+  const limits = r.run.config.limits;
+  if (n !== (r.run.stage === "pilot" ? 5 : 40) || r.projection.sample !== n ||
+      r.approved_labels > n || r.decision.retry !== !r.decision.reasons.length) return false;
+  if (r.decision.retry && (fixture || r.approved_labels !== 40 || !limits ||
+      delta.recovered === null || delta.lost === null || delta.recovered <= delta.lost ||
+      delta.newly_unsupported_answers !== 0 || delta.newly_unsupported_claims !== 0 ||
+      delta.overturned_refusals !== 0 || delta.extra_calls > limits.extra_calls ||
+      delta.extra_tokens === null || delta.extra_tokens > limits.extra_tokens ||
+      delta.added_terminal_ms.p95 === null || delta.added_terminal_ms.p95 > limits.p95_added_ms)) {
+    return false;
+  }
+  return Object.values(r.variants).every((m) =>
+    m.answered + m.abstained + m.clarification + m.service_errors === n &&
+    m.audited <= r.approved_labels && Boolean(m.scores) === Boolean(r.approved_labels) &&
+    m.terminal_ms.n === n && m.first_claim_ms.n <= n &&
+    (!fixture || (m.provider_calls === 0 && m.tokens === null)) &&
+    (!r.decision.retry || (m.audited === n && m.service_errors + m.timed_errors === 0)));
+});
