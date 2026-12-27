@@ -1,0 +1,28 @@
+[project]
+name = "sourcebound"
+version = "0.1.0"
+description = "Revision-pinned FastAPI documentation search"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "beautifulsoup4>=4.13,<5",
+    "pgvector>=0.4,<1",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+gemini = ["google-genai>=1.55,<3"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["postgres: isolated pgvector integration tests"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["data"]
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP"]

@@ -2,7 +2,37 @@
 
 Sourcebound is a planned documentation assistant for FastAPI. Readers select the pages an answer may use. Each claim links to the saved passage that supports it. If those pages leave a gap, the assistant should explain what it could not verify.
 
-**Status** — Repository initialized. Application code and benchmark results are pending.
+**Phase 1** — The local command line imports and searches a pinned FastAPI corpus. It returns ranked passages with citation metadata. Answer generation, chat and the 60-case benchmark belong to later phases.
+
+## Run the local pilot
+
+Install Git, uv and Docker with Compose. Run the following in PowerShell from this repository. The initial setup downloads locked dependencies, the PostgreSQL image and the [pinned FastAPI source](https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde). The default pilot uses local fixture vectors and requires no provider account.
+
+```powershell
+uv sync --locked --all-extras
+docker compose up -d --wait postgres
+$env:SOURCEBOUND_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:55432/sourcebound'
+$env:SOURCEBOUND_TEST_DATABASE_URL = $env:SOURCEBOUND_DATABASE_URL
+uv run --locked --all-extras python -m ingestion render
+uv run --locked --all-extras python -m ingestion estimate --full
+uv run --locked --all-extras python -m ingestion pilot --full --publish
+uv run --locked --all-extras python -m ingestion search "Which response streams SSE over POST?" --pages server-sent-events
+uv run --locked --all-extras pytest -q
+uv run --locked --all-extras ruff check .
+uv run --locked --all-extras ruff format --check .
+```
+
+The migration runs on first initialization of the Compose volume. If using an existing local Supabase project, apply the migration under `supabase/migrations/` with the Supabase CLI and point the environment variables to that development database instead. Keep the database on loopback. The sample password is for local development only. Use `docker compose stop postgres` to stop the local service while retaining the volume.
+
+### What the commands do
+
+- `render` builds English HTML from the pinned checkout under `data/pinned/`. It normalizes newlines in upstream staging, rejects unresolved code includes and verifies the original starter evidence.
+- `estimate` reports cold document batches, approximate input tokens and raw vector bytes. Query calls, provider-specific tokenization, SQL indexes and retained revisions affect total usage.
+- `pilot` stages four pages. With `--full`, it qualifies the four-page index first and then tests all 20. Only `--publish` switches the active revision. The detailed local report is `data/phase1.json`. Repeating a pilot rechecks queries even when the document import costs zero calls.
+- `search` uses the active corpus. Supply `--revision HASH` to reject stale selections. Omitting `--pages` includes all pages. An empty `--pages` selects none. Use `--lexical-only` to skip query embedding. Ad hoc questions bypass the cache.
+- `pytest` uses rollback-only database tests when `SOURCEBOUND_TEST_DATABASE_URL` is set. Run the render step to enable the corpus test. The optional SDK tests use mocked responses.
+
+See [Phase 1 verification and limitations](docs/phase-1.md) for the measured results and the live comparison procedure.
 
 ## The first acceptance test
 
