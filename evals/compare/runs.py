@@ -9,10 +9,11 @@ from pydantic import TypeAdapter
 
 from apps.api.contracts import Query
 from apps.api.database import Scope, Store
-from evals.dataset import HERE, REVISION, approved, load_development, verify_manifest
+from evals.dataset import HERE, approved, load_development, verify_manifest
 from evals.frozen import read_pages
 from ingestion.corpus import ROOT, digest
 from ingestion.encoders import FIXTURE
+from retrieval.indexes import INDEXES
 
 from .report import Audit, Config, Report, Run, RunID, summarize
 from .trial import VARIANTS, Pair, Result, compare, run_one
@@ -24,6 +25,7 @@ VERSIONED = (
     "apps/api/*.py",
     "ingestion/*.py",
     "retrieval/*.py",
+    "retrieval/indexes.json",
     "apps/api/starters.json",
     "evals/compare/*.py",
     "evals/dataset.py",
@@ -60,12 +62,13 @@ def code_hash():
 
 
 def configuration(dev, cfg, live, cold, limits):
+    encoder = cfg.live_encoder if live else FIXTURE
     return Config(
-        corpus=dev.revision,
+        corpus=INDEXES[encoder],
         split_id=verify_manifest(dev)["split_id"],
         dataset=dev.fingerprint,
         code=code_hash(),
-        encoder=FIXTURE,
+        encoder=encoder,
         generator="gemini-helium" if live else "extractive-v1",
         grader="gemini-3.5-flash-lite" if live else "overlap-v1",
         max_output_tokens=3072 if live else None,
@@ -101,14 +104,15 @@ def choose(dev, stage):
     return dev.cases
 
 
-def inputs(case, pages):
+def inputs(case, pages, encoder=FIXTURE):
     ids = {p.source for p in pages}
     selected = set(case.scope) if case.scope is not None else ids
     if not selected <= ids:
         raise ValueError("Unknown source")
+    revision = INDEXES[encoder]
     return (
-        Query(question=case.question, document_ids=case.scope, expected_revision=REVISION),
-        Scope(REVISION, tuple(sorted(selected)), FIXTURE),
+        Query(question=case.question, document_ids=case.scope, expected_revision=revision),
+        Scope(revision, tuple(sorted(selected)), encoder),
     )
 
 
@@ -129,7 +133,9 @@ def checkpoint(path, run, case, scope, raw=None):
 
 async def execute(folder, run, cases, pages, cfg, *, chosen=None):
     if not cfg.database_url:
-        raise ValueError("Set SOURCEBOUND_API_DATABASE_URL to the migrated fixture API database")
+        raise ValueError("Set SOURCEBOUND_API_DATABASE_URL to the migrated API database")
+    if run.config.live and cfg.live_encoder != run.config.encoder:
+        raise ValueError("Configured encoder differs from this live run")
     if run.config.live and not (
         cfg.gemini_free_verified and cfg.gemini_key and cfg.daily_calls > 0 and cfg.daily_tokens > 0
     ):
@@ -142,13 +148,13 @@ async def execute(folder, run, cases, pages, cfg, *, chosen=None):
     await store.pool.open()
     try:
         docs, encoder = await store.catalog()
-        if (docs.revision, encoder) != (REVISION, FIXTURE) or {
+        if (docs.revision, encoder) != (run.config.corpus, run.config.encoder) or {
             d.id: d.chunks for d in docs.documents
         } != {p.source: len(p.passages) for p in pages}:
-            raise ValueError("Publish the matching frozen fixture index first")
+            raise ValueError("Publish the matching frozen index for " + run.config.encoder)
         for i, case in enumerate(cases):
             path = folder / (case.id + ".json")
-            query, scope = inputs(case, pages)
+            query, scope = inputs(case, pages, encoder)
             if path.exists():
                 if chosen:
                     raise ValueError("Held-out execution is single use")
@@ -237,7 +243,10 @@ def development_report(run, folder):
     cases = choose(dev, run.stage)
     pages = read_pages()
     dev.verify(pages)
-    pairs = [checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages)[1]) for c in cases]
+    pairs = [
+        checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages, run.config.encoder)[1])
+        for c in cases
+    ]
     labels = approved(dev, HERE / "reviews.json")
     audits = review(folder, cases, pairs, VARIANTS, labels)
     report = summarize(run, cases, pairs, labels, audits)
@@ -272,7 +281,7 @@ def approved_replay(run, folder, case_id, variant):
         raise ValueError("Unknown development case")
     if case.id not in approved(dev, HERE / "reviews.json"):
         raise ValueError("Unapproved label")
-    query, scope = inputs(case, read_pages())
+    query, scope = inputs(case, read_pages(), run.config.encoder)
     result = checkpoint(folder / (case.id + ".json"), run, case, scope).outcomes()[variant]
     audit = Audit.model_validate(load(folder / "audits.json")[case_id + "-" + variant])
     audit.check(case, result)

@@ -8,6 +8,8 @@ from apps.api.providers import Settings
 from evals.dataset import HERE, approved, load_development, verify_manifest
 from evals.frozen import read_pages
 from ingestion.corpus import digest
+from retrieval.encoders import FIXTURE
+from retrieval.indexes import INDEXES
 
 from .report import Limits, Report
 from .runs import (
@@ -87,7 +89,7 @@ def validate():
     if (
         public.split != "development"
         or public.run.config.split_id != verify_manifest(dev)["split_id"]
-        or public.run.config.corpus != dev.revision
+        or dev.revision != INDEXES[FIXTURE]
         or public.run.config.dataset != dev.fingerprint
     ):
         raise ValueError("Obsolete report")

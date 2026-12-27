@@ -1,9 +1,11 @@
 """Run with python -m apps.api. No network access at import time."""
 
 import asyncio
+import secrets
 from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.util import find_spec
 from time import monotonic
 from typing import Annotated
 from uuid import uuid4
@@ -12,9 +14,12 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse
 from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
+
+from retrieval.indexes import INDEXES
 
 from .contracts import Documents, Event, Health, Query
 from .database import Scope, Store
@@ -23,6 +28,7 @@ from .starters import PUBLIC
 from .workflow import Workflow
 
 MAX_BYTES = 16384
+bearer = HTTPBearer(auto_error=False)
 
 
 class RequestLimit:
@@ -62,6 +68,29 @@ def create_app(settings=None, *, store=None, model_factory=None):
     config = settings or Settings()
     if config.public and (config.gemini_free_verified or config.groq_free_verified):
         raise ValueError("Public hosting currently permits the starter fixture only")
+    pilot = config.gemini_free_verified
+    if pilot:
+        token = config.pilot_token.get_secret_value() if config.pilot_token else ""
+        if not (
+            32 <= len(token) <= 256 and token.isascii() and token.isprintable() and " " not in token
+        ):
+            raise ValueError("Live questions require a private 32–256 character pilot token")
+        if not (
+            config.origins and config.gemini_key and config.daily_calls and config.daily_tokens
+        ):
+            raise ValueError("Configure the pilot origins, Gemini key and positive daily budgets")
+        if config.groq_free_verified and not config.groq_key:
+            raise ValueError("Opting into fallback requires a Groq key")
+        if config.pilot_token in (config.gemini_key, config.groq_key):
+            raise ValueError("The invitation code must be independent of provider keys")
+        if (
+            not find_spec("google")
+            or not find_spec("google.genai")
+            or (config.groq_free_verified and not find_spec("groq"))
+        ):
+            raise ValueError("Install the live provider dependencies for a pilot")
+    elif config.pilot_token or config.groq_free_verified:
+        raise ValueError("Confirm Gemini eligibility before enabling a pilot")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -82,8 +111,8 @@ def create_app(settings=None, *, store=None, model_factory=None):
         CORSMiddleware,
         allow_origins=config.origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Content-Type", "Authorization"],
+        expose_headers=["X-Request-ID", "X-Sourcebound-Access"],
     )
     slots = asyncio.Semaphore(3)
     started = deque()
@@ -101,12 +130,17 @@ def create_app(settings=None, *, store=None, model_factory=None):
             raise HTTPException(503, "Corpus unavailable")
         try:
             async with asyncio.timeout(3):
-                return await api.state.store.catalog()
+                docs, encoder = await api.state.store.catalog()
+                if pilot and (encoder != config.live_encoder or docs.revision != INDEXES[encoder]):
+                    raise HTTPException(503, "Pilot index unavailable")
+                return docs, encoder
         except (TimeoutError, DatabaseError, PoolTimeout, RuntimeError, ValueError):
             raise HTTPException(503, "Corpus unavailable") from None
 
     @api.get("/ready", responses={503: {"model": Health}})
     async def ready(response: Response) -> Health:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Sourcebound-Access"] = "pilot" if pilot else "fixture"
         try:
             await catalog()
         except HTTPException:
@@ -119,10 +153,22 @@ def create_app(settings=None, *, store=None, model_factory=None):
         docs, _ = await catalog()
         return docs
 
-    async def resolve(query: Query, request: Request, response: Response):
+    async def resolve(
+        query: Query,
+        request: Request,
+        response: Response,
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ):
         origin = request.headers.get("origin")
-        if (config.public or origin is not None) and origin not in config.origins:
+        if (pilot or config.public or origin is not None) and origin not in config.origins:
             raise HTTPException(403, "Origin not allowed")
+        if pilot and (
+            credentials is None
+            or not secrets.compare_digest(credentials.credentials.encode(), token.encode())
+        ):
+            raise HTTPException(
+                401, "Pilot access required", headers={"WWW-Authenticate": "Bearer"}
+            )
         if config.public and (
             query.question not in PUBLIC
             or any(turn.question not in PUBLIC for turn in query.history)
@@ -156,7 +202,14 @@ def create_app(settings=None, *, store=None, model_factory=None):
     @api.post(
         "/api/v1/query/stream",
         response_class=EventSourceResponse,
-        responses={409: {"description": "Stale revision"}, 429: {"description": "Request limit"}},
+        description="Private pilots require a bearer code. Fixture mode accepts no provider calls.",
+        openapi_extra={"security": [{}]} if not pilot else None,
+        responses={
+            401: {"description": "Pilot access required"},
+            403: {"description": "Origin or question not allowed"},
+            409: {"description": "Stale revision"},
+            429: {"description": "Request limit"},
+        },
     )
     async def stream(resolved: Annotated[tuple, Depends(resolve)]) -> AsyncIterator[Event]:
         database = api.state.store

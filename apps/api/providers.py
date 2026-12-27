@@ -3,13 +3,14 @@
 import asyncio
 import json
 from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from retrieval.encoders import COMPARATOR, DIM, unit_vector
+from retrieval.encoders import COMPARATOR, DIM, PREFERRED, unit_vector
 
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
@@ -17,11 +18,13 @@ from .starters import STARTERS
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SOURCEBOUND_API_")
+    model_config = SettingsConfigDict(env_prefix="SOURCEBOUND_API_", hide_input_in_errors=True)
     database_url: SecretStr | None = None
     origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     corrective: bool = False
     public: bool = False
+    pilot_token: SecretStr | None = None
+    live_encoder: Literal["gemini-embedding-2", "gemini-embedding-001"] = PREFERRED
     visitor_requests: int = Field(default=20, ge=1, le=60)
     gemini_free_verified: bool = False
     groq_free_verified: bool = False
@@ -60,6 +63,46 @@ class Retryable(RuntimeError):
 
 class Rewrite(Strict):
     standalone: Question | None
+
+
+class Quote(Strict):
+    passage: int = Field(ge=0, le=7)
+    quote: str = Field(min_length=1, max_length=600)
+
+
+class Topic(Strict):
+    topic: str = Field(min_length=1, max_length=220)
+    evidence: list[Quote] = Field(max_length=5)
+
+
+class Assessment(Strict):
+    parts: list[Topic] = Field(min_length=1, max_length=8)
+
+    def resolve(self, question, rows):
+        # Resolve verbatim quotes locally. Never ask a model to count Unicode offsets
+        # or to reproduce a passage hash. Discard the entire grade on ambiguity.
+        parts = []
+        for part in self.parts:
+            if not part.topic.strip() or part.topic not in question:
+                raise ValueError("The grader invented a question topic")
+            evidence = []
+            for item in part.evidence:
+                if item.passage >= len(rows) or not item.quote.strip():
+                    raise ValueError("Invalid passage reference")
+                row = rows[item.passage]
+                start = row.text.find(item.quote)
+                if start < 0 or row.text.find(item.quote, start + 1) >= 0:
+                    raise ValueError("Missing or ambiguous evidence")
+                evidence.append(
+                    Span(
+                        passage_id=row.id,
+                        start=start,
+                        end=start + len(item.quote),
+                        quote=item.quote,
+                    )
+                )
+            parts.append(Part(topic=part.topic, evidence=evidence))
+        return Grade(parts=parts)
 
 
 @dataclass
@@ -235,7 +278,13 @@ class Live:
                 )
             if len(response.embeddings) != 1:
                 raise ValueError
-            return unit_vector(response.embeddings[0].values, normalize=encoder == COMPARATOR)
+            embedding = response.embeddings[0]
+            stats = getattr(embedding, "statistics", None)
+            if stats and stats.truncated:
+                raise ValueError("Truncated query")
+            if stats and stats.token_count is not None and stats.token_count % 1 == 0:
+                self.usage.record(int(stats.token_count))
+            return unit_vector(embedding.values, normalize=encoder == COMPARATOR)
         except Exception as exc:
             raise RuntimeError("Embedding unavailable") from exc
 
@@ -319,18 +368,17 @@ class Live:
             "Copy topic names as exact substrings of the question. "
             "For a retry, return exactly the missing topics supplied, verbatim. "
             "Topic names must describe the question without giving the answer. "
-            "Use exact quotes and zero-based, half-open Unicode code point offsets within text. "
+            "Use the supplied zero-based passage number and a unique, exact quote from its text. "
+            "Preserve whitespace and punctuation. Use enough context to disambiguate repeated text. "
             "For unsupported parts use an empty evidence array.",
             {
                 "question": question,
                 "missing": gaps,
-                "passages": [{"id": p.id, "text": p.text} for p in rows],
+                "passages": [{"passage": i, "text": p.text} for i, p in enumerate(rows)],
             },
-            Grade,
+            Assessment,
         )
-        if any(part.topic not in question for part in grade.parts):
-            raise ValueError("The grader invented a question topic")
-        return grade
+        return grade.resolve(question, rows)
 
     async def generate(self, question, grade, *, fallback=False):
         refs = [{"topic": p.topic, "quote": s.quote} for p in grade.parts for s in p.evidence]

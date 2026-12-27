@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import sample from "../../../fixtures/walkthrough.json" with { type: "json" };
 import manifest from "../../../fixtures/manifest.json" with { type: "json" };
 import report from "../public/benchmarks/development.json" with { type: "json" };
+import indexes from "../../../retrieval/indexes.json" with { type: "json" };
 
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
@@ -201,6 +202,64 @@ test("live selection pins each scope, marks incomplete output and never resubmit
   await submit();
   await expect(latest).toContainText("request limit");
   expect(submitted).toHaveLength(6);
+});
+
+test("pilot keeps access separate from questions and clears the code on replay", { tag: "@live" }, async ({ page, baseURL }) => {
+  const revision = indexes["gemini-embedding-2"];
+  const code = "pilot-test-only-".repeat(3);
+  const posted: string[] = [];
+  const seen: string[] = [];
+  await page.route(api + "/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "Access-Control-Allow-Origin": baseURL!,
+      "Access-Control-Expose-Headers": "X-Request-ID, X-Sourcebound-Access",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ headers: {
+      ...headers, "Access-Control-Allow-Headers": "authorization, content-type",
+      "Access-Control-Allow-Methods": "GET, POST",
+    } });
+    seen.push(request.url(), request.postData() ?? "");
+    if (path === "/ready") return route.fulfill({
+      headers: { ...headers, "X-Sourcebound-Access": "pilot" }, json: { status: "ready" },
+    });
+    if (path === "/api/v1/documents") return route.fulfill({ headers, json: { ...docs, revision } });
+    posted.push(request.headers().authorization ?? "");
+    if (posted.length === 1) return route.fulfill({ headers, status: 401 });
+    const frames = sample.both.map(event => ({
+      ...event, revision,
+      ...(event.type === "status" && { mode: "live" }),
+      ...(event.type === "claim" && { provider: "gemini" }),
+      ...(event.passages && { passages: event.passages.map(p => ({ ...p, revision })) }),
+    }));
+    return route.fulfill({
+      headers: { ...headers, "X-Request-ID": frames[0]!.request_id },
+      contentType: "text/event-stream", body: frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
+    });
+  });
+  await page.goto("/chat/");
+  const live = page.getByRole("tab", { name: "Live" });
+  await live.click();
+  const field = page.getByLabel("Private pilot access code");
+  const question = page.getByLabel("Question", { exact: true });
+  const ask = page.getByRole("button", { name: "Ask", exact: true });
+  await field.fill("x".repeat(32));
+  await question.fill(sample.question);
+  await ask.click();
+  await expect(page.getByText(/access code was rejected/)).toBeVisible();
+  await expect(question).toHaveValue(sample.question);
+  await expect(field).toHaveValue("");
+  await field.fill(code);
+  await ask.click();
+  await expect(page.getByRole("article").last()).toContainText("RequestValidationError");
+  expect(posted).toEqual(["Bearer " + "x".repeat(32), "Bearer " + code]);
+  expect(seen.join(" ")).not.toContain(code);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(code);
+  await page.getByRole("tab", { name: "Replay" }).click();
+  await live.click();
+  await expect(field).toHaveValue("");
+  expect(posted).toHaveLength(2);
 });
 
 if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {

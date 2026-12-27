@@ -4,8 +4,10 @@ FROM python AS deps
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /srv
 COPY pyproject.toml uv.lock ./
+ARG SOURCEBOUND_INSTALL_LIVE=0
 # No test, ingestion, or optional provider packages in the public fixture service.
-RUN uv sync --frozen --no-dev --no-install-project --no-cache \
+RUN case "$SOURCEBOUND_INSTALL_LIVE" in 0) extras="" ;; 1) extras="--extra live" ;; *) exit 1 ;; esac && \
+    uv sync --frozen --no-dev --no-install-project --no-cache $extras \
     --no-install-package beautifulsoup4 --no-install-package soupsieve
 
 FROM python
@@ -15,7 +17,7 @@ ENV PATH="/srv/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     SOURCEBOUND_API_ORIGINS="[]" LANGSMITH_TRACING=false
 COPY --from=deps /srv/.venv .venv
 COPY apps/api/*.py apps/api/starters.json apps/api/
-COPY retrieval/*.py retrieval/
+COPY retrieval/*.py retrieval/indexes.json retrieval/
 USER 10001:10001
 EXPOSE 10000
 CMD ["python", "-m", "apps.api"]

@@ -67,7 +67,7 @@ function Results({ report, methods }: { report: Development | Final; methods: Me
         <strong>Corrective search {decision.retry ? "recommended" : "off by default"}</strong>
         <p>Method C retried {measures.C!.retries} of {cases} questions. {delta.changed} outputs changed.
           The median paired time difference was {ms(delta.added_terminal_ms.p50)}.</p>
-        {!approved_labels && <p>Answer quality is pending human review. The fixture cannot establish live costs.</p>}
+        {!approved_labels && <p>Answer quality is pending human review.{run.config.generator === "extractive-v1" && " The fixture cannot establish live costs."}</p>}
       </div></div>}
       <Chart rows={rows} labels={["Median", "95th percentile"]} />
       <table>

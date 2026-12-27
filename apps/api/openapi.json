@@ -709,6 +709,12 @@
         "title": "ValidationError",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -737,6 +743,7 @@
     },
     "/api/v1/query/stream": {
       "post": {
+        "description": "Private pilots require a bearer code. Fixture mode accepts no provider calls.",
         "operationId": "stream_api_v1_query_stream_post",
         "requestBody": {
           "content": {
@@ -808,6 +815,12 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "Pilot access required"
+          },
+          "403": {
+            "description": "Origin or question not allowed"
+          },
           "409": {
             "description": "Stale revision"
           },
@@ -825,6 +838,12 @@
             "description": "Request limit"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {}
+        ],
         "summary": "Stream"
       }
     },

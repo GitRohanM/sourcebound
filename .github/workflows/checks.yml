@@ -63,6 +63,10 @@ jobs:
         run: |
           uv run --locked --all-extras python -m apps.api.export
           git diff --exit-code -- apps/api/openapi.json
+      - name: Rehearse private pilot startup and quota denial with simulated embeddings
+        run: |
+          docker build --build-arg SOURCEBOUND_INSTALL_LIVE=1 --tag sourcebound-api:pilot .
+          uv run --locked --all-extras python -m scripts.rehearse --pilot
 
   web:
     runs-on: ubuntu-24.04

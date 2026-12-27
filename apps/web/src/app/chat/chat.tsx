@@ -32,7 +32,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
   const [example, setExample] = useState("");
   const released = examples.find(item => item.name === example);
   const { live, select } = useMode();
-  const { data, message, retry, refresh } = useDocuments(live);
+  const { data, message, retry, refresh, pilot } = useDocuments(live);
+  const access = useRef<HTMLInputElement>(null);
   const [entries, dispatch] = useReducer(conversation, []);
   const [recordings, setRecordings] = useState([initial]);
   const [both, setBoth] = useState(true);
@@ -70,6 +71,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
 
   async function send() {
     if (request.current || !data || !selected.length || !question.trim()) return;
+    const token = pilot ? access.current?.value.trim() : undefined;
+    if (pilot && !token) return;
     const query = {
       question: question.trim(), expected_revision: data.revision, document_ids: selected,
       history: history(entries, data.revision, selected),
@@ -87,11 +90,17 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
         type: "progress", key: id, turn,
         elapsed: turn.terminal ? Math.round(performance.now() - start) : undefined,
       });
-      const result = await ask(origin, query, signal, update);
+      const result = await ask(origin, query, signal, update, token);
       if (signal.aborted && !controller.signal.aborted) update({ ...result, terminal: "interrupted" });
     } catch (error) {
       const status = error instanceof StreamUnavailable ? error.status : null;
-      dispatch({ type: "fail", key: id, reason: status === 409 ? "stale" : status === 429 ? "quota" : "unavailable" });
+      if (status === 401 && access.current) {
+        access.current.value = "";
+        access.current.focus();
+        setQuestion(current => current || query.question);
+      }
+      const reason = status === 401 ? "access" : status === 409 ? "stale" : status === 429 ? "quota" : "unavailable";
+      dispatch({ type: "fail", key: id, reason });
     } finally {
       if (request.current === controller) request.current = null;
     }
@@ -143,7 +152,9 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
       <div className="thread">
         {live && !entries.length && data && <div className="empty">
           <h2>Ask about the selected pages</h2>
-          <p>Live questions go to the configured API. Keep personal information and secrets out of your question.</p>
+          <p>{pilot
+            ? "The pilot sends your question, relevant earlier questions and selected evidence to the configured AI providers. Keep personal information and secrets out of your questions."
+            : "Live questions go to the configured API. Keep personal information and secrets out of your question."}</p>
           <Button variant="outline" onClick={() => setQuestion(prompt)}>Use example question</Button>
         </div>}
         <div className="turns" ref={thread} aria-live="polite">
@@ -158,6 +169,12 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
           </div>
         </div>}
         {live && data && <form className="composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+          {pilot && <div className="pilot-access">
+            <label htmlFor="pilot-token">Private pilot access code</label>
+            <input id="pilot-token" ref={access} type="password" autoComplete="off" required
+              minLength={32} maxLength={256} readOnly={busy} aria-describedby="pilot-help" />
+            <p id="pilot-help">Use the code from your host. Switching to Replay clears it.</p>
+          </div>}
           <textarea aria-label="Question" maxLength={1200} rows={2} value={question}
             placeholder="Ask about FastAPI…" onChange={e => setQuestion(e.target.value)}
             onKeyDown={e => {

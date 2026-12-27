@@ -111,7 +111,11 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .turn h2 { margin: .9rem 0 .5rem; font-size: clamp(1.3rem,2.5vw,1.65rem); overflow-wrap: anywhere; }
 .scope { color: var(--muted); font-size: .85rem; margin-bottom: 1.2rem; }
 .empty p, .picker > p { margin-block: 1rem; }
-.composer textarea { width: 100%; background: var(--paper); padding: .8rem 1rem; border: 1px solid #9eaea9; border-radius: .6rem; margin-bottom: .7rem; }
+.composer textarea, .pilot-access input { width: 100%; background: var(--paper); padding: .8rem 1rem; border: 1px solid #9eaea9; border-radius: .6rem; margin-bottom: .7rem; }
+.pilot-access { margin-bottom: 1.2rem; }
+.pilot-access label { font-weight: 600; }
+.pilot-access input { display: block; margin-block: .4rem; }
+.pilot-access p { font-size: .875rem; }
 .claim { overflow-wrap: anywhere; line-height: 1.85; }
 .claim + .claim { margin-top: .8rem; }
 .claim p { color: var(--ink); }

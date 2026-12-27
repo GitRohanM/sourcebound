@@ -10,6 +10,8 @@ from pydantic import Field, model_validator
 from apps.api.contracts import Digest, Strict
 from evals.dataset import Case
 from ingestion.corpus import digest
+from retrieval.encoders import FIXTURE
+from retrieval.indexes import INDEXES
 
 from .trial import VARIANTS, Pair, Result, Variant
 
@@ -29,7 +31,7 @@ class Config(Strict):
     split_id: Digest
     dataset: Digest
     code: Digest
-    encoder: Literal["fixture-words-v3"]
+    encoder: Literal["fixture-words-v3", "gemini-embedding-2", "gemini-embedding-001"]
     generator: Literal["extractive-v1", "gemini-helium"]
     grader: Literal["overlap-v1", "gemini-3.5-flash-lite"]
     retrieval_k: Literal[8] = 8
@@ -48,6 +50,8 @@ class Config(Strict):
 
     @model_validator(mode="after")
     def matching_models(self) -> Self:
+        if self.corpus != INDEXES[self.encoder] or self.live != (self.encoder != FIXTURE):
+            raise ValueError("Mismatched retrieval index")
         if self.live != (self.grader == "gemini-3.5-flash-lite") or self.live != (
             self.max_output_tokens is not None
         ):

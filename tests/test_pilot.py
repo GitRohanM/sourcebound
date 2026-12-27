@@ -1,0 +1,298 @@
+"""Exercise invite-only live questions with no provider or private benchmark traffic."""
+
+import asyncio
+import json
+import logging
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+from google.genai import types
+from pydantic import ValidationError
+
+from apps.api.contracts import Documents, Passage
+from apps.api.database import Store
+from apps.api.main import create_app
+from apps.api.providers import Assessment, Live, Settings
+from evals.compare.runs import configuration, inputs
+from evals.dataset import load_development
+from evals.frozen import read_pages
+from ingestion.store import prepare
+from retrieval.encoders import COMPARATOR, FIXTURE, MODELS, PREFERRED, Encoder, fixture
+from retrieval.indexes import INDEXES
+from scripts.pilot import configuration as pilot_configuration
+from scripts.pilot import probe
+
+ORIGIN = "https://pilot.example.org"
+TOKEN = "test-invitation-only-" * 2
+ROUTE = "/api/v1/query/stream"
+QUESTION = "How can I disable per-request dependency caching?"
+QUOTE = "use_cache=False"
+
+
+def settings(**changes):
+    return Settings(
+        **{
+            "database_url": None,
+            "public": False,
+            "origins": [ORIGIN],
+            "pilot_token": TOKEN,
+            "gemini_free_verified": True,
+            "gemini_key": "test-provider-key",
+            "groq_free_verified": False,
+            "daily_calls": 12,
+            "daily_tokens": 60000,
+            "live_encoder": PREFERRED,
+            **changes,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pilot_token": None},
+        {"pilot_token": "short"},
+        {"pilot_token": " " * 40},
+        {"public": True},
+        {"gemini_key": None},
+        {"gemini_key": TOKEN},
+        {"daily_calls": 0},
+        {"daily_tokens": 0},
+        {"gemini_free_verified": False},
+        {"origins": []},
+        {"groq_free_verified": True, "groq_key": None},
+    ],
+)
+def test_pilot_requires_explicit_configuration(changes):
+    with pytest.raises(ValueError):
+        create_app(settings(**changes))
+
+
+def test_pilot_build_limits_connections_to_one_extra_host():
+    target = "https://api.example.org"
+    config = pilot_configuration(target)
+    assert config["git"]["deploymentEnabled"] is False
+    headers = config["headers"][0]["headers"]
+    csp = next(h["value"] for h in headers if h["key"] == "Content-Security-Policy")
+    assert csp.split(";")[0] == f"connect-src 'self' {target}"
+    assert "frame-ancestors 'none'" in csp
+    for bad in [
+        "http://api.example.org",
+        "https://*.test",
+        target + "/path",
+        target + "; connect-src *",
+        "https://user@host",
+        target + ":99999",
+    ]:
+        with pytest.raises(ValueError):
+            pilot_configuration(bad)
+
+
+def test_preflight_rejects_an_unprotected_fixture_without_posting():
+    def respond(request):
+        assert request.method == "GET" and request.url.path == "/ready"
+        return httpx.Response(
+            200,
+            json={"status": "ready"},
+            headers={"Access-Control-Allow-Origin": ORIGIN, "X-Sourcebound-Access": "fixture"},
+        )
+
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(respond), base_url="https://api.example.org"
+        ) as client,
+        pytest.raises(ValueError, match="No ready private pilot"),
+    ):
+        probe(client, ORIGIN)
+
+
+def test_index_pins_match_the_frozen_inputs_and_evaluation():
+    pages = read_pages()
+    dev = load_development()
+    assert set(INDEXES) == set(MODELS)
+    for model in MODELS:
+        assert prepare(pages, Encoder(model)).revision == INDEXES[model]
+        live = model != FIXTURE
+        cfg = settings(live_encoder=model if live else PREFERRED)
+        config = configuration(dev, cfg, live, False, None)
+        query, scope = inputs(dev.cases[0], pages, config.encoder)
+        assert config.encoder == scope.encoder == model
+        assert config.corpus == scope.revision == query.expected_revision == INDEXES[model]
+        other = FIXTURE if live else COMPARATOR
+        with pytest.raises(ValidationError, match="Mismatched retrieval index"):
+            type(config).model_validate({**config.model_dump(), "corpus": INDEXES[other]})
+
+
+def grade(passage=0, quote=QUOTE):
+    return {
+        "parts": [
+            {"topic": "dependency caching", "evidence": [{"passage": passage, "quote": quote}]}
+        ]
+    }
+
+
+@pytest.mark.parametrize("text,number", [("elsewhere", 0), (QUOTE + QUOTE, 0), (QUOTE, 1)])
+def test_model_cannot_invent_or_ambiguously_locate_a_span(text, number):
+    with pytest.raises(ValueError):
+        Assessment.model_validate(grade(number)).resolve(
+            QUESTION, [SimpleNamespace(id="a" * 64, text=text)]
+        )
+
+
+def test_pilot_authorization_precedes_catalog_and_billing():
+    async def check():
+        db = AsyncMock()
+        app = create_app(settings(), store=db)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://api.example.org"
+            ) as client,
+        ):
+            body = {"question": QUESTION, "expected_revision": INDEXES[PREFERRED]}
+            headers = {"Authorization": "Bearer " + TOKEN}
+            for origin in [None, "https://other.example.org"]:
+                extra = {"origin": origin} if origin else {}
+                assert (
+                    await client.post(ROUTE, headers={**headers, **extra}, json=body)
+                ).status_code == 403
+            client.headers["Origin"] = ORIGIN
+            cors = await client.options(
+                ROUTE,
+                headers={
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "Authorization,Content-Type",
+                },
+            )
+            assert cors.status_code == 200
+            for auth in ["", "Basic credential", "Bearer wrong"]:
+                res = await client.post(ROUTE, headers={"Authorization": auth}, json=body)
+                assert res.status_code == 401 and res.headers["www-authenticate"] == "Bearer"
+            db.catalog.assert_not_called()
+            db.reserve.assert_not_called()
+            for rev, encoder in [(INDEXES[FIXTURE], FIXTURE), (INDEXES[COMPARATOR], PREFERRED)]:
+                db.catalog.return_value = Documents(revision=rev, documents=[]), encoder
+                assert (await client.get("/ready")).status_code == 503
+                assert (await client.post(ROUTE, headers=headers, json=body)).status_code == 503
+            db.reserve.assert_not_called()
+
+    asyncio.run(check())
+
+
+def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
+    revision = INDEXES[PREFERRED]
+    source = "dependencies"
+    text = "A 🚀 example → Depends(factory, use_cache=False)"
+    url = "https://fastapi.tiangolo.com/tutorial/dependencies/"
+    sdk = MagicMock()
+    sdk.__aenter__.return_value = sdk
+    sdk.models.embed_content = AsyncMock(
+        return_value=types.EmbedContentResponse(
+            embeddings=[
+                types.ContentEmbedding(
+                    values=fixture(QUESTION),
+                    statistics=types.ContentEmbeddingStatistics(token_count=8),
+                )
+            ]
+        )
+    )
+    sdk.models.generate_content = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                usage_metadata=SimpleNamespace(total_token_count=91), text=json.dumps(grade())
+            ),
+            SimpleNamespace(
+                usage_metadata=SimpleNamespace(total_token_count=11),
+                text=json.dumps({"claims": [{"text": "Set use_cache=False.", "references": [0]}]}),
+            ),
+        ]
+    )
+    monkeypatch.setattr(Live, "google", lambda self: sdk)
+
+    class Search:
+        def __init__(self):
+            self.cache = {}
+            self.reserve = AsyncMock(return_value=True)
+
+        async def catalog(self):
+            return Documents(
+                revision=revision,
+                documents=[{"id": source, "title": "Dependencies", "chunks": 1, "url": url}],
+            ), PREFERRED
+
+        async def retrieve(self, scope, query, question, attempt, model):
+            assert scope.pages == (source,)
+            await Store.vector(self, scope, question, False, model)
+            return [
+                Passage(
+                    id="a" * 64,
+                    revision=revision,
+                    source=source,
+                    heading="Using Depends",
+                    anchor="depends",
+                    url=url,
+                    text=text,
+                    rank=1,
+                    attempt=attempt,
+                    dense_rank=1,
+                    lexical_rank=1,
+                    symbol_rank=1,
+                    score=1.0,
+                    matched=[],
+                )
+            ], "hybrid"
+
+    async def check():
+        db = Search()
+        app = create_app(settings(), store=db)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="https://api.example.org",
+                headers={"Origin": ORIGIN},
+            ) as client,
+        ):
+            ready = await client.get("/ready")
+            assert ready.headers["x-sourcebound-access"] == "pilot"
+            assert "X-Sourcebound-Access" in ready.headers["access-control-expose-headers"]
+            body = {"document_ids": [source], "question": QUESTION, "expected_revision": revision}
+            headers = {"Authorization": "Bearer " + TOKEN}
+            response = await client.post(ROUTE, json=body, headers=headers)
+            assert response.status_code == 200
+            events = [
+                json.loads(line[5:])
+                for line in response.text.splitlines()
+                if line.startswith("data:")
+            ]
+            assert events[-1]["outcome"] == "answered"
+            assert events[0]["mode"] == "live"
+            claim = events[-2]
+            assert claim["provider"] == "gemini"
+            ref = claim["citations"][0]
+            assert text[ref["start"] : ref["end"]] == ref["quote"] == QUOTE
+            assert db.reserve.await_count == 3 and not db.cache
+            assert sdk.models.embed_content.await_args.kwargs["contents"] == Encoder(
+                PREFERRED
+            ).query(QUESTION)
+            assert TOKEN not in response.text and "test-provider-key" not in response.text
+            db.reserve.return_value = False
+            stopped = await client.post(ROUTE, json=body, headers=headers)
+            assert '"quota"' in stopped.text
+            assert (
+                sdk.models.embed_content.await_count == 1
+                and sdk.models.generate_content.await_count == 2
+            )
+
+    asyncio.run(check())
+    assert QUESTION not in caplog.text and TOKEN not in caplog.text
+    logged = [
+        json.loads(item.message)
+        for item in caplog.records
+        if item.name == "uvicorn.error.sourcebound"
+    ]
+    assert logged[0]["models"] == [PREFERRED, "gemini-3.5-flash-lite", "gemini-helium"]
+    assert logged[0]["usage"]["tokens"] == 110

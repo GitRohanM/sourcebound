@@ -30,7 +30,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stream */
+        /**
+         * Stream
+         * @description Private pilots require a bearer code. Fixture mode accepts no provider calls.
+         */
         post: operations["stream_api_v1_query_stream_post"];
         delete?: never;
         options?: never;
@@ -404,6 +407,20 @@ export interface operations {
                 content: {
                     "text/event-stream": unknown;
                 };
+            };
+            /** @description Pilot access required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin or question not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Stale revision */
             409: {

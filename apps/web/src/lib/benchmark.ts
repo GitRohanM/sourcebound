@@ -1,5 +1,6 @@
 import { z } from "zod";
 import split from "../../../../evals/split.json";
+import indexes from "../../../../retrieval/indexes.json";
 
 const count = z.number().int().nonnegative();
 const ms = z.number().nonnegative();
@@ -37,9 +38,9 @@ const changes = z.strictObject({
   added_terminal_ms: distribution,
 });
 const config = z.strictObject({
-  corpus: z.literal(split.revision), dataset: z.literal(split.development_hash),
+  corpus: digest, dataset: z.literal(split.development_hash),
   split_id: z.literal(split.split_id), code: digest, prompt: digest,
-  encoder: z.literal("fixture-words-v3"),
+  encoder: z.enum(["fixture-words-v3", "gemini-embedding-2", "gemini-embedding-001"]),
   generator: z.enum(["extractive-v1", "gemini-helium"]),
   grader: z.enum(["overlap-v1", "gemini-3.5-flash-lite"]),
   retrieval_k: z.literal(8), selected_k: z.literal(5),
@@ -47,7 +48,9 @@ const config = z.strictObject({
   fallback: z.literal(false), cache: z.literal(false),
   timing: z.enum(["cold", "warm"]), timeout_seconds: ms,
   limits: z.strictObject({ extra_calls: count, extra_tokens: count, p95_added_ms: ms }).nullable(),
-}).refine(c => (c.generator === "gemini-helium") === (c.grader === "gemini-3.5-flash-lite") &&
+}).refine(c => c.corpus === indexes[c.encoder] && indexes["fixture-words-v3"] === split.revision &&
+  (c.generator === "gemini-helium") === (c.encoder !== "fixture-words-v3") &&
+  (c.generator === "gemini-helium") === (c.grader === "gemini-3.5-flash-lite") &&
   (c.generator === "gemini-helium") === (c.max_output_tokens !== null));
 const reason = z.enum([
   "pilot_only", "fixture_only", "labels_pending", "audits_pending", "missing_usage",
