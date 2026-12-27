@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "corpus": "FastAPI tutorial in English",
+  "purpose": "Development smoke tests. Keep these prompts and close paraphrases out of the held-out benchmark.",
+  "source_policy": "Fetch the rendered article at each exact URL. Record content hashes and actual heading anchors at import. A source key is stable across imports.",
+  "smoke_sources": [
+    "handling-errors",
+    "sub-dependencies",
+    "response-model",
+    "server-sent-events"
+  ],
+  "sources": [
+    {
+      "key": "first-steps",
+      "title": "First Steps",
+      "url": "https://fastapi.tiangolo.com/tutorial/first-steps/"
+    },
+    {
+      "key": "path-params",
+      "title": "Path Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/path-params/"
+    },
+    {
+      "key": "query-params",
+      "title": "Query Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/query-params/"
+    },
+    {
+      "key": "body",
+      "title": "Request Body",
+      "url": "https://fastapi.tiangolo.com/tutorial/body/"
+    },
+    {
+      "key": "query-params-str-validations",
+      "title": "Query Parameters and String Validations",
+      "url": "https://fastapi.tiangolo.com/tutorial/query-params-str-validations/"
+    },
+    {
+      "key": "path-params-numeric-validations",
+      "title": "Path Parameters and Numeric Validations",
+      "url": "https://fastapi.tiangolo.com/tutorial/path-params-numeric-validations/"
+    },
+    {
+      "key": "body-nested-models",
+      "title": "Body - Nested Models",
+      "url": "https://fastapi.tiangolo.com/tutorial/body-nested-models/"
+    },
+    {
+      "key": "header-params",
+      "title": "Header Parameters",
+      "url": "https://fastapi.tiangolo.com/tutorial/header-params/"
+    },
+    {
+      "key": "response-model",
+      "title": "Response Model - Return Type",
+      "url": "https://fastapi.tiangolo.com/tutorial/response-model/"
+    },
+    {
+      "key": "response-status-code",
+      "title": "Response Status Code",
+      "url": "https://fastapi.tiangolo.com/tutorial/response-status-code/"
+    },
+    {
+      "key": "request-files",
+      "title": "Request Files",
+      "url": "https://fastapi.tiangolo.com/tutorial/request-files/"
+    },
+    {
+      "key": "handling-errors",
+      "title": "Handling Errors",
+      "url": "https://fastapi.tiangolo.com/tutorial/handling-errors/"
+    },
+    {
+      "key": "encoder",
+      "title": "JSON Compatible Encoder",
+      "url": "https://fastapi.tiangolo.com/tutorial/encoder/"
+    },
+    {
+      "key": "body-updates",
+      "title": "Body - Updates",
+      "url": "https://fastapi.tiangolo.com/tutorial/body-updates/"
+    },
+    {
+      "key": "sub-dependencies",
+      "title": "Sub-dependencies",
+      "url": "https://fastapi.tiangolo.com/tutorial/dependencies/sub-dependencies/"
+    },
+    {
+      "key": "dependencies-with-yield",
+      "title": "Dependencies with yield",
+      "url": "https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/"
+    },
+    {
+      "key": "middleware",
+      "title": "Middleware",
+      "url": "https://fastapi.tiangolo.com/tutorial/middleware/"
+    },
+    {
+      "key": "cors",
+      "title": "CORS (Cross-Origin Resource Sharing)",
+      "url": "https://fastapi.tiangolo.com/tutorial/cors/"
+    },
+    {
+      "key": "bigger-applications",
+      "title": "Bigger Applications - Multiple Files",
+      "url": "https://fastapi.tiangolo.com/tutorial/bigger-applications/"
+    },
+    {
+      "key": "server-sent-events",
+      "title": "Server-Sent Events (SSE)",
+      "url": "https://fastapi.tiangolo.com/tutorial/server-sent-events/"
+    }
+  ],
+  "scoring": {
+    "scope": "null means all indexed sources. Otherwise restrict both retrieval branches and every retry to the listed keys.",
+    "evidence": "For each reference section, match the source key and heading after removing inline formatting. Check contains strings in the extracted section to detect missing examples. Capture the live anchor. At retrieval time, score each required section once in the top eight, even if several chunks overlap.",
+    "answers": "Reference answers are guides. Accept equivalent wording with correct evidence. Inspect support for each claim separately from link validity.",
+    "abstentions": "Score the final decision and no invented facts. No retrieval target is assumed for abstentions. The partial-evidence case should retrieve the known part and still decline the combined request. Provider failures count separately."
+  },
+  "cases": [
+    {
+      "id": "dev-01",
+      "type": "exact",
+      "scope": null,
+      "question": "In the handling-errors example, what status and detail does the missing item produce?",
+      "expected": "answer",
+      "reference": "The example raises HTTPException with status 404 and the detail “Item not found”.",
+      "evidence": [
+        {
+          "source": "handling-errors",
+          "section": "Raise an HTTPException in your code",
+          "contains": [
+            "status_code=404",
+            "Item not found"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-02",
+      "type": "semantic",
+      "scope": null,
+      "question": "Two parts of one request use the same sub-dependency. How often does it run by default?",
+      "expected": "answer",
+      "reference": "FastAPI calls it once for the request and reuses that result for the shared dependency.",
+      "evidence": [
+        {
+          "source": "sub-dependencies",
+          "section": "Using the same dependency multiple times",
+          "contains": [
+            "use_cache=False"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-03",
+      "type": "exact",
+      "scope": null,
+      "question": "Which Depends argument makes a dependency run again instead of reusing its value?",
+      "expected": "answer",
+      "reference": "Use Depends with use_cache=False for that dependency.",
+      "evidence": [
+        {
+          "source": "sub-dependencies",
+          "section": "Using the same dependency multiple times",
+          "contains": [
+            "use_cache=False"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-04",
+      "type": "semantic",
+      "scope": null,
+      "question": "My endpoint returns an object with extra fields. How can I restrict which fields reach the client?",
+      "expected": "answer",
+      "reference": "Declare the public fields in the response model. FastAPI filters the output to that model.",
+      "evidence": [
+        {
+          "source": "response-model",
+          "section": "Return Type and Data Filtering",
+          "contains": [
+            "response model"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-05",
+      "type": "exact",
+      "scope": null,
+      "question": "What value does the FastAPI SSE implementation set for X-Accel-Buffering, and why?",
+      "expected": "answer",
+      "reference": "It sets the header to no to prevent buffering by proxies such as Nginx.",
+      "evidence": [
+        {
+          "source": "server-sent-events",
+          "section": "Technical Details",
+          "contains": [
+            "X-Accel-Buffering",
+            "no"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-06",
+      "type": "multi_section",
+      "scope": [
+        "server-sent-events",
+        "handling-errors"
+      ],
+      "question": "In FastAPI’s POST chat stream example, which response class streams events, and which exception should I handle to customize invalid request body errors?",
+      "expected": "answer",
+      "reference": "EventSourceResponse handles the stream. Register a handler for RequestValidationError to customize validation failures.",
+      "evidence": [
+        {
+          "source": "server-sent-events",
+          "section": "SSE with POST",
+          "contains": [
+            "EventSourceResponse",
+            "/chat/stream"
+          ]
+        },
+        {
+          "source": "handling-errors",
+          "section": "Override request validation exceptions",
+          "contains": [
+            "RequestValidationError"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-07",
+      "type": "incomplete_evidence",
+      "scope": [
+        "server-sent-events"
+      ],
+      "question": "In FastAPI’s POST chat stream example, which response class streams events, and which exception should I handle to customize invalid request body errors?",
+      "expected": "abstain",
+      "reference": "The stream example supports the first part only. Report that the selected docs do not establish which validation exception to handle. Do not supply that exception from memory.",
+      "evidence": [],
+      "partial_evidence": [
+        {
+          "source": "server-sent-events",
+          "section": "SSE with POST",
+          "contains": [
+            "EventSourceResponse",
+            "/chat/stream"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-08",
+      "type": "out_of_scope",
+      "scope": [
+        "sub-dependencies"
+      ],
+      "question": "What Redis eviction policy and memory limit does the sub-dependency tutorial configure for its cache?",
+      "expected": "abstain",
+      "reference": "The tutorial does not specify either Redis setting. Do not infer a policy or a memory limit.",
+      "evidence": []
+    }
+  ]
+}
