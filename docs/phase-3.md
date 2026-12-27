@@ -34,6 +34,8 @@ $credential = Get-Credential -UserName sourcebound_local -Message "Local API dat
 $password = [Uri]::EscapeDataString($credential.GetNetworkCredential().Password)
 $env:SOURCEBOUND_API_DATABASE_URL = "postgresql://sourcebound_local:$password@127.0.0.1:55432/sourcebound"
 $env:SOURCEBOUND_API_GEMINI_FREE_VERIFIED = "false"
+# Exercise the retry path explicitly for this local walkthrough.
+$env:SOURCEBOUND_API_CORRECTIVE = "true"
 uv run --locked --all-extras python -m apps.api
 ```
 

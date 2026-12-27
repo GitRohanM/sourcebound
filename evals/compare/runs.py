@@ -1,0 +1,294 @@
+"""Versioned inputs, case checkpoints, and local human review packets."""
+
+import json
+import subprocess
+from pathlib import Path
+from uuid import uuid4
+
+from pydantic import TypeAdapter
+
+from apps.api.contracts import Query
+from apps.api.database import Scope, Store
+from evals.dataset import HERE, REVISION, approved, load_development, verify_manifest
+from evals.frozen import read_pages
+from ingestion.corpus import ROOT, digest
+from ingestion.encoders import FIXTURE
+
+from .report import Audit, Config, Report, Run, RunID, summarize
+from .trial import VARIANTS, Pair, Result, compare, run_one
+
+RUNS = ROOT / "data/comparisons"
+PUBLIC = ROOT / "apps/web/public/benchmarks"
+PILOT = ("D01", "D14", "D24", "D31", "D36")
+VERSIONED = (
+    "apps/api/*.py",
+    "ingestion/*.py",
+    "evals/compare/*.py",
+    "evals/dataset.py",
+    "supabase/migrations/*.sql",
+    "uv.lock",
+)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def write(path: Path, payload):
+    path.parent.mkdir(exist_ok=True, parents=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    temp.replace(path)
+
+
+def load(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def code_hash():
+    return digest(
+        {
+            p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8")
+            for pattern in VERSIONED
+            for p in sorted(ROOT.glob(pattern))
+        }
+    )
+
+
+def configuration(dev, cfg, live, cold, limits):
+    return Config(
+        corpus=dev.revision,
+        split_id=verify_manifest(dev)["split_id"],
+        dataset=dev.fingerprint,
+        code=code_hash(),
+        encoder=FIXTURE,
+        generator="gemini-helium" if live else "extractive-v1",
+        grader="gemini-3.5-flash-lite" if live else "overlap-v1",
+        max_output_tokens=3072 if live else None,
+        prompt=digest((ROOT / "apps/api/providers.py").read_text(encoding="utf-8")),
+        timing="cold" if cold else "warm",
+        timeout_seconds=cfg.timeout,
+        limits=limits,
+    )
+
+
+def new_run(stage, config):
+    return Run(
+        id=uuid4().hex,
+        commit=git("rev-parse", "HEAD"),
+        dirty=bool(git("status", "--porcelain", "--", *VERSIONED)),
+        stage=stage,
+        config=config,
+    )
+
+
+def read_run(run_id):
+    folder = RUNS / TypeAdapter(RunID).validate_python(run_id)
+    run = Run.model_validate(load(folder / "run.json"))
+    if run.id != run_id or run.stage == "heldout":
+        raise ValueError("Unexpected run")
+    return run, folder
+
+
+def choose(dev, stage):
+    if stage == "pilot":
+        by_id = {c.id: c for c in dev.cases}
+        return [by_id[i] for i in PILOT]
+    return dev.cases
+
+
+def inputs(case, pages):
+    ids = {p.source for p in pages}
+    selected = set(case.scope) if case.scope is not None else ids
+    if not selected <= ids:
+        raise ValueError("Unknown source")
+    return (
+        Query(question=case.question, document_ids=case.scope, expected_revision=REVISION),
+        Scope(REVISION, tuple(sorted(selected)), FIXTURE),
+    )
+
+
+def checkpoint(path, run, case, scope, raw=None):
+    binding = digest(run.model_dump(), case.fingerprint, scope.pages)
+    if raw is not None:
+        write(path, {"binding": binding, "result": raw, "checksum": digest(binding, raw)})
+    obj = load(path)
+    if obj["binding"] != binding or obj["checksum"] != digest(binding, obj["result"]):
+        raise ValueError(f"Stale or damaged checkpoint for {case.id}")
+    if run.stage == "heldout":
+        result = Result.model_validate(obj["result"])
+    else:
+        result = Pair.model_validate(obj["result"])
+    result.check(scope)
+    return result
+
+
+async def execute(folder, run, cases, pages, cfg, *, chosen=None):
+    if not cfg.database_url:
+        raise ValueError("Set SOURCEBOUND_API_DATABASE_URL to the migrated fixture API database")
+    if run.config.live and not (
+        cfg.gemini_free_verified and cfg.gemini_key and cfg.daily_calls > 0 and cfg.daily_tokens > 0
+    ):
+        raise ValueError("Verified free access and positive caps are required")
+    if run.config.code != code_hash() or run.config.timeout_seconds != cfg.timeout:
+        raise ValueError("Run configuration changed")
+    if (run.stage == "heldout") != (chosen in ("B", "C")):
+        raise ValueError("Expected exactly one frozen policy for the final split")
+    store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
+    await store.pool.open()
+    try:
+        docs, encoder = await store.catalog()
+        if (docs.revision, encoder) != (REVISION, FIXTURE) or {
+            d.id: d.chunks for d in docs.documents
+        } != {p.source: len(p.passages) for p in pages}:
+            raise ValueError("Publish the matching frozen fixture index first")
+        for i, case in enumerate(cases):
+            path = folder / (case.id + ".json")
+            query, scope = inputs(case, pages)
+            if path.exists():
+                if chosen:
+                    raise ValueError("Held-out execution is single use")
+                checkpoint(path, run, case, scope)
+                continue
+            cold = run.config.timing == "cold"
+            if chosen:
+                result, _ = await run_one(store, cfg, True, query, scope, chosen, cold=cold)
+            else:
+                result = await compare(store, cfg, run.config.live, query, scope, i, cold=cold)
+            checkpoint(path, run, case, scope, result.model_dump(mode="json"))
+            print(f"Checkpoint {i + 1}/{len(cases)}", flush=True)
+    finally:
+        await store.pool.close()
+
+
+def review(folder, cases, results, variants, approved_ids):
+    """Create the audit worksheet once. Review decisions are never inferred from matching text."""
+    path = folder / "audits.json"
+    records = load(path) if path.exists() else {}
+    template = {}
+    audits = {v: {} for v in variants}
+    lines = [
+        "# Local answer audit",
+        "",
+        (
+            "Check each claim against its exact quote and the surrounding passage. "
+            "Mark each required fact separately. A matching quote alone cannot establish truth."
+        ),
+        "",
+        "Use audits.json for decisions. Leave release_replay false unless publication is approved.",
+    ]
+    for case, result in zip(cases, results, strict=True):
+        lines.extend(["", f"## {case.id}", case.question, "", f"Expected {case.expected}"])
+        lines.extend(f"- {f.claim}" for f in case.facts)
+        lines.extend(f"- Gap — {gap}" for gap in case.missing)
+        outcomes = result.outcomes() if isinstance(result, Pair) else {variants[0]: result}
+        for v, r in outcomes.items():
+            key = case.id + "-" + v
+            fingerprint = digest(case.fingerprint, r.fingerprint)
+            template[key] = {
+                "fingerprint": fingerprint,
+                "reviewer": "",
+                "supported": [None] * len(r.claims),
+                "facts": [None] * len(case.facts),
+                "correct_refusal": None,
+                "release_replay": False,
+            }
+            lines.extend(["", f"### {key} · {r.outcome}", getattr(r.events[-1], "message", "")])
+            for claim in r.claims:
+                lines.extend(["", claim.text])
+                lines.extend(
+                    f"- {ref.passage_id[:10]} [{ref.start}, {ref.end}) — {ref.quote}"
+                    for ref in claim.citations
+                )
+            if key in records:
+                if records[key].get("fingerprint") != fingerprint:
+                    raise ValueError("Stale decision in " + key)
+                if records[key].get("reviewer"):
+                    if case.id not in approved_ids:
+                        raise ValueError("First obtain human label approval for " + case.id)
+                    audit = Audit.model_validate(records[key])
+                    audit.check(case, r)
+                    audits[v][case.id] = audit
+        if (
+            isinstance(result, Pair)
+            and result.b.fingerprint == result.c.fingerprint
+            and audits["B"].get(case.id) != audits["C"].get(case.id)
+        ):
+            raise ValueError("The shared B/C outcome must have the same audit")
+    if not path.exists():
+        write(path, template)
+    elif set(template) != set(records):
+        raise ValueError("Unexpected audit keys")
+    (folder / "audit.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return audits
+
+
+def development_report(run, folder):
+    dev = load_development()
+    if (
+        run.config.dataset != dev.fingerprint
+        or verify_manifest(dev)["split_id"] != run.config.split_id
+    ):
+        raise ValueError("Dataset version changed")
+    cases = choose(dev, run.stage)
+    pages = read_pages()
+    dev.verify(pages)
+    pairs = [checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages)[1]) for c in cases]
+    labels = approved(dev, HERE / "reviews.json")
+    audits = review(folder, cases, pairs, VARIANTS, labels)
+    report = summarize(run, cases, pairs, labels, audits)
+    write(folder / "report.json", report.model_dump(mode="json"))
+    return report
+
+
+def publish(report: Report):
+    frozen = HERE / "frozen-decision.json"
+    if (
+        frozen.exists()
+        and report.split == "development"
+        and Report.model_validate(load(frozen)) != report
+    ):
+        raise ValueError("The development decision is frozen")
+    filename = "development.json" if report.split == "development" else "final.json"
+    path = PUBLIC / filename
+    if path.exists() and report.run.stage == "pilot" and load(path)["run"]["stage"] != "pilot":
+        raise ValueError("Cannot replace a complete comparison with a pilot")
+    write(path, report.model_dump(mode="json"))
+    print("Published", path)
+
+
+def replay(run, folder, case_id, variant):
+    if run.stage == "heldout":
+        raise ValueError("Private replays are forbidden")
+    dev = load_development()
+    if variant not in VARIANTS:
+        raise ValueError("Unknown variant")
+    case = next((c for c in choose(dev, run.stage) if c.id == case_id), None)
+    if not case:
+        raise ValueError("Unknown development case")
+    if case.id not in approved(dev, HERE / "reviews.json"):
+        raise ValueError("Unapproved label")
+    query, scope = inputs(case, read_pages())
+    result = checkpoint(folder / (case.id + ".json"), run, case, scope).outcomes()[variant]
+    audit = Audit.model_validate(load(folder / "audits.json")[case_id + "-" + variant])
+    audit.check(case, result)
+    if not audit.release_replay or not (
+        audit.correct_refusal or (case.expected == "answer" and audit.complete)
+    ):
+        raise ValueError(
+            "Replay requires a supported answer or correct refusal and release approval"
+        )
+    payload = {
+        "version": 1,
+        "mode": "replay",
+        "run_id": run.id,
+        "case_id": case_id,
+        "variant": variant,
+        "question": query.question,
+        "document_ids": scope.pages,
+        "revision": scope.revision,
+        "events": [e.model_dump(mode="json") for e in result.events],
+    }
+    write(PUBLIC.parent / "replays" / f"{case_id}-{variant}.json", payload)
