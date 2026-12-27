@@ -2,7 +2,10 @@
   "name": "sourcebound-web",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
+    "check:stream": "node scripts/check-stream.mts",
+    "generate:api": "node node_modules/openapi-typescript/bin/cli.js ../api/openapi.json -o src/lib/api.generated.ts",
     "dev": "node node_modules/next/dist/bin/next dev",
     "build": "node node_modules/next/dist/bin/next build --webpack",
     "test": "node node_modules/vitest/vitest.mjs run",
@@ -10,13 +13,16 @@
   },
   "dependencies": {
     "next": "16.5.3",
+    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }

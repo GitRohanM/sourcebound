@@ -1,0 +1,145 @@
+{
+  "success": [
+    {
+      "seq": 1,
+      "attempt": 1,
+      "type": "status",
+      "stage": "prepare"
+    },
+    {
+      "seq": 2,
+      "attempt": 1,
+      "type": "status",
+      "stage": "retrieve"
+    },
+    {
+      "seq": 3,
+      "attempt": 1,
+      "type": "status",
+      "stage": "grade"
+    },
+    {
+      "seq": 4,
+      "attempt": 1,
+      "type": "retrieval",
+      "sources": [
+        "server-sent-events",
+        "handling-errors"
+      ]
+    },
+    {
+      "seq": 5,
+      "attempt": 1,
+      "type": "status",
+      "stage": "generate"
+    },
+    {
+      "seq": 6,
+      "attempt": 1,
+      "type": "claim",
+      "provider": "fixture"
+    },
+    {
+      "seq": 7,
+      "attempt": 1,
+      "type": "claim",
+      "provider": "fixture"
+    },
+    {
+      "seq": 8,
+      "attempt": 1,
+      "type": "done",
+      "outcome": "answered"
+    }
+  ],
+  "abstention": [
+    {
+      "seq": 1,
+      "attempt": 1,
+      "type": "status",
+      "stage": "prepare"
+    },
+    {
+      "seq": 2,
+      "attempt": 1,
+      "type": "status",
+      "stage": "retrieve"
+    },
+    {
+      "seq": 3,
+      "attempt": 1,
+      "type": "status",
+      "stage": "grade"
+    },
+    {
+      "seq": 4,
+      "attempt": 1,
+      "type": "status",
+      "stage": "correct"
+    },
+    {
+      "seq": 5,
+      "attempt": 2,
+      "type": "status",
+      "stage": "retrieve"
+    },
+    {
+      "seq": 6,
+      "attempt": 2,
+      "type": "status",
+      "stage": "grade"
+    },
+    {
+      "seq": 7,
+      "attempt": 2,
+      "type": "retrieval",
+      "sources": [
+        "server-sent-events"
+      ]
+    },
+    {
+      "seq": 8,
+      "attempt": 2,
+      "type": "done",
+      "outcome": "abstained"
+    }
+  ],
+  "service_error": [
+    {
+      "seq": 1,
+      "attempt": 1,
+      "type": "status",
+      "stage": "prepare"
+    },
+    {
+      "seq": 2,
+      "attempt": 1,
+      "type": "status",
+      "stage": "retrieve"
+    },
+    {
+      "seq": 3,
+      "attempt": 1,
+      "type": "status",
+      "stage": "grade"
+    },
+    {
+      "seq": 4,
+      "attempt": 1,
+      "type": "retrieval",
+      "sources": [
+        "handling-errors",
+        "handling-errors",
+        "handling-errors",
+        "server-sent-events",
+        "handling-errors"
+      ]
+    },
+    {
+      "seq": 5,
+      "attempt": 1,
+      "type": "error",
+      "code": "grader"
+    }
+  ]
+}

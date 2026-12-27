@@ -1,0 +1,81 @@
+[
+  {
+    "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "attempt": 1,
+    "version": 1,
+    "seq": 1,
+    "type": "status",
+    "stage": "prepare",
+    "mode": "fixture"
+  },
+  {
+    "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "attempt": 1,
+    "version": 1,
+    "seq": 2,
+    "type": "retrieval",
+    "document_ids": [
+      "server-sent-events"
+    ],
+    "passages": [
+      {
+        "id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "source": "server-sent-events",
+        "heading": "Synthetic sample",
+        "anchor": "example",
+        "url": "https://fastapi.tiangolo.com/tutorial/server-sent-events/",
+        "text": "😀\n    print('hi')\n    print('hi')",
+        "attempt": 1,
+        "rank": 1,
+        "dense_rank": 1,
+        "lexical_rank": 2,
+        "symbol_rank": null,
+        "score": 0.032,
+        "matched": []
+      }
+    ],
+    "search": "hybrid"
+  },
+  {
+    "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "attempt": 1,
+    "version": 1,
+    "seq": 3,
+    "type": "status",
+    "stage": "generate",
+    "mode": "fixture"
+  },
+  {
+    "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "attempt": 1,
+    "version": 1,
+    "seq": 4,
+    "type": "claim",
+    "provider": "fixture",
+    "text": "The example repeats a print statement.",
+    "citations": [
+      {
+        "id": "c1",
+        "passage_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "start": 18,
+        "end": 33,
+        "quote": "    print('hi')"
+      }
+    ]
+  },
+  {
+    "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "attempt": 1,
+    "version": 1,
+    "seq": 5,
+    "type": "done",
+    "outcome": "answered",
+    "message": ""
+  }
+]
