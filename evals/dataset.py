@@ -164,10 +164,10 @@ class Review(Record):
     decision: Literal["approved", "rejected"]
 
 
-def approved(dataset, path: Path):
+def reviewed_labels(dataset, path: Path) -> dict[str, Review]:
     reviews = json.loads(path.read_text(encoding="utf8"))
     cases = {c.id: c for c in dataset.cases}
-    accepted = set()
+    checked = {}
     for key, value in reviews.items():
         review = Review.model_validate(value)
         if (
@@ -176,6 +176,9 @@ def approved(dataset, path: Path):
             or review.fingerprint != cases[key].fingerprint
         ):
             raise ValueError(f"Unrecognized or stale review for {key}")
-        if review.decision == "approved":
-            accepted.add(key)
-    return accepted
+        checked[key] = review
+    return checked
+
+
+def approved(dataset, path: Path):
+    return {k for k, v in reviewed_labels(dataset, path).items() if v.decision == "approved"}

@@ -74,6 +74,14 @@ class Store:
             ).fetchone()
         return row["tester"]
 
+    async def allowance(self, tester, calls, tokens):
+        async with self.pool.connection() as conn:
+            return await (
+                await conn.execute(
+                    "select * from beta_allowance(%s,%s,%s)", (tester, calls, tokens)
+                )
+            ).fetchone()
+
     async def reserve_beta(self, tester, calls, tokens, cost):
         async with self.pool.connection() as conn:
             row = await (

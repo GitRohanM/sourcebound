@@ -41,6 +41,7 @@ export const eventSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...envelope, type: z.literal("error"), incomplete: z.boolean(),
+    excerpts: z.array(citation).min(1).max(8).optional(),
     code: z.enum(["quota","grader","generation","citation","unavailable","timeout"]),
   }),
 ]) satisfies z.ZodType<Schema["Claim" | "Retrieval" | "Done" | "Error" | "Status"]>;
@@ -131,6 +132,18 @@ export function reduceTurn(state: TurnState, action: StreamEvent | "cancelled" |
       return { ...next, terminal: event };
     case "error":
       if (event.incomplete !== Boolean(state.claims.length)) throw new Error("Invalid failure state");
+      if (event.excerpts) {
+        if (event.code !== "timeout" || event.incomplete || state.mode !== "live" ||
+          state.stage !== "generate" || !state.retrieval) throw new Error("Unexpected excerpts");
+        const seen = new Set<string>();
+        for (const [index, ref] of event.excerpts.entries()) {
+          const p = state.retrieval.passages.find(row => row.id === ref.passage_id);
+          const key = [ref.passage_id, ref.start, ref.end].join("/");
+          if (!p || ref.id !== "c" + (index + 1) || seen.has(key)) throw new Error("Invalid excerpt");
+          evidenceFor(p, ref);
+          seen.add(key);
+        }
+      }
       return { ...next, terminal: event };
   }
 }

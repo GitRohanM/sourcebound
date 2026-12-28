@@ -32,7 +32,7 @@ Search uses the same SQL and final selection rules as the pilot. Each branch ran
 
 ## Review labels
 
-Render the exact upstream pages once for local links, then generate the review packet.
+The [offline review page](launch-5.md#review-the-evidence-offline) uses the bundled articles. To also use the local links in the Markdown packet, render the exact upstream pages once before generating it.
 
 ```powershell
 uv run --locked --all-extras python -m ingestion render

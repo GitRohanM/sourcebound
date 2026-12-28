@@ -23,7 +23,7 @@ from psycopg_pool import PoolTimeout
 
 from retrieval.indexes import INDEXES
 
-from .contracts import Documents, Event, Feedback, Health, Query
+from .contracts import Allowance, Documents, Event, Feedback, Health, Query
 from .database import Scope, Store
 from .providers import Fixture, Live, Settings
 from .starters import PUBLIC
@@ -194,6 +194,23 @@ def create_app(settings=None, *, store=None, model_factory=None):
             return None
         raise HTTPException(401, "Pilot access required", headers={"WWW-Authenticate": "Bearer"})
 
+    @api.get(
+        "/api/v1/allowance", description="Current invitation only. Never reserves a model call."
+    )
+    async def allowance(
+        response: Response, tester: Annotated[UUID | None, Depends(authorize)]
+    ) -> Allowance:
+        if not config.beta or tester is None:
+            raise HTTPException(404, "Allowance unavailable")
+        try:
+            row = await api.state.store.allowance(tester, config.daily_calls, config.daily_tokens)
+        except (DatabaseError, PoolTimeout, TimeoutError):
+            raise HTTPException(503, "Allowance unavailable") from None
+        if row is None:
+            raise HTTPException(401, "Active invitation required")
+        response.headers["Cache-Control"] = "private, no-store"
+        return Allowance.model_validate(row)
+
     @api.post(
         "/api/v1/feedback",
         status_code=204,
@@ -266,7 +283,9 @@ def create_app(settings=None, *, store=None, model_factory=None):
             429: {"description": "Request limit"},
         },
     )
-    async def stream(resolved: Annotated[tuple, Depends(resolve)]) -> AsyncIterator[Event]:
+    async def stream(
+        resolved: Annotated[tuple, Depends(resolve)], timeout_evidence: bool = False
+    ) -> AsyncIterator[Event]:
         database = api.state.store
         query, scope, request_id, tester = resolved
         if model_factory:
@@ -276,7 +295,9 @@ def create_app(settings=None, *, store=None, model_factory=None):
         else:
             model = Fixture()
         workflow = Workflow(database, model, corrective=config.corrective, timeout=config.timeout)
-        async for item in workflow.events(query, scope, request_id, tester=tester):
+        async for item in workflow.events(
+            query, scope, request_id, tester=tester, timeout_evidence=timeout_evidence
+        ):
             yield item
 
     return api

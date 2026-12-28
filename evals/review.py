@@ -17,6 +17,7 @@ from .dataset import (
     verify_manifest,
 )
 from .frozen import read_pages
+from .review_board import render_board
 
 
 def packet(dataset, pages, path):
@@ -114,18 +115,23 @@ def main():
         ledger.write_text("{}\n", encoding="utf8")
     if args.record:
         key, fingerprint = args.record
-        if not args.decision or not (args.reviewer or "").strip():
-            parser.error("Record a human decision with a reviewer name")
+        reviewer = (args.reviewer or "").strip()
+        if not args.decision or not reviewer or reviewer == "YOUR_REVIEWER_ID":
+            parser.error("Record a human decision with a reviewer identifier")
         if (key, fingerprint) not in {(c.id, c.fingerprint) for c in dataset.cases}:
             parser.error("Case or fingerprint does not match the current packet")
         records = json.loads(ledger.read_text(encoding="utf8"))
         records[key] = Review(
-            reviewer=args.reviewer, decision=args.decision, fingerprint=fingerprint
+            reviewer=reviewer, decision=args.decision, fingerprint=fingerprint
         ).model_dump()
         ledger.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf8")
     packet(dataset, pages, output)
     print(f"{dataset.split}: {len(approved(dataset, ledger))} of {len(dataset.cases)} approved")
     print(output)
+    if not args.private:
+        board = output.with_suffix(".html")
+        board.write_text(render_board(dev, pages, ledger), encoding="utf8")
+        print(board)
 
 
 if __name__ == "__main__":

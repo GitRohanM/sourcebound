@@ -48,7 +48,7 @@ def build(api):
     print("Local pilot export", folder)
 
 
-def probe(client, web, *, beta=False):
+def probe(client, web, *, beta=False, check_allowance=False):
     def check(response):
         response.raise_for_status()
         if response.headers.get("access-control-allow-origin") != web:
@@ -82,23 +82,26 @@ def probe(client, web, *, beta=False):
         != {doc["id"]: doc["chunks"] for doc in manifest["documents"]}
     ):
         raise ValueError("Unexpected semantic index or document list")
-    routes = ["/api/v1/query/stream"]
+    routes = [("/api/v1/query/stream", "POST")]
     if beta:
-        routes.append("/api/v1/feedback")
-    for route in routes:
+        routes.append(("/api/v1/feedback", "POST"))
+        if check_allowance:
+            routes.append(("/api/v1/allowance", "GET"))
+    for route, method in routes:
+        headers = ["authorization", "content-type"] if method == "POST" else ["authorization"]
         preflight = check(
             client.options(
                 route,
                 headers={
                     "Origin": web,
-                    "Access-Control-Request-Method": "POST",
-                    "Access-Control-Request-Headers": "authorization,content-type",
+                    "Access-Control-Request-Method": method,
+                    "Access-Control-Request-Headers": ",".join(headers),
                 },
             )
         )
         allowed = preflight.headers.get("access-control-allow-headers", "").lower().split(",")
         methods = preflight.headers.get("access-control-allow-methods", "").split(",")
-        if not {"authorization", "content-type"} <= {h.strip() for h in allowed} or "POST" not in {
+        if not set(headers) <= {h.strip() for h in allowed} or method not in {
             m.strip() for m in methods
         }:
             raise ValueError(f"Browser access unavailable for {route}")

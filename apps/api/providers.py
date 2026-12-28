@@ -309,7 +309,10 @@ class Live:
         from google.genai import types
         from google.genai.errors import APIError
 
-        prompt = json.dumps(data, ensure_ascii=False)
+        # Keep benchmark inputs stable while removing unnecessary JSON whitespace in beta.
+        prompt = json.dumps(
+            data, ensure_ascii=False, separators=(",", ":") if self.settings.beta else None
+        )
         system = SYSTEM + "\n" + instruction
         shape = schema.model_json_schema()
         if fallback:
@@ -407,9 +410,14 @@ class Live:
 
     async def generate(self, question, grade, *, fallback=False):
         refs = [{"topic": p.topic, "quote": s.quote} for p in grade.parts for s in p.evidence]
-        return await self.complete(
+        instruction = (
             "Answer all question parts with short plain text claims. For each claim, give the "
-            "zero-based reference indices of the supporting quotes. No links or markup.",
+            "zero-based reference indices of the supporting quotes. No links or markup."
+        )
+        if self.settings.beta:
+            instruction += " Use one concise sentence per fact. Preserve exact identifiers."
+        return await self.complete(
+            instruction,
             {"question": question, "references": refs},
             Answer,
             generation=True,

@@ -38,6 +38,13 @@ class Feedback(Strict):
     supported: bool | None = None
 
 
+class Allowance(Strict):
+    calls_remaining: int = Field(ge=0)
+    tokens_remaining: int = Field(ge=0)
+    shared_exhausted: bool
+    resets_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T00:00:00Z$")
+
+
 class Health(Strict):
     status: Literal["ok", "ready", "unavailable"]
 
@@ -120,6 +127,10 @@ class Error(Envelope):
     type: Literal["error"] = "error"
     code: Literal["quota", "grader", "generation", "citation", "unavailable", "timeout"]
     incomplete: bool
+    # Omit the extension entirely for existing strict stream clients.
+    excerpts: list[Citation] = Field(
+        default_factory=list, max_length=8, exclude_if=lambda values: not values
+    )
 
 
 Event = Annotated[Status | Retrieval | Claim | Done | Error, Field(discriminator="type")]

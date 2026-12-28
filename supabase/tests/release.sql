@@ -29,7 +29,8 @@ begin
     for fn in select oid,proname,prosecdef,proconfig from pg_proc
               where pronamespace='sourcebound'::regnamespace loop
         if has_function_privilege(api, fn.oid, 'execute') <> (fn.proname in (
-            'api_search','reserve_call','beta_auth','beta_reserve','beta_record','beta_feedback'))
+            'api_search','reserve_call','beta_auth','beta_reserve','beta_record','beta_feedback',
+            'beta_allowance'))
            or exists (select from pg_roles where rolname in ('anon','authenticated')
                       and has_function_privilege(rolname, fn.oid, 'execute'))
            or (fn.prosecdef and not coalesce(fn.proconfig && array[
@@ -37,6 +38,8 @@ begin
                'search_path=pg_catalog, sourcebound, pg_temp'], false))
         then raise exception 'Unexpected grants or definer path on %', fn.proname; end if;
     end loop;
+    if to_regprocedure('sourcebound.beta_allowance(uuid,integer,integer)') is null
+    then raise exception 'Missing beta allowance function'; end if;
     if (select count(*) from pg_class where relnamespace='sourcebound'::regnamespace
         and relname in ('beta_testers','beta_responses','beta_usage') and relrowsecurity) <> 3
     then raise exception 'Beta tables missing or unprotected'; end if;

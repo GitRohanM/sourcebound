@@ -86,6 +86,30 @@ test("keyboard citations open exact quotes and preserve the original scope after
   expect(traffic).toEqual([]);
 });
 
+test("cold starts use one readiness request and keep replay available", { tag: "@live" }, async ({ page }) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(api + "/**", async route => {
+    calls.push(route.request().method() + " " + new URL(route.request().url()).pathname);
+    await wait;
+    await route.abort();
+  });
+  await page.clock.install();
+  await page.goto("/chat/");
+  try {
+    await page.getByRole("tab", { name: "Live" }).click();
+    await expect(page.getByText(/Checking the service before loading/)).toBeVisible();
+    await page.clock.fastForward(8500);
+    await expect(page.getByText(/free host may be waking up/)).toBeVisible();
+    await page.getByRole("button", { name: "Back to replay" }).click();
+    await expect(page.getByRole("button", { name: "Replay question" })).toBeVisible();
+    expect(calls).toEqual(["GET /ready"]);
+  } finally {
+    release();
+  }
+});
+
 test("internal navigation keeps the chosen mode and loads exported route data", { tag: "@live" }, async ({ page, baseURL }) => {
   const missing: string[] = [];
   page.on("response", response => {
@@ -262,7 +286,7 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
-async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "gradeTimeout" | "quota") {
+async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "quota") {
   const revision = indexes["gemini-embedding-2"];
   const code = "b".repeat(40) + "-_1";
   const votes: unknown[] = [];
@@ -284,6 +308,15 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     if (path === "/api/v1/documents") return route.fulfill({ headers, json: { ...docs, revision } });
     expect(request.headers().authorization).toBe("Bearer " + code);
     expect(request.url() + request.postData()).not.toContain(code);
+    if (path === "/api/v1/allowance") {
+      expect(request.method()).toBe("GET");
+      const midnight = new Date();
+      midnight.setUTCHours(24, 0, 0, 0);
+      return route.fulfill({ headers, json: {
+        calls_remaining: 3, tokens_remaining: 37500, shared_exhausted: outcome === "quota",
+        resets_at: midnight.toISOString().replace(".000Z", "Z"),
+      } });
+    }
     if (path === "/api/v1/feedback") {
       votes.push(request.postDataJSON());
       return route.fulfill({ headers, status: votes.length === 1 ? 503 : 204 });
@@ -298,8 +331,10 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
       ...(event.passages && { passages: event.passages.map(p => ({ ...p, revision, attempt: 1 })) }),
     }));
     const request_id = sampleEvents[0]!.request_id;
-    if (outcome === "timeout" || outcome === "gradeTimeout" || outcome === "quota") frames.push({
+    expect(new URL(request.url()).searchParams.get("timeout_evidence")).toBe("true");
+    if (outcome === "timeout" || outcome === "quotes" || outcome === "gradeTimeout" || outcome === "quota") frames.push({
       type: "error", code: outcome === "quota" ? "quota" : "timeout", incomplete: false, request_id,
+      ...(outcome === "quotes" && { excerpts: sample.both.flatMap(e => e.citations ?? []) }),
       revision, version: 1, attempt: 1, seq: frames.length + 1,
     });
     return route.fulfill({
@@ -315,6 +350,41 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
   await field.fill(code);
   return { field, button, questions, votes };
 }
+
+test("beta balance blocks an exhausted pool without asking and clears on code change", { tag: "@live" }, async ({ page, baseURL }) => {
+  const { button, field, questions, votes } = await betaPage(page, baseURL!, "quota");
+  await button("Both pages").click();
+  await button("Check allowance").click();
+  await expect(page.getByText("3 calls left")).toBeVisible();
+  await expect(page.getByText(/37,500 tokens left/)).toContainText("shared limit");
+  await expect(button("Ask")).toBeDisabled();
+  await field.fill("c".repeat(43));
+  await expect(page.getByText(/37,500 tokens left/)).toHaveCount(0);
+  await expect(button("Ask")).toBeEnabled();
+  expect(questions).toHaveLength(0);
+  expect(votes).toHaveLength(0);
+});
+
+test("beta timeout opens verified source quotes without generating an answer", { tag: "@live" }, async ({ page, baseURL }) => {
+  const { button, questions, votes } = await betaPage(page, baseURL!, "quotes");
+  await button("Both pages").click();
+  await button("Check allowance").click();
+  await expect(page.getByText("3 calls left")).toBeVisible();
+  await button("Ask").click();
+  await expect(page.getByText("Source quotes only")).toBeVisible();
+  await expect(page.getByText("3 calls left")).toHaveCount(0);
+  await expect(page.locator("blockquote")).toHaveCount(2);
+  await expect(page.getByText(/Retrieved excerpt/)).toHaveCount(0);
+  await button("See quote in context · Handling Errors").click();
+  await expect(page.locator("mark")).toContainText("RequestValidationError");
+  await page.keyboard.press("Escape");
+  await expect(button("Helpful")).toHaveCount(0);
+  await button("Clear chat and switch to Replay").click();
+  await expect(button("Replay question")).toBeVisible();
+  await expect(page.getByText("Source quotes only")).toHaveCount(0);
+  expect(questions).toHaveLength(1);
+  expect(votes).toHaveLength(0);
+});
 
 test("individual beta codes bind ratings to a completed live response", { tag: "@live" }, async ({ page, baseURL }) => {
   const { field, button, questions, votes } = await betaPage(page, baseURL!, "answer");

@@ -81,6 +81,9 @@ function notice(turn: TurnState, failure: Entry["failure"]) {
   if (end === "cancelled") return "Cancelled. This response is incomplete.";
   if (end === "interrupted") return "Stream interrupted. This response is incomplete. Submit again to retry.";
   if (end?.type === "error") {
+    if (end.excerpts) {
+      return "The assistant timed out while writing the answer. These quotes match the selected pages exactly. Check whether they answer your question. This attempt may have used your daily allowance.";
+    }
     if (end.code === "timeout" && turn.retrieval?.passages.length && !end.incomplete) {
       const reason = turn.stage === "grade"
         ? "The evidence check timed out. The excerpts below may be unrelated to your question."
@@ -95,12 +98,16 @@ function notice(turn: TurnState, failure: Entry["failure"]) {
     };
     return "Service error. " + detail[end.code] + (end.incomplete ? " This response is incomplete." : "");
   }
+  if (end?.outcome === "abstained" && turn.mode === "live" && turn.query.document_ids?.length) {
+    return end.message + " Check your selection or narrow the question to what these pages cover.";
+  }
   return end?.message;
 }
 
 export function Answer({ turn, elapsed, failure }: Pick<Entry, "turn" | "elapsed" | "failure">) {
   const end = turn.terminal;
   const outcome = typeof end === "object" && end.type === "done" ? end.outcome : undefined;
+  const quotes = typeof end === "object" && end.type === "error" ? end.excerpts : undefined;
   const message = notice(turn, failure);
   return <div className="answer">
     {turn.claims.map(claim => <div key={claim.seq} className="claim">
@@ -111,10 +118,24 @@ export function Answer({ turn, elapsed, failure }: Pick<Entry, "turn" | "elapsed
     {!end && !failure && <p role="status">{stages[turn.stage ?? "prepare"]}…</p>}
     {message && <div className="notice" role="status">
       {outcome ? <SearchX /> : <CircleAlert />}
-      <div><strong>{outcome === "abstained" ? "Missing evidence" : outcome === "clarification"
+      <div><strong>{quotes ? "Source quotes only" :
+        outcome === "abstained" ? "Missing evidence" : outcome === "clarification"
         ? "Clarification needed" : "No complete answer"}</strong><p>{message}</p></div>
     </div>}
-    {outcome !== "answered" && (end || failure) && turn.retrieval?.passages.map(p =>
+    {quotes?.map(ref => {
+      const p = turn.retrieval!.passages.find(p => p.id === ref.passage_id)!;
+      return <figure key={ref.id} className="source-quote">
+        <figcaption>{pageTitle(p.source)} · {p.heading}</figcaption>
+        <blockquote>{ref.quote}</blockquote>
+        <Sheet title={p.heading} description={pageTitle(p.source) + " · Source quote"}
+          trigger={<button className="link py-2" aria-label={"See quote in context · " + pageTitle(p.source)}>
+            <FileText size={15} /> See quote in context
+          </button>}>
+          <StoredText passage={p} citation={ref} />
+        </Sheet>
+      </figure>;
+    })}
+    {outcome !== "answered" && (end || failure) && !quotes && turn.retrieval?.passages.map(p =>
       <details key={p.id}><summary>Retrieved excerpt · {pageTitle(p.source)} · {p.heading}</summary>
         <pre className="passage">{p.text}</pre>
       </details>)}

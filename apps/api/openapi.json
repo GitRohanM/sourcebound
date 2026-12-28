@@ -1,6 +1,38 @@
 {
   "components": {
     "schemas": {
+      "Allowance": {
+        "additionalProperties": false,
+        "properties": {
+          "calls_remaining": {
+            "minimum": 0.0,
+            "title": "Calls Remaining",
+            "type": "integer"
+          },
+          "resets_at": {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T00:00:00Z$",
+            "title": "Resets At",
+            "type": "string"
+          },
+          "shared_exhausted": {
+            "title": "Shared Exhausted",
+            "type": "boolean"
+          },
+          "tokens_remaining": {
+            "minimum": 0.0,
+            "title": "Tokens Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls_remaining",
+          "tokens_remaining",
+          "shared_exhausted",
+          "resets_at"
+        ],
+        "title": "Allowance",
+        "type": "object"
+      },
       "Citation": {
         "additionalProperties": false,
         "properties": {
@@ -255,6 +287,14 @@
             ],
             "title": "Code",
             "type": "string"
+          },
+          "excerpts": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "maxItems": 8,
+            "title": "Excerpts",
+            "type": "array"
           },
           "incomplete": {
             "title": "Incomplete",
@@ -754,6 +794,30 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/allowance": {
+      "get": {
+        "description": "Current invitation only. Never reserves a model call.",
+        "operationId": "allowance_api_v1_allowance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Allowance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Allowance"
+      }
+    },
     "/api/v1/documents": {
       "get": {
         "operationId": "documents_api_v1_documents_get",
@@ -825,6 +889,18 @@
       "post": {
         "description": "Private pilots require a bearer code. Fixture mode accepts no provider calls.",
         "operationId": "stream_api_v1_query_stream_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "timeout_evidence",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Timeout Evidence",
+              "type": "boolean"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

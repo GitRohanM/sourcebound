@@ -103,6 +103,51 @@ def test_embedding_quota_stops_before_lexical_fallback_or_grading(provider_limit
     asyncio.run(check())
 
 
+def test_allowance_is_private_read_only_and_never_calls_the_model():
+    async def check():
+        store = AsyncMock()
+        owner = uuid4()
+        digest = hashlib.sha256(BETA_CODE.encode()).hexdigest()
+        store.tester.side_effect = lambda value: owner if value == digest else None
+        expected = {
+            "calls_remaining": 2,
+            "tokens_remaining": 24900,
+            "shared_exhausted": False,
+            "resets_at": "2027-01-02T00:00:00Z",
+        }
+        store.allowance.return_value = expected
+        model = MagicMock()
+        app = create_app(settings(beta=True, pilot_token=None), store=store, model_factory=model)
+        path = "/api/v1/allowance"
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="https://api.example.org"
+            ) as client,
+        ):
+            good = {"Origin": ORIGIN, "Authorization": "Bearer " + BETA_CODE}
+            for headers, status in [
+                ({"Origin": ORIGIN}, 401),
+                ({**good, "Authorization": "Bearer " + "z" * 43}, 401),
+                ({**good, "Origin": "https://unknown.example.org"}, 403),
+            ]:
+                assert (await client.get(path, headers=headers)).status_code == status
+            store.allowance.assert_not_awaited()
+            response = await client.get(path, headers=good)
+            assert response.status_code == 200 and response.json() == expected
+            assert "no-store" in response.headers["cache-control"]
+            store.allowance.assert_awaited_once_with(owner, 12, 60000)
+            store.allowance.return_value = None
+            assert (await client.get(path, headers=good)).status_code == 401
+            store.allowance.side_effect = TimeoutError
+            assert (await client.get(path, headers=good)).status_code == 503
+            store.reserve_beta.assert_not_awaited()
+            store.record.assert_not_awaited()
+            model.assert_not_called()
+
+    asyncio.run(check())
+
+
 def test_pilot_build_limits_connections_to_one_extra_host():
     target = "https://api.example.org"
     config = pilot_configuration(target)
