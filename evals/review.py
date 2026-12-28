@@ -3,21 +3,75 @@
 import argparse
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Literal
 from urllib.parse import urlsplit
+
+from pydantic import Field, ValidationError
 
 from ingestion.corpus import ROOT
 
 from .dataset import (
     HERE,
     Dataset,
+    Record,
     Review,
     approved,
     load_development,
+    reviewed_labels,
     split_record,
     verify_manifest,
 )
 from .frozen import read_pages
 from .review_board import render_board
+
+
+class Decision(Record):
+    id: str
+    fingerprint: str
+    decision: Literal["approved", "rejected"]
+
+
+class Batch(Record):
+    format: Literal["sourcebound-development-v1"]
+    dataset: str
+    decisions: list[Decision] = Field(min_length=1, max_length=40)
+
+
+def save_reviews(ledger, records):
+    # Never truncate the ledger if writing an updated set of decisions fails.
+    with NamedTemporaryFile(dir=ledger.parent, delete=False) as tmp:
+        staged = Path(tmp.name)
+    try:
+        data = {key: value.model_dump() for key, value in records.items()}
+        staged.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf8")
+        staged.replace(ledger)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def import_decisions(dev, ledger, source, reviewer):
+    if dev.split != "development":
+        raise ValueError("Only development decisions can be imported")
+    verify_manifest(dev)
+    if not reviewer.strip() or reviewer.strip() == "YOUR_REVIEWER_ID":
+        raise ValueError("A reviewer identifier is required")
+    if source.stat().st_size > 65536:
+        raise ValueError("Expected a small development export")
+    batch = Batch.model_validate_json(source.read_bytes())
+    if batch.dataset != dev.fingerprint:
+        raise ValueError("This export belongs to a different development set")
+    records = reviewed_labels(dev, ledger)
+    fingerprints = {c.id: c.fingerprint for c in dev.cases}
+    for item in batch.decisions:
+        if fingerprints.get(item.id) != item.fingerprint:
+            raise ValueError("Unknown case or stale label in export")
+        if item.id in records:
+            raise ValueError(f"Duplicate or previously reviewed case {item.id}")
+        records[item.id] = Review(
+            reviewer=reviewer.strip(), decision=item.decision, fingerprint=item.fingerprint
+        )
+    save_reviews(ledger, records)
 
 
 def packet(dataset, pages, path):
@@ -86,10 +140,17 @@ def private_set(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--private", type=Path, help="Path to heldout.json outside the checkout")
-    parser.add_argument("--record", nargs=2, metavar=("CASE", "FINGERPRINT"))
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--record", nargs=2, metavar=("CASE", "FINGERPRINT"))
+    action.add_argument("--import-decisions", type=Path, metavar="FILE")
     parser.add_argument("--decision", choices=["approved", "rejected"])
     parser.add_argument("--reviewer")
     args = parser.parse_args()
+    reviewer = (args.reviewer or "").strip()
+    if args.import_decisions and (args.private or args.decision):
+        parser.error("Imports accept only development exports with their own decisions")
+    if (args.record or args.import_decisions) and (not reviewer or reviewer == "YOUR_REVIEWER_ID"):
+        parser.error("Record a human decision with a reviewer identifier")
     pages = read_pages()
     dev = load_development()
     dev.verify(pages)
@@ -113,18 +174,22 @@ def main():
     ledger = folder / "reviews.json"
     if not ledger.exists():
         ledger.write_text("{}\n", encoding="utf8")
-    if args.record:
+    if args.import_decisions:
+        try:
+            import_decisions(dev, ledger, args.import_decisions, reviewer)
+        except ValidationError:
+            parser.error("No decisions imported. Check the batch format and review ledger.")
+        except (OSError, ValueError) as exc:
+            parser.error(f"No decisions imported. {exc}")
+    elif args.record:
         key, fingerprint = args.record
-        reviewer = (args.reviewer or "").strip()
-        if not args.decision or not reviewer or reviewer == "YOUR_REVIEWER_ID":
-            parser.error("Record a human decision with a reviewer identifier")
+        if not args.decision:
+            parser.error("Choose approved or rejected")
         if (key, fingerprint) not in {(c.id, c.fingerprint) for c in dataset.cases}:
             parser.error("Case or fingerprint does not match the current packet")
-        records = json.loads(ledger.read_text(encoding="utf8"))
-        records[key] = Review(
-            reviewer=reviewer, decision=args.decision, fingerprint=fingerprint
-        ).model_dump()
-        ledger.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf8")
+        records = reviewed_labels(dataset, ledger)
+        records[key] = Review(reviewer=reviewer, decision=args.decision, fingerprint=fingerprint)
+        save_reviews(ledger, records)
     packet(dataset, pages, output)
     print(f"{dataset.split}: {len(approved(dataset, ledger))} of {len(dataset.cases)} approved")
     print(output)
@@ -132,6 +197,9 @@ def main():
         board = output.with_suffix(".html")
         board.write_text(render_board(dev, pages, ledger), encoding="utf8")
         print(board)
+        session = output.with_name("review-session.html")
+        session.write_text(render_board(dev, pages, ledger, interactive=True), encoding="utf8")
+        print(session)
 
 
 if __name__ == "__main__":

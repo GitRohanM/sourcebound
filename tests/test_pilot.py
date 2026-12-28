@@ -26,6 +26,7 @@ from retrieval.encoders import COMPARATOR, FIXTURE, MODELS, PREFERRED, Encoder, 
 from retrieval.indexes import INDEXES
 from scripts.pilot import configuration as pilot_configuration
 from scripts.pilot import probe
+from scripts.stage_report import summarize
 
 ORIGIN = "https://pilot.example.org"
 TOKEN = "test-invitation-only-" * 2
@@ -434,3 +435,5 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
     ]
     assert logged[0]["models"] == [PREFERRED, "gemini-3.5-flash-lite", "gemini-helium"]
     assert logged[0]["usage"]["tokens"] == 110
+    summary = summarize([json.dumps(logged[0])])
+    assert "1.generate" in summary and logged[0]["request_id"] not in summary

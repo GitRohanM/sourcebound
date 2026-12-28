@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import report from "../../public/benchmarks/development.json";
 import indexes from "../../../../retrieval/indexes.json";
-import { developmentReport } from "./benchmark";
+import split from "../../../../evals/split.json";
+import { baseline, developmentReport, recovery } from "./benchmark";
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
   const current = developmentReport.parse(report);
@@ -28,6 +29,52 @@ test("a pilot cannot authorize corrective search", () => {
   expect(developmentReport.safeParse({
     ...report, run: { ...report.run, stage: "pilot" }, decision: { retry: true, reasons: [] },
   }).success).toBe(false);
+});
+
+test("a reviewed baseline must match its denominator and complete count", () => {
+  const row = { overall: { n: 30, section_recall_at_8: 0.8, complete_coverage_at_8: 0.666667, complete_count: 20 } };
+  const ids = Array.from({ length: 30 }, (_, i) => "D" + String(i + 1).padStart(2, "0"));
+  const snapshot = { schema: 1, revision: split.revision, split_id: split.split_id, approved_answerable: 30,
+    development_count: 40, approved_count: 30, approved_ids: ids, scored_ids: ids,
+    encoder: "fixture-words-v3", methods: { vector: row, lexical: row, hybrid: row } };
+  expect(baseline.safeParse(snapshot).success).toBe(true);
+  for (const id of ["D32", "D01", "H01"]) {
+    expect(baseline.safeParse({ ...snapshot, scored_ids: [...ids.slice(0, 29), id] }).success).toBe(false);
+  }
+  row.overall.complete_count = 19;
+  expect(baseline.safeParse(snapshot).success).toBe(false);
+});
+
+test("recovery uses false refusals and requires a reviewed pair", () => {
+  const run = developmentReport.parse(report);
+  const delta = run.comparisons.B_to_C;
+  run.approved_labels = 40;
+  for (const [key, m] of Object.entries(run.variants)) {
+    m.audited = 40;
+    m.scores = {
+      retrieval_n: 30, section_recall_at_8: 0.9, complete_coverage_at_8: { count: 25, total: 30 },
+      false_refusals: { count: key === "A" ? 0 : key === "B" ? 20 : 19, total: 30 },
+      correct_refusals: { count: key === "A" ? 0 : 9, total: 10 },
+      supported_claims: null, required_facts: null, valid_citations: { count: 0, total: 0 },
+    };
+  }
+  for (const d of Object.values(run.comparisons)) {
+    d.audited_changes = d.changed;
+    d.recovered = d.lost = d.overturned_refusals = d.newly_unsupported_answers =
+      d.newly_unsupported_claims = d.prevented_unsupported_answers = 0;
+  }
+  delta.changed = delta.audited_changes = 2;
+  delta.recovered = 1;
+  expect(recovery(developmentReport.parse(run), "B_to_C")).toEqual({ count: 1, total: 20 });
+  expect(recovery(run, "A_to_B")).toBeNull();
+  delta.audited_changes = 1;
+  expect(developmentReport.safeParse(run).success).toBe(false);
+  delta.audited_changes = 2;
+  delta.extra_calls = 1;
+  expect(developmentReport.safeParse(run).success).toBe(false);
+  delta.extra_calls = 0;
+  run.variants.B.audited = 0;
+  expect(developmentReport.safeParse(run).success).toBe(false);
 });
 
 test("provider reports bind each live encoder to its own index", () => {

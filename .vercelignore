@@ -9,6 +9,7 @@
 **/__pycache__
 **/*.log
 **/*.tsbuildinfo
+**/sourcebound-decisions*.json
 data
 supabase
 ingestion

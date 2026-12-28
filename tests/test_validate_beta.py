@@ -1,7 +1,9 @@
 """Exercise the operator checks without an invitation, network or provider billing."""
 
 import json
+import sys
 from copy import deepcopy
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -43,6 +45,82 @@ def reply(case):
 
 def stream(events):
     return ": ping\r\n\r\n" + "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events)
+
+
+def test_pair_summary_is_offline_and_only_counts_the_latest_matching_checks(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(beta, "REPORTS", tmp_path)
+    monkeypatch.setattr(beta.httpx, "Client", lambda **kw: pytest.fail("Unexpected HTTP client"))
+    commit = "a" * 40
+    key = beta.deployment_key(commit, API, WEB)
+    both = {
+        "case": "both",
+        "revision": REV,
+        "outcome": "answered",
+        "claims": 2,
+        "citations": 2,
+        "elapsed_ms": 40,
+    }
+    narrow = {**both, "case": "streaming", "outcome": "abstained", "claims": 0, "citations": 0}
+    beta.save_report(both, deployment=key)
+    beta.save_report(narrow)
+    for args in [
+        (commit, API, "https://other.example.org"),
+        ("b" * 40, API, WEB),
+        (commit, WEB, API),
+    ]:
+        beta.save_report(narrow, deployment=beta.deployment_key(*args))
+    with pytest.raises(beta.CheckFailed, match="streaming"):
+        beta.check_pair(key)
+    saved = beta.save_report(narrow, deployment=key).read_text()
+    assert not any(value in saved for value in (API, WEB, CODE, SAMPLE["question"]))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "validate_beta",
+            "--summary",
+            "--release-commit",
+            commit,
+            "--api-origin",
+            API,
+            "--web-origin",
+            WEB,
+        ],
+    )
+    beta.main()
+    output = capsys.readouterr().out
+    assert "2 citations" in output and "abstained" in output and "manually" in output
+    for bad in [
+        {
+            **narrow,
+            "revision": INDEXES["gemini-embedding-001"]
+            if PREFERRED != "gemini-embedding-001"
+            else INDEXES["gemini-embedding-2"],
+        },
+        {**narrow, "claims": 1},
+        {**narrow, "citations": True},
+        {
+            "case": "streaming",
+            "revision": REV,
+            "outcome": "timeout",
+            "stage": "grade",
+            "elapsed_ms": 33,
+        },
+    ]:
+        beta.save_report(bad, deployment=key)
+        with pytest.raises(beta.CheckFailed):
+            beta.check_pair(key)
+    beta.save_report(narrow, deployment=key)
+    beta.save_report({**both, "citations": 1}, deployment=key)
+    with pytest.raises(beta.CheckFailed, match="cited answer"):
+        beta.check_pair(key)
+    (tmp_path / key / "broken.json").write_text("private input")
+    with pytest.raises(beta.CheckFailed, match="Invalid local record"):
+        beta.check_pair(key)
+    with pytest.raises(ValueError):
+        beta.deployment_key("main", API, WEB)
 
 
 @pytest.mark.parametrize("problem", ["timeout", "transport", "malformed"])
@@ -96,6 +174,53 @@ def test_failures_record_only_safe_diagnostics(problem, pinned, monkeypatch, tmp
         ]
     )
     assert result["stage"] == ("generate" if problem == "timeout" else None)
+
+
+def test_release_checks_save_success_and_failure_in_the_same_group(monkeypatch, tmp_path):
+    monkeypatch.setattr(beta, "REPORTS", tmp_path)
+    fixed = datetime.now(UTC)
+
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(beta, "datetime", FrozenClock)
+    key = beta.deployment_key("f" * 40, API, WEB)
+    results = [
+        {
+            "case": "both",
+            "revision": REV,
+            "outcome": "answered",
+            "claims": 2,
+            "citations": 2,
+            "elapsed_ms": 23,
+        },
+        {
+            "case": "streaming",
+            "revision": REV,
+            "outcome": "abstained",
+            "claims": 0,
+            "citations": 0,
+            "elapsed_ms": 10,
+        },
+    ]
+
+    def simulated(*_args):
+        if results:
+            return results.pop(0)
+        raise httpx.ReadTimeout("private error")
+
+    monkeypatch.setattr(beta, "ask_once", simulated)
+    for case in ("both", "streaming"):
+        path = beta.live_check(None, WEB, REV, case, CODE, deployment=key)
+        assert path.parent == tmp_path / key
+    assert "Both automated checks passed" in beta.check_pair(key)
+    with pytest.raises(beta.CheckFailed):
+        beta.live_check(None, WEB, REV, "both", CODE, deployment=key)
+    with pytest.raises(beta.CheckFailed, match="failed"):
+        beta.check_pair(key)
+    assert [p.stem[-5:] for p in sorted((tmp_path / key).glob("*.json"))][1:] == ["_0001", "_0002"]
 
 
 @pytest.mark.parametrize("case,expected", [("both", "answered"), ("streaming", "abstained")])

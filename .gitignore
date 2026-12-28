@@ -41,6 +41,7 @@ test-results/
 supabase/.temp/
 supabase/.branches/
 /data/
+sourcebound-decisions*.json
 /evals/heldout/
 /evals/held-out/
 /evals/private/

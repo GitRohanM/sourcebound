@@ -25,7 +25,7 @@ export default function Page() {
       "uv run python -m evals.compare development --pilot PILOT_ID",
       "uv run python -m evals.compare validate",
     ].join("\n")}</code></pre>
-    <p>The fixture measures workflow behavior and local latency. Accuracy still needs human review. Run <code>uv run --locked --offline python -m evals.review</code> and open <code>data/development-review.html</code> to inspect all 40 draft labels against the frozen sources. See <code>docs/launch-5.md</code> for the review steps.</p>
+    <p>The fixture measures workflow behavior and local latency. Accuracy still needs human review. Run <code>uv run --locked --offline python -m evals.review</code> and open <code>data/review-session.html</code> to check the 40 development cases against the saved sources. See <code>docs/launch-6.md</code> to record decisions and reproduce the retrieval scores.</p>
     <a className="link" href="https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde"
       target="_blank" rel="noreferrer">Pinned FastAPI source <ExternalLink size={16} /></a>
   </article>;

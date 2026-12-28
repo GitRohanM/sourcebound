@@ -29,6 +29,15 @@ const measures = z.strictObject({
   timed_errors: count, retries: count, searches: count, grades: count, generations: count,
   provider_calls: count, tokens: count.nullable(), audited: count, scores: metrics.nullable(),
   first_claim_ms: distribution, terminal_ms: distribution,
+}).refine(m => {
+  if ((m.terminal_ms.p50 ?? 0) < 0 || (m.first_claim_ms.p50 ?? 0) < 0) return false;
+  const s = m.scores;
+  return !s || (s.complete_coverage_at_8.total === s.retrieval_n &&
+    (s.section_recall_at_8 === null) === (s.retrieval_n === 0) &&
+    (s.false_refusals?.total ?? 0) === s.retrieval_n &&
+    (s.false_refusals?.count ?? 0) <= m.abstained &&
+    (s.correct_refusals?.total ?? 0) <= m.audited &&
+    (m.audited > 0 || (!s.supported_claims && !s.required_facts && !s.correct_refusals)));
 });
 const changes = z.strictObject({
   changed: count, audited_changes: count, recovered: count.nullable(), lost: count.nullable(),
@@ -79,9 +88,21 @@ export const developmentReport = z.strictObject({
   const limits = r.run.config.limits;
   if (n !== (r.run.stage === "pilot" ? 5 : 40) || r.projection.sample !== n ||
       r.approved_labels > n || r.decision.retry !== !r.decision.reasons.length) return false;
-  if (r.variants.A.retries || r.variants.B.retries || r.variants.C.retries > n ||
-      Object.values(r.comparisons).some(change => change.changed > n ||
-        change.audited_changes > change.changed || change.added_terminal_ms.n !== n)) return false;
+  const { A, B, C } = r.variants;
+  if (A.retries || A.grades || B.retries || C.retries > n) return false;
+  for (const [change, before, after] of [[r.comparisons.A_to_B, A, B], [delta, B, C]] as const) {
+    const tokens = before.tokens === null || after.tokens === null ? null : after.tokens - before.tokens;
+    if (change.changed > n || change.audited_changes > Math.min(change.changed, before.audited, after.audited) ||
+        change.added_terminal_ms.n !== n || change.extra_calls !== after.provider_calls - before.provider_calls ||
+        change.extra_tokens !== tokens) return false;
+    const reviewed = r.approved_labels === n && change.audited_changes === change.changed;
+    const counts = [change.recovered, change.lost, change.overturned_refusals, change.newly_unsupported_answers,
+      change.prevented_unsupported_answers, change.newly_unsupported_claims];
+    if (counts.some(value => (value !== null) !== reviewed) ||
+        (change.recovered ?? 0) + (change.lost ?? 0) > change.changed ||
+        (change.recovered ?? 0) > (before.scores?.false_refusals?.count ?? 0) ||
+        (change.newly_unsupported_answers ?? 0) > change.changed) return false;
+  }
   if (r.decision.retry && (fixture || r.approved_labels !== 40 || !limits ||
       delta.recovered === null || delta.lost === null || delta.recovered <= delta.lost ||
       delta.newly_unsupported_answers !== 0 || delta.newly_unsupported_claims !== 0 ||
@@ -93,15 +114,20 @@ export const developmentReport = z.strictObject({
   return Object.values(r.variants).every((m) =>
     m.answered + m.abstained + m.clarification + m.service_errors === n &&
     m.audited <= r.approved_labels && Boolean(m.scores) === Boolean(r.approved_labels) &&
-    (!m.scores || (m.scores.retrieval_n <= r.approved_labels &&
-      m.scores.complete_coverage_at_8.total === m.scores.retrieval_n &&
-      (m.scores.section_recall_at_8 === null) === (m.scores.retrieval_n === 0))) &&
+    (!m.scores || m.scores.retrieval_n + (m.scores.correct_refusals?.total ?? 0) <= r.approved_labels) &&
     m.terminal_ms.n === n && m.first_claim_ms.n <= n &&
     (!fixture || (m.provider_calls === 0 && m.tokens === null)) &&
     (!r.decision.retry || (m.audited === n && m.service_errors + m.timed_errors === 0)));
 });
 
 export type Development = z.infer<typeof developmentReport>;
+
+export function recovery(report: Development, comparison: keyof Development["comparisons"]) {
+  const before = comparison === "B_to_C" ? report.variants.B : report.variants.A;
+  const total = before.scores?.false_refusals?.count;
+  const count = report.comparisons[comparison].recovered;
+  return total && count !== null ? { count, total } : null;
+}
 
 export const finalReport = z.strictObject({
   ...developmentReport.shape,
@@ -112,6 +138,7 @@ export const finalReport = z.strictObject({
 }).refine(r => {
   const m = "C" in r.variants ? r.variants.C : r.variants.B;
   return r.run.config.generator === "gemini-helium" && r.decision.retry === ("C" in r.variants) &&
+    m.retries <= ("C" in r.variants ? 20 : 0) &&
     m.audited === 20 && m.terminal_ms.n === 20 && m.first_claim_ms.n <= 20 &&
     m.answered + m.abstained + m.clarification + m.service_errors === 20 &&
     m.scores?.correct_refusals?.total === 5 && m.scores.false_refusals?.total === 15;
@@ -128,11 +155,17 @@ export function compatible(dev: Development, final: Final) {
 const overall = z.object({ overall: z.object({
   n: z.literal(30), section_recall_at_8: z.number().min(0).max(1),
   complete_coverage_at_8: z.number().min(0).max(1), complete_count: count.max(30),
-}) });
+}).refine(m => Math.abs(m.complete_count / 30 - m.complete_coverage_at_8) <= 0.0000005 &&
+  m.complete_coverage_at_8 <= m.section_recall_at_8) });
 
-// Only these aggregate fields may cross from the optional baseline into static HTML.
+const caseIds = z.array(z.string().regex(/^D(?:0[1-9]|[1-3][0-9]|40)$/)).max(40);
+
+// Verify the approved population, then pass only numeric aggregates to the page.
 export const baseline = z.object({
   schema: z.literal(1), revision: z.literal(split.revision), split_id: z.literal(split.split_id),
   approved_answerable: z.literal(30), encoder: z.literal("fixture-words-v3"),
+  development_count: z.literal(40), approved_count: count.min(30).max(40),
+  approved_ids: caseIds, scored_ids: caseIds.length(30),
   methods: z.object({ vector: overall, lexical: overall, hybrid: overall }),
-});
+}).refine(b => b.approved_ids.length === b.approved_count && new Set(b.approved_ids).size === b.approved_count &&
+  new Set(b.scored_ids).size === 30 && b.scored_ids.every(id => b.approved_ids.includes(id)));

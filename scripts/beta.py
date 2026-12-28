@@ -124,12 +124,52 @@ def table(caption, headings, rows):
     )
 
 
+def pilot_targets(total, completed):
+    def status(passed):
+        if passed is None:
+            return "No data"
+        return "Meets target" if passed else "Misses target"
+
+    turns, votes = total["turns"], total["votes"]
+    helpful, median = total["helpful"], total["median_ms"]
+    # Compare counts before rounding. Only a submitted helpfulness vote counts here.
+    return table(
+        "Pilot targets · last 7 days",
+        ["Measure", "Observed", "Target", "Result"],
+        [
+            (
+                "Completed turns",
+                f"{completed} of {turns}",
+                "≥ 90%",
+                status(completed * 10 >= turns * 9 if turns else None),
+            ),
+            (
+                "Median total time",
+                "—" if median is None else f"{median:,} ms",
+                "≤ 30,000 ms",
+                status(median <= 30_000 if median is not None else None),
+            ),
+            (
+                "Helpful ratings",
+                f"{helpful} of {votes}",
+                "≥ 80%",
+                status(helpful * 5 >= votes * 4 if votes else None),
+            ),
+        ],
+    )
+
+
 def dashboard(usage, testers, results, cohort=None):
     total = results[0]
     completed = total["answered"] + total["abstained"] + total["clarification"]
     participants = sum(row["votes"] > 0 for row in results[1:])
     # The observation unit is a recorded turn. An abstention can be a correct completion.
     attempts = total["turns"]
+    warning = ""
+    if total["citation_errors"] or total["assessed"] > total["supported"]:
+        warning = (
+            "<p><b>Review citation failures and support ratings before expanding access.</b></p>"
+        )
     title = f"Beta activity · {escape(cohort)}" if cohort else "Beta activity"
     captured = usage["captured"].astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
     cards = "".join(
@@ -243,6 +283,8 @@ td:first-child,th:first-child{{text-align:left}}p{{max-width:90ch;color:#496063}
 Reserved tokens estimate the budget used. Actual provider usage can differ.</p>
 <p>Completed turns include answers, abstentions and clarification requests. Completion measures
 reliability. Read the cited passages to judge accuracy. Unrated turns do not count as negative votes.</p>
+{pilot_targets(total, completed)}{warning}
+<p>These are small-sample indicators. Check how many testers participated before interpreting any result.</p>
 {overview}{ratings}
 <p>Citations count validated quote references. Citation errors count turns stopped during answer validation.
 Support counts only yes or no judgments. Unrated means there are no judgments for that measure.
@@ -250,8 +292,6 @@ Ratings can cover answers, refusals and clarification requests.
 Edits replace the original rating.</p>
 {failures}<p>Unfinished turns can consume the daily allowance and cannot be rated.</p>
 {latency}<p>Times cover recorded turns, including errors. First claim timing requires a claim.
-Compare the observed counts with the proposed goals of 90% completion, a median of 30 seconds
-or less and 80% helpful ratings. Small groups alone cannot establish overall quality.
 Disconnected requests can consume budget without recording a completed turn.</p></body></html>"""
 
 

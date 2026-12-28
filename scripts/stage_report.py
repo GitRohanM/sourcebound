@@ -1,0 +1,111 @@
+"""Summarize a local JSONL export of Sourcebound workflow logs without printing raw records."""
+
+import argparse
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
+
+from evals.compare.report import distribution
+from retrieval.indexes import INDEXES
+
+STAGES = (
+    "1.prepare",
+    "1.retrieve",
+    "1.grade",
+    "1.correct",
+    "2.retrieve",
+    "2.grade",
+    "1.generate",
+    "2.generate",
+)
+COMPLETE = ("answered", "abstained", "clarification")
+
+
+class Timing(BaseModel):
+    # Ignore unrelated fields such as provider metadata. Never display a validation exception.
+    model_config = ConfigDict(strict=True, extra="ignore", hide_input_in_errors=True)
+    request_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    encoder: str
+    revision: str
+    outcome: Literal[
+        "answered",
+        "abstained",
+        "clarification",
+        "cancelled",
+        "quota",
+        "timeout",
+        "grader",
+        "citation",
+        "generation",
+        "unavailable",
+    ]
+    timings_ms: dict[str, NonNegativeInt]
+    failed_stage: str | None
+    total_ms: NonNegativeInt
+
+
+def summarize(lines):
+    requests = set()
+    revision = None
+    samples = {name: [] for name in (*STAGES, "total")}
+    failures = dict.fromkeys(samples, 0)
+    timeouts = dict.fromkeys(samples, 0)
+    for i, line in enumerate(lines, 1):
+        try:
+            row = Timing.model_validate_json(line)
+        except ValueError:
+            raise ValueError(f"Invalid workflow record on line {i}") from None
+        if row.request_id in requests:
+            raise ValueError(f"Duplicate request on line {i}")
+        if INDEXES.get(row.encoder) != row.revision or revision not in (None, row.revision):
+            raise ValueError(f"Unknown or mixed index on line {i}")
+        timings = row.timings_ms
+        failed = row.failed_stage
+        incomplete = row.outcome not in COMPLETE
+        if (
+            timings.keys() - set(STAGES)
+            or any(t > row.total_ms for t in timings.values())
+            or (failed is not None and (failed not in timings or not incomplete))
+        ):
+            raise ValueError(f"Inconsistent stages on line {i}")
+        requests.add(row.request_id)
+        revision = row.revision
+        for name, ms in timings.items():
+            samples[name].append(ms)
+        samples["total"].append(row.total_ms)
+        if incomplete:
+            for name in ("total", failed):
+                if name is not None:
+                    failures[name] += 1
+                    timeouts[name] += row.outcome == "timeout"
+    if not requests:
+        raise ValueError("No workflow records")
+    output = [
+        f"Workflow timings (ms) · index {revision[:12]}",
+        f"{'Stage':<14} {'Samples':>8} {'p50':>9} {'p95':>9} {'Unfinished':>11} {'Timeouts':>9}",
+    ]
+    for name, values in samples.items():
+        if values:
+            d = distribution(values)
+            output.append(
+                f"{name:<14} {d.n:8d} {d.p50:9.0f} {d.p95:9.0f} {failures[name]:11d} {timeouts[name]:9d}"
+            )
+    return "\n".join(output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args()
+    try:
+        with args.path.open("rb") as source:
+            print(summarize(source))
+    except OSError:
+        parser.error("Unable to read the local workflow file")
+    except ValueError as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
