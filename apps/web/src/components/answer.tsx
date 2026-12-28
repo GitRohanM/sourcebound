@@ -75,14 +75,15 @@ const stages = {
 function notice(turn: TurnState, failure: Entry["failure"]) {
   if (failure === "access") return "The access code was rejected. Check the code and submit again.";
   if (failure === "stale") return "The collection changed. Refresh the page list and select your sources again.";
-  if (failure === "quota") return "The service reached its request limit. Try the replay.";
+  if (failure === "quota") return "The service reached its request limit. Wait a minute or switch to Replay.";
   if (failure) return "Live service unavailable. Try again or use replay.";
   const end = turn.terminal;
   if (end === "cancelled") return "Cancelled. This response is incomplete.";
   if (end === "interrupted") return "Stream interrupted. This response is incomplete. Submit again to retry.";
   if (end?.type === "error") {
     const detail = {
-      grader: "The service could not grade the passages.", quota: "The provider quota is unavailable.",
+      grader: "The service could not grade the passages.",
+      quota: "Live quota is unavailable. Switch to Replay or try later. Daily pilot limits reset at 00:00 UTC.",
       citation: "A citation failed validation.", generation: "Generation failed.",
       timeout: "The request timed out.", unavailable: "The provider is unavailable.",
     };

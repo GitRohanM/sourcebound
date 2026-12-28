@@ -1,6 +1,8 @@
 """Run with python -m apps.api. No network access at import time."""
 
 import asyncio
+import hashlib
+import re
 import secrets
 from collections import deque
 from collections.abc import AsyncIterator
@@ -8,7 +10,7 @@ from contextlib import asynccontextmanager
 from importlib.util import find_spec
 from time import monotonic
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -21,7 +23,7 @@ from psycopg_pool import PoolTimeout
 
 from retrieval.indexes import INDEXES
 
-from .contracts import Documents, Event, Health, Query
+from .contracts import Documents, Event, Feedback, Health, Query
 from .database import Scope, Store
 from .providers import Fixture, Live, Settings
 from .starters import PUBLIC
@@ -69,9 +71,17 @@ def create_app(settings=None, *, store=None, model_factory=None):
     if config.public and (config.gemini_free_verified or config.groq_free_verified):
         raise ValueError("Public hosting currently permits the starter fixture only")
     pilot = config.gemini_free_verified
+    if config.beta and (
+        not pilot
+        or config.pilot_token
+        or config.groq_free_verified
+        or config.daily_calls > 12
+        or config.daily_tokens > 150_000
+    ):
+        raise ValueError("Beta requires individual codes, Gemini only and the pilot budget")
     if pilot:
         token = config.pilot_token.get_secret_value() if config.pilot_token else ""
-        if not (
+        if not config.beta and not (
             32 <= len(token) <= 256 and token.isascii() and token.isprintable() and " " not in token
         ):
             raise ValueError("Live questions require a private 32–256 character pilot token")
@@ -81,7 +91,7 @@ def create_app(settings=None, *, store=None, model_factory=None):
             raise ValueError("Configure the pilot origins, Gemini key and positive daily budgets")
         if config.groq_free_verified and not config.groq_key:
             raise ValueError("Opting into fallback requires a Groq key")
-        if config.pilot_token in (config.gemini_key, config.groq_key):
+        if config.pilot_token and config.pilot_token in (config.gemini_key, config.groq_key):
             raise ValueError("The invitation code must be independent of provider keys")
         if (
             not find_spec("google")
@@ -112,7 +122,7 @@ def create_app(settings=None, *, store=None, model_factory=None):
         allow_origins=config.origins,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "Authorization"],
-        expose_headers=["X-Request-ID", "X-Sourcebound-Access"],
+        expose_headers=["X-Request-ID", "X-Sourcebound-Access", "X-Sourcebound-Feedback"],
     )
     slots = asyncio.Semaphore(3)
     started = deque()
@@ -143,7 +153,11 @@ def create_app(settings=None, *, store=None, model_factory=None):
         response.headers["X-Sourcebound-Access"] = "pilot" if pilot else "fixture"
         try:
             await catalog()
-        except HTTPException:
+            if config.beta:
+                # Fail readiness on a missing beta migration before accepting traffic.
+                await api.state.store.tester("")
+                response.headers["X-Sourcebound-Feedback"] = "enabled"
+        except (HTTPException, DatabaseError, PoolTimeout, TimeoutError):
             response.status_code = 503
             return Health(status="unavailable")
         return Health(status="ready")
@@ -153,22 +167,58 @@ def create_app(settings=None, *, store=None, model_factory=None):
         docs, _ = await catalog()
         return docs
 
-    async def resolve(
-        query: Query,
+    async def authorize(
         request: Request,
-        response: Response,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ):
         origin = request.headers.get("origin")
         if (pilot or config.public or origin is not None) and origin not in config.origins:
             raise HTTPException(403, "Origin not allowed")
-        if pilot and (
-            credentials is None
-            or not secrets.compare_digest(credentials.credentials.encode(), token.encode())
-        ):
-            raise HTTPException(
-                401, "Pilot access required", headers={"WWW-Authenticate": "Bearer"}
-            )
+        if not pilot:
+            return None
+        code = credentials.credentials if credentials else ""
+        if config.beta:
+            if re.fullmatch(r"[A-Za-z0-9_-]{43}", code):
+                if api.state.store is None:
+                    raise HTTPException(503, "Invitations unavailable")
+                try:
+                    tester = await api.state.store.tester(hashlib.sha256(code.encode()).hexdigest())
+                except (DatabaseError, PoolTimeout, TimeoutError):
+                    raise HTTPException(503, "Invitations unavailable") from None
+                if tester is not None:
+                    return tester
+        elif secrets.compare_digest(code.encode(), token.encode()):
+            return None
+        raise HTTPException(401, "Pilot access required", headers={"WWW-Authenticate": "Bearer"})
+
+    @api.post(
+        "/api/v1/feedback",
+        status_code=204,
+        description="Save or replace the current tester’s rating on a completed beta response.",
+        responses={
+            401: {"description": "Active invitation required"},
+            403: {"description": "Origin not allowed"},
+            404: {"description": "Feedback unavailable for this response"},
+            503: {"description": "Feedback service unavailable"},
+        },
+    )
+    async def feedback(vote: Feedback, tester: Annotated[UUID | None, Depends(authorize)]):
+        if not config.beta or tester is None:
+            raise HTTPException(404, "Feedback unavailable")
+        try:
+            saved = await api.state.store.feedback(tester, vote)
+        except (DatabaseError, PoolTimeout, TimeoutError):
+            raise HTTPException(503, "Feedback unavailable") from None
+        if not saved:
+            raise HTTPException(404, "Feedback unavailable")
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    async def resolve(
+        query: Query,
+        request: Request,
+        response: Response,
+        tester: Annotated[UUID | None, Depends(authorize)],
+    ):
         if config.public and (
             query.question not in PUBLIC
             or any(turn.question not in PUBLIC for turn in query.history)
@@ -176,7 +226,9 @@ def create_app(settings=None, *, store=None, model_factory=None):
             raise HTTPException(403, "Public demo accepts only starter questions")
         now = monotonic()
         # Single worker. Keep at most 60 short-lived process-local keys, never raw addresses.
-        visitor = hash(request.client.host if request.client else "")
+        visitor = (
+            tester if tester is not None else hash(request.client.host if request.client else "")
+        )
         while started and started[0][0] <= now - 60:
             started.popleft()
         if (
@@ -197,7 +249,7 @@ def create_app(settings=None, *, store=None, model_factory=None):
             scope = Scope(docs.revision, tuple(sorted(pages)), encoder)
             request_id = uuid4().hex
             response.headers["X-Request-ID"] = request_id
-            yield query, scope, request_id
+            yield query, scope, request_id, tester
 
     @api.post(
         "/api/v1/query/stream",
@@ -213,14 +265,15 @@ def create_app(settings=None, *, store=None, model_factory=None):
     )
     async def stream(resolved: Annotated[tuple, Depends(resolve)]) -> AsyncIterator[Event]:
         database = api.state.store
+        query, scope, request_id, tester = resolved
         if model_factory:
             model = model_factory()
         elif config.gemini_free_verified:
-            model = Live(config, database)
+            model = Live(config, database, tester=tester)
         else:
             model = Fixture()
         workflow = Workflow(database, model, corrective=config.corrective, timeout=config.timeout)
-        async for item in workflow.events(*resolved):
+        async for item in workflow.events(query, scope, request_id, tester=tester):
             yield item
 
     return api

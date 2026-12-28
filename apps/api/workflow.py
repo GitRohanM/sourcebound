@@ -9,6 +9,8 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
+from psycopg import Error as DatabaseError
+from psycopg_pool import PoolTimeout
 
 from .contracts import Claim, Done, Error, Passage, Query, Retrieval, Status
 from .database import Scope
@@ -139,7 +141,7 @@ class Workflow:
         )
         return {"provider": provider, "claims": claims, **finish("answered", "")}
 
-    async def events(self, query, scope, request_id):
+    async def events(self, query, scope, request_id, *, tester=None):
         start = perf_counter()
         state = State(
             query=query,
@@ -155,7 +157,20 @@ class Workflow:
         emitted = 0
         outcome = "cancelled"
         first_claim_ms = None
+        citations = 0
         timings = {}
+
+        async def record():
+            if tester is None:
+                return
+            # Commit before sending the terminal event so an immediate vote can succeed.
+            elapsed = round((perf_counter() - start) * 1000)
+            try:
+                await self.store.record(
+                    tester, request_id, outcome, elapsed, first_claim_ms, citations
+                )
+            except (DatabaseError, PoolTimeout, TimeoutError):
+                LOG.warning("Beta metrics unavailable for %s", request_id)
 
         def event(kind, **data):
             nonlocal seq
@@ -205,8 +220,10 @@ class Workflow:
                 if emitted == 0:
                     first_claim_ms = round((perf_counter() - start) * 1000)
                 emitted += 1
+                citations += len(refs)
                 yield claim
             outcome = state["outcome"]
+            await record()
             yield event(Done, outcome=outcome, message=state["message"])
         except Exception as exc:  # noqa: BLE001 - a connected stream needs a safe terminal event
             # Never expose SDK messages, prompts or the original input on the wire.
@@ -226,6 +243,7 @@ class Workflow:
             if not sent_retrieval and stage == "grade":
                 yield retrieval()
             outcome = code
+            await record()
             yield event(Error, code=code, incomplete=bool(emitted))
         finally:
             LOG.info(

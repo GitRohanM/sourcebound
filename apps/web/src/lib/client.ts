@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import type { paths } from "./api.generated";
+import type { components, paths } from "./api.generated";
 import { eventSchema, reduceTurn, startTurn, type Query, type TurnState } from "./events.ts";
 
 export function jsonClient(baseUrl: string) {
@@ -73,6 +73,16 @@ export class StreamUnavailable extends Error {
   constructor(readonly status: number) {
     super("Stream unavailable (" + status + ")");
   }
+}
+
+export async function rateResponse(baseUrl: string, vote: components["schemas"]["Feedback"], code: string) {
+  const response = await fetch(new URL("/api/v1/feedback", baseUrl), {
+    method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
+    signal: AbortSignal.timeout(12000),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + code },
+    body: JSON.stringify(vote),
+  });
+  if (response.status !== 204) throw new StreamUnavailable(response.status);
 }
 
 export async function ask(

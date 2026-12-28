@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ArrowUp, Bot, CirclePlay, FileText, Square } from "lucide-react";
 import { Answer } from "@/components/answer";
+import { Feedback } from "@/components/feedback";
 import { origin, useDocuments, useMode } from "@/components/live";
 import { Button } from "@/components/ui/button";
 import { Switcher } from "@/components/ui/tabs";
@@ -14,7 +15,9 @@ import { pageTitle, prompt, replay, twoPages } from "@/lib/replay";
 const initial: Entry = { key: 0, turn: replay("both").turn };
 const modes = [["replay", "Replay"], ["live", "Live"]] as const;
 
-function Response({ entry, live, released }: { entry: Entry; live: boolean; released?: string }) {
+function Response({ entry, live, released, readCode }: {
+  entry: Entry; live: boolean; released?: string; readCode?: () => string;
+}) {
   const { turn } = entry;
   return <article className="turn" aria-label={live ? "Live turn" : "Recorded turn"}>
     <div className="flex items-center gap-2 text-sm font-semibold text-brand">
@@ -25,6 +28,8 @@ function Response({ entry, live, released }: { entry: Entry; live: boolean; rele
     <h2>{turn.query.question}</h2>
     <p className="scope">{turn.query.document_ids?.map(pageTitle).join(" · ")} · {turn.query.expected_revision.slice(0, 12)}</p>
     <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} />
+    {readCode && turn.mode === "live" && typeof turn.terminal === "object" && turn.terminal.type === "done" &&
+      <Feedback id={turn.id} cited={turn.claims.length > 0} readCode={readCode} />}
   </article>;
 }
 
@@ -32,7 +37,7 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
   const [example, setExample] = useState("");
   const released = examples.find(item => item.name === example);
   const { live, select } = useMode();
-  const { data, message, retry, refresh, pilot } = useDocuments(live);
+  const { data, message, retry, refresh, pilot, feedback } = useDocuments(live);
   const access = useRef<HTMLInputElement>(null);
   const [entries, dispatch] = useReducer(conversation, []);
   const [recordings, setRecordings] = useState([initial]);
@@ -113,7 +118,14 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
   }
 
   return <Switcher label="Chat mode" options={modes} value={live ? "live" : "replay"}
-      heading={<h1>Chat</h1>} onChange={mode => select(mode === "live")}>
+      heading={<h1>Chat</h1>} onChange={mode => {
+        if (mode === "replay" && feedback) {
+          cancel();
+          dispatch({ type: "reset" });
+          setQuestion("");
+        }
+        select(mode === "live");
+      }}>
     <div className="chat-layout">
       <aside className="picker">
         <h2><FileText size={20} /> Selected pages</h2>
@@ -159,7 +171,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
         </div>}
         <div className="turns" ref={thread} aria-live="polite">
           {!live && released ? <Response entry={{ key: 0, turn: released.turn }} live={false} released={released.name} /> :
-            (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live} />)}
+            (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live}
+              readCode={live && pilot && feedback ? () => access.current?.value.trim() ?? "" : undefined} />)}
         </div>
         {live && !data && <div className="empty">
           <h2 role="status">{message}</h2>
@@ -172,8 +185,11 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
           {pilot && <div className="pilot-access">
             <label htmlFor="pilot-token">Private pilot access code</label>
             <input id="pilot-token" ref={access} type="password" autoComplete="off" required
+              onChange={() => { if (feedback && entries.length) dispatch({ type: "reset" }); }}
               minLength={32} maxLength={256} readOnly={busy} aria-describedby="pilot-help" />
-            <p id="pilot-help">Use the code from your host. Switching to Replay clears it.</p>
+            <p id="pilot-help">{feedback
+              ? "Use your personal code. Changing it or switching to Replay clears the conversation. The host records usage, timings and optional ratings."
+              : "Use the code from your host. Switching to Replay clears it."}</p>
           </div>}
           <textarea aria-label="Question" maxLength={1200} rows={2} value={question}
             placeholder="Ask about FastAPI…" onChange={e => setQuestion(e.target.value)}

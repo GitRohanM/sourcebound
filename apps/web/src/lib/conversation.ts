@@ -8,6 +8,7 @@ export type Entry = {
 };
 
 type Action =
+  | { type: "reset" }
   | { type: "start"; entry: Entry }
   | { type: "progress"; key: number; turn: TurnState; elapsed?: number }
   | { type: "cancel"; key: number }
@@ -18,6 +19,7 @@ function pending(item: Entry) {
 }
 
 export function conversation(entries: Entry[], action: Action): Entry[] {
+  if (action.type === "reset") return [];
   const last = entries.at(-1);
   if (action.type === "start") {
     const prior = last && pending(last)

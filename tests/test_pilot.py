@@ -1,20 +1,23 @@
 """Exercise invite-only live questions with no provider or private benchmark traffic."""
 
 import asyncio
+import hashlib
 import json
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import httpx
 import pytest
 from google.genai import types
+from google.genai.errors import APIError
 from pydantic import ValidationError
 
-from apps.api.contracts import Documents, Passage
-from apps.api.database import Store
+from apps.api.contracts import Documents, Passage, Query
+from apps.api.database import Scope, Store
 from apps.api.main import create_app
-from apps.api.providers import Assessment, Live, Settings
+from apps.api.providers import Assessment, Live, Quota, Settings
 from evals.compare.runs import configuration, inputs
 from evals.dataset import load_development
 from evals.frozen import read_pages
@@ -26,6 +29,7 @@ from scripts.pilot import probe
 
 ORIGIN = "https://pilot.example.org"
 TOKEN = "test-invitation-only-" * 2
+BETA_CODE = "b" * 43
 ROUTE = "/api/v1/query/stream"
 QUESTION = "How can I disable per-request dependency caching?"
 QUOTE = "use_cache=False"
@@ -53,6 +57,10 @@ def settings(**changes):
     "changes",
     [
         {"pilot_token": None},
+        {"beta": True},
+        {"beta": True, "pilot_token": None, "daily_calls": 13},
+        {"beta": True, "pilot_token": None, "daily_tokens": 150001},
+        {"beta": True, "pilot_token": None, "groq_free_verified": True, "groq_key": "test"},
         {"pilot_token": "short"},
         {"pilot_token": " " * 40},
         {"public": True},
@@ -68,6 +76,30 @@ def settings(**changes):
 def test_pilot_requires_explicit_configuration(changes):
     with pytest.raises(ValueError):
         create_app(settings(**changes))
+
+
+@pytest.mark.parametrize("provider_limit", [False, True])
+def test_embedding_quota_stops_before_lexical_fallback_or_grading(provider_limit):
+    async def check():
+        store = MagicMock()
+        store.cache_queries = False
+        store.vector = Store.vector.__get__(store)
+        store.reserve_beta = AsyncMock(return_value=provider_limit)
+        sdk = MagicMock()
+        sdk.__aenter__.return_value = sdk
+        sdk.models.embed_content = AsyncMock(side_effect=APIError(429, {"message": "quota"}))
+        model = Live(settings(beta=True, pilot_token=None), store, tester=uuid4())
+        model.google = MagicMock(return_value=sdk)
+        scope = Scope(INDEXES[PREFERRED], ("dependencies",), PREFERRED)
+        query = Query(question=QUESTION, expected_revision=scope.revision)
+        with pytest.raises(Quota):
+            await Store.retrieve(store, scope, query, QUESTION, 1, model)
+        store.reserve_beta.assert_awaited_once()
+        store.pool.connection.assert_not_called()
+        assert sdk.models.embed_content.await_count == int(provider_limit)
+        sdk.models.generate_content.assert_not_called()
+
+    asyncio.run(check())
 
 
 def test_pilot_build_limits_connections_to_one_extra_host():
@@ -181,7 +213,8 @@ def test_pilot_authorization_precedes_catalog_and_billing():
     asyncio.run(check())
 
 
-def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeypatch, caplog):
+@pytest.mark.parametrize("beta", [False, True])
+def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeypatch, caplog, beta):
     caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
     revision = INDEXES[PREFERRED]
     source = "dependencies"
@@ -247,7 +280,14 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
 
     async def check():
         db = Search()
-        app = create_app(settings(), store=db)
+        tester_id = uuid4()
+        code = BETA_CODE if beta else TOKEN
+        fingerprint = hashlib.sha256(BETA_CODE.encode()).hexdigest()
+        db.tester = AsyncMock(side_effect=lambda value: tester_id if value == fingerprint else None)
+        db.record = AsyncMock()
+        db.feedback = AsyncMock(return_value=True)
+        db.reserve_beta = AsyncMock(return_value=True)
+        app = create_app(settings(beta=beta, pilot_token=None if beta else TOKEN), store=db)
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(
@@ -260,7 +300,17 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
             assert ready.headers["x-sourcebound-access"] == "pilot"
             assert "X-Sourcebound-Access" in ready.headers["access-control-expose-headers"]
             body = {"document_ids": [source], "question": QUESTION, "expected_revision": revision}
-            headers = {"Authorization": "Bearer " + TOKEN}
+            headers = {"Authorization": "Bearer " + code}
+            if beta:
+                assert ready.headers["x-sourcebound-feedback"] == "enabled"
+                for invalid in [TOKEN, "c" * 43, ""]:
+                    denied = await client.post(
+                        ROUTE, json=body, headers={"Authorization": "Bearer " + invalid}
+                    )
+                    assert denied.status_code == 401
+                db.reserve_beta.assert_not_awaited()
+            else:
+                assert "x-sourcebound-feedback" not in ready.headers
             response = await client.post(ROUTE, json=body, headers=headers)
             assert response.status_code == 200
             events = [
@@ -274,21 +324,54 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
             assert claim["provider"] == "gemini"
             ref = claim["citations"][0]
             assert text[ref["start"] : ref["end"]] == ref["quote"] == QUOTE
-            assert db.reserve.await_count == 3 and not db.cache
+            reserve = db.reserve_beta if beta else db.reserve
+            assert reserve.await_count == 3 and not db.cache
+            rid = response.headers["x-request-id"]
+            vote = {"request_id": rid, "helpful": True, "supported": False}
+            path = "/api/v1/feedback"
+            if beta:
+                db.reserve.assert_not_awaited()
+                assert all(c.args[:3] == (tester_id, 12, 60000) for c in reserve.await_args_list)
+                recorded = db.record.await_args.args
+                assert recorded[:3] == (tester_id, rid, "answered")
+                assert recorded[3] >= recorded[4] >= 0 and recorded[5] == 1
+                assert QUESTION not in str(recorded) and code not in str(recorded)
+                assert (await client.post(path, json=vote)).status_code == 401
+                wrong = {**headers, "Origin": "https://wrong.example.org"}
+                assert (await client.post(path, json=vote, headers=wrong)).status_code == 403
+                for bad in [{"question": QUESTION}, {"helpful": "yes"}, {"request_id": "fake"}]:
+                    assert (
+                        await client.post(path, json={**vote, **bad}, headers=headers)
+                    ).status_code == 422
+                db.feedback.assert_not_awaited()
+                assert (await client.post(path, json=vote, headers=headers)).status_code == 204
+                assert db.feedback.await_args.args[0] == tester_id
+                db.feedback.return_value = False
+                assert (await client.post(path, json=vote, headers=headers)).status_code == 404
+                assert reserve.await_count == 3
+            else:
+                db.record.assert_not_awaited()
+                assert (await client.post(path, json=vote, headers=headers)).status_code == 404
             assert sdk.models.embed_content.await_args.kwargs["contents"] == Encoder(
                 PREFERRED
             ).query(QUESTION)
             assert TOKEN not in response.text and "test-provider-key" not in response.text
-            db.reserve.return_value = False
+            reserve.return_value = False
             stopped = await client.post(ROUTE, json=body, headers=headers)
             assert '"quota"' in stopped.text
+            if beta:
+                assert db.record.await_args.args[2] == "quota"
+                db.tester.side_effect = lambda _: None
+                assert (await client.post(ROUTE, json=body, headers=headers)).status_code == 401
+                assert (await client.post(path, json=vote, headers=headers)).status_code == 401
+                assert reserve.await_count == 4
             assert (
                 sdk.models.embed_content.await_count == 1
                 and sdk.models.generate_content.await_count == 2
             )
 
     asyncio.run(check())
-    assert QUESTION not in caplog.text and TOKEN not in caplog.text
+    assert QUESTION not in caplog.text and TOKEN not in caplog.text and BETA_CODE not in caplog.text
     logged = [
         json.loads(item.message)
         for item in caplog.records

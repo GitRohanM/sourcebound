@@ -262,6 +262,73 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
+test("individual beta codes bind ratings to a completed live response", { tag: "@live" }, async ({ page, baseURL }) => {
+  const revision = indexes["gemini-embedding-2"];
+  const code = "b".repeat(43);
+  const votes: unknown[] = [];
+  let questions = 0;
+  await page.route(api + "/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const headers = {
+      "Access-Control-Allow-Origin": baseURL!,
+      "Access-Control-Expose-Headers": "X-Request-ID, X-Sourcebound-Access, X-Sourcebound-Feedback",
+    };
+    if (request.method() === "OPTIONS") return route.fulfill({ headers: {
+      ...headers, "Access-Control-Allow-Headers": "authorization, content-type",
+      "Access-Control-Allow-Methods": "GET, POST",
+    } });
+    if (path === "/ready") return route.fulfill({ headers: {
+      ...headers, "X-Sourcebound-Access": "pilot", "X-Sourcebound-Feedback": "enabled",
+    }, json: { status: "ready" } });
+    if (path === "/api/v1/documents") return route.fulfill({ headers, json: { ...docs, revision } });
+    expect(request.headers().authorization).toBe("Bearer " + code);
+    expect(request.url() + request.postData()).not.toContain(code);
+    if (path === "/api/v1/feedback") {
+      votes.push(request.postDataJSON());
+      return route.fulfill({ headers, status: votes.length === 1 ? 503 : 204 });
+    }
+    questions++;
+    const frames = sample.both.map(event => ({
+      ...event, revision,
+      ...(event.type === "status" && { mode: "live" }),
+      ...(event.type === "claim" && { provider: "gemini" }),
+      ...(event.passages && { passages: event.passages.map(p => ({ ...p, revision })) }),
+    }));
+    return route.fulfill({
+      headers: { ...headers, "X-Request-ID": frames[0]!.request_id },
+      contentType: "text/event-stream", body: frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
+    });
+  });
+  await page.goto("/chat/");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(button("Helpful")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Live" }).click();
+  const field = page.getByLabel("Private pilot access code");
+  await field.fill(code);
+  await button("Use example question").click();
+  await button("Ask").click();
+  await button("Helpful").click();
+  await button("Yes").click();
+  await button("Save feedback").click();
+  await expect(page.getByText(/Could not save/)).toBeVisible();
+  await button("Save feedback").click();
+  await expect(page.getByText("Feedback saved")).toBeVisible();
+  await button("Edit rating").click();
+  await button("Not helpful").click();
+  await button("Unsure").click();
+  await button("Save feedback").click();
+  await expect(page.getByText("Feedback saved")).toBeVisible();
+  const request_id = sample.both[0]!.request_id;
+  const original = { request_id, helpful: true, supported: true };
+  expect(votes).toEqual([original, original, { request_id, helpful: false, supported: null }]);
+  expect(questions).toBe(1);
+  await field.fill("c".repeat(43));
+  await expect(page.getByRole("article", { name: "Live turn" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Replay" }).click();
+  await expect(button("Helpful")).toHaveCount(0);
+});
+
 if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
   test("signed-out replay cannot submit questions even when Live is selected", async ({ page, baseURL }) => {
     const unexpected: string[] = [];

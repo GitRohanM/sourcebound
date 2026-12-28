@@ -4,7 +4,9 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 
 **Launch 1** — The [public portfolio](https://sourcebound-theta.vercel.app) runs a recorded replay without credentials. The [release guide](docs/phase-6.md) covers the static build, isolated Docker rehearsal and rollback.
 
-**Launch 2** — The [private live pilot](docs/launch-2.md) adds access-controlled questions, a semantic index and a separate browser build. Public live questions remain disabled. The local checks use simulated provider responses. Real account eligibility, live measurements and human review are pending.
+**Launch 2** — The [private live pilot](docs/launch-2.md) adds access-controlled questions, a semantic index and a separate browser build. Public live questions remain disabled. The local checks use simulated provider responses.
+
+**Launch 3** — The [opt-in private beta](docs/launch-3.md) gives each tester a revocable invitation and a daily allowance. Testers can rate responses and citation support. Operators can generate a private report on their own machine.
 
 The fixture indexes 20 English FastAPI pages and 249 passages from [FastAPI commit a2041ab](https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde). The corpus revision is `fca1054841dc7464c4d88f7dc16b1f2dc79081a3bff995855f61ddad54416e36` with encoder `fixture-words-v3`. In the [offline development comparison](apps/web/public/benchmarks/development.json), 29 retries changed zero outputs and added 15.006 ms to the median paired completion time across 40 cases. Corrective search stays off by default. Answer quality and live provider cost remain unmeasured.
 
