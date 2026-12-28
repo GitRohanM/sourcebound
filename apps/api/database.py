@@ -12,7 +12,7 @@ from retrieval.corpus import digest, symbols
 from retrieval.encoders import FIXTURE, Encoder, unit_vector
 from retrieval.ranking import select_hits
 
-from .contracts import Document, Documents, Passage, Query
+from .contracts import Document, Documents, Feedback, Passage, Query
 from .starters import PUBLIC
 
 
@@ -66,6 +66,39 @@ class Store:
                 )
             ).fetchone()
         return row["allowed"]
+
+    async def tester(self, token_hash):
+        async with self.pool.connection() as conn:
+            row = await (
+                await conn.execute("select beta_auth(%s) as tester", (token_hash,))
+            ).fetchone()
+        return row["tester"]
+
+    async def reserve_beta(self, tester, calls, tokens, cost):
+        async with self.pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "select beta_reserve(%s,%s,%s,%s) as allowed", (tester, calls, tokens, cost)
+                )
+            ).fetchone()
+        return row["allowed"]
+
+    async def record(self, tester, request_id, outcome, elapsed, first, citations):
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "select beta_record(%s,%s,%s,%s,%s,%s)",
+                (tester, request_id, outcome, elapsed, first, citations),
+            )
+
+    async def feedback(self, tester, vote: Feedback):
+        async with self.pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "select beta_feedback(%s,%s,%s,%s) as saved",
+                    (tester, vote.request_id, vote.helpful, vote.supported),
+                )
+            ).fetchone()
+        return row["saved"]
 
     async def vector(self, scope, text, cacheable, model):
         encoder = Encoder(scope.encoder)

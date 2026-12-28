@@ -1,5 +1,7 @@
 # Launch 2 — Private live assistant
 
+For individual codes, feedback and a private usage report, follow the [Launch 3 guide](launch-3.md). The shared-code instructions below apply when beta mode is off.
+
 Launch 1 stays in replay mode. This branch adds a separate browser build and an invitation-only API for testing real questions. There is no public live deployment. A shared invitation is appropriate only for a small group of verified testers. It cannot establish age, location or identity. Distribute it privately and rotate it on the server to revoke access.
 
 ## Verify locally without provider access

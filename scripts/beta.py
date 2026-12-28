@@ -1,0 +1,237 @@
+"""Local operator commands for beta invites and an offline aggregate dashboard."""
+
+import argparse
+import hashlib
+import os
+import re
+import secrets
+import sys
+from datetime import UTC, timedelta
+from html import escape
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / "data/beta/dashboard.html"
+
+
+def issue(db, label, calls, tokens, days):
+    code = secrets.token_urlsafe(32)
+    db.execute(
+        """insert into sourcebound.beta_testers
+               (label, token_hash, call_limit, token_limit, expires_at)
+           values (%s,%s,%s,%s,now() + %s)""",
+        (label, hashlib.sha256(code.encode()).hexdigest(), calls, tokens, timedelta(days=days)),
+    )
+    return code
+
+
+def revoke(db, label):
+    return (
+        db.execute(
+            """update sourcebound.beta_testers set revoked_at=now()
+           where label=%s and revoked_at is null""",
+            (label,),
+        ).rowcount
+        == 1
+    )
+
+
+def snapshot(db):
+    usage = db.execute("""
+        select now() as captured, coalesce(calls,0) as calls, coalesce(reserved_tokens,0) as tokens
+        from (select (now() at time zone 'UTC')::date as day) today
+        left join sourcebound.daily_usage using(day)
+    """).fetchone()
+    testers = db.execute("""
+        select t.label, t.call_limit, t.token_limit, t.expires_at,
+            case when t.revoked_at is not null then 'Revoked'
+                 when t.expires_at<=now() then 'Expired' else 'Active' end as status,
+            coalesce(u.calls,0) as calls, coalesce(u.reserved_tokens,0) as tokens
+        from sourcebound.beta_testers t left join sourcebound.beta_usage u
+            on t.id=u.tester and u.day=(now() at time zone 'UTC')::date
+        order by t.label
+    """).fetchall()
+    # Group by tester and include one overall row so percentiles are never averaged.
+    results = db.execute("""
+        select t.label, count(*) as turns,
+            count(*) filter(where r.outcome='answered') as answered,
+            count(*) filter(where r.outcome='abstained') as abstained,
+            count(*) filter(where r.outcome='clarification') as clarification,
+            count(*) filter(where r.outcome='quota') as quota,
+            count(*) filter(where r.outcome='citation') as citation_errors,
+            coalesce(sum(r.citations),0) as citations,
+            count(*) filter(where r.helpful) as helpful, count(r.helpful) as votes,
+            count(*) filter(where r.supported) as supported, count(r.supported) as assessed,
+            percentile_disc(0.5) within group(order by r.first_claim_ms) as first_ms,
+            percentile_disc(0.5) within group(order by r.total_ms) as median_ms,
+            percentile_disc(0.95) within group(order by r.total_ms) as p95_ms
+        from sourcebound.beta_responses r join sourcebound.beta_testers t on r.tester=t.id
+        where r.completed_at >= now() - interval '7 days'
+        group by grouping sets ((t.label), ()) order by t.label nulls first
+    """).fetchall()
+    return usage, testers, results
+
+
+def ratio(value, total):
+    return f"{value} / {total} ({value / total:.0%})" if total else "Unrated"
+
+
+def seconds(ms):
+    return "—" if ms is None else f"{ms / 1000:.2f} s"
+
+
+def table(caption, headings, rows):
+    header = "".join(f"<th scope=col>{escape(h)}</th>" for h in headings)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in row) + "</tr>" for row in rows
+    )
+    if not body:
+        body = f'<tr><td colspan="{len(headings)}">No invitations issued.</td></tr>'
+    return (
+        f'<div class="panel"><table><caption>{caption}</caption><thead><tr>{header}</tr>'
+        f"</thead><tbody>{body}</tbody></table></div>"
+    )
+
+
+def dashboard(usage, testers, results):
+    total = results[0]
+    captured = usage["captured"].astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
+    cards = "".join(
+        f"<section>{key}<strong>{value}</strong></section>"
+        for key, value in [
+            ("Provider calls today", usage["calls"]),
+            ("Tokens reserved today", f"{usage['tokens']:,}"),
+            ("Helpful · 7 days", ratio(total["helpful"], total["votes"])),
+            ("Citation support · 7 days", ratio(total["supported"], total["assessed"])),
+        ]
+    )
+    overview = table(
+        "Daily usage by invitation",
+        ["Tester", "Status", "Expires UTC", "Calls / cap", "Tokens reserved / cap"],
+        [
+            (
+                t["label"],
+                t["status"],
+                t["expires_at"].astimezone(UTC).strftime("%Y-%m-%d %H:%M"),
+                f"{t['calls']} / {t['call_limit']}",
+                f"{t['tokens']:,} / {t['token_limit']:,}",
+            )
+            for t in testers
+        ],
+    )
+    ratings = table(
+        "Responses and ratings · last 7 days",
+        [
+            "Tester",
+            "Turns",
+            "Answered",
+            "Abstained",
+            "Clarify",
+            "Quota stops",
+            "Helpful",
+            "Citations",
+            "Citation errors",
+            "Support",
+        ],
+        [
+            (
+                t["label"] or "All testers",
+                t["turns"],
+                t["answered"],
+                t["abstained"],
+                t["clarification"],
+                t["quota"],
+                ratio(t["helpful"], t["votes"]),
+                t["citations"],
+                t["citation_errors"],
+                ratio(t["supported"], t["assessed"]),
+            )
+            for t in results
+        ],
+    )
+    latency = table(
+        "Server latency · last 7 days",
+        ["Tester", "Median to first claim", "Median total", "95th percentile"],
+        [
+            (
+                t["label"] or "All testers",
+                seconds(t["first_ms"]),
+                seconds(t["median_ms"]),
+                seconds(t["p95_ms"]),
+            )
+            for t in results
+        ],
+    )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none'">
+<title>Sourcebound · Private beta</title><style>
+body{{margin:4vw auto;width:92%;max-width:1280px;color:#102e34;background:#faf9f3;font:16px/1.55 system-ui}}
+small,strong{{color:#006552}}h1{{font: bold 2.6rem Georgia;margin:12px 0}}
+main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}}
+section,.panel{{border:1px solid #c8d3cd;border-radius:14px;background:#fffefa;padding:18px}}
+strong{{display:block;font-size:1.5rem}}.panel{{margin-top:20px;overflow:auto}}
+table{{border-collapse:collapse;width:100%;white-space:nowrap}}caption{{text-align:left;font:bold 1.3rem Georgia;padding:0 0 16px}}
+td,th{{text-align:right;padding:10px;border-bottom:1px solid #e3f0e9}}th{{background:#e3f0e9;font-size:.88rem}}
+td:first-child,th:first-child{{text-align:left}}p{{max-width:90ch;color:#496063}}
+</style></head><body><small>SOURCEBOUND · PRIVATE SNAPSHOT · {captured}</small>
+<h1>Beta activity</h1><main>{cards}</main>
+<p>Global counters reset at midnight UTC. Failed calls consume their reservation.
+Reserved tokens estimate the budget used. Actual provider usage can differ.</p>{overview}{ratings}
+<p>Citations count validated quote references. Citation errors count turns stopped during answer validation.
+Support is the share of rated answers whose citations testers found convincing. Unrated answers are excluded.</p>
+{latency}<p>Times cover recorded turns, including errors. First claim timing requires a claim.
+Disconnected requests can consume budget without recording a completed turn.</p></body></html>"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    create = commands.add_parser("issue")
+    create.add_argument("label")
+    create.add_argument("--calls", type=int, default=3)
+    create.add_argument("--tokens", type=int, default=37500)
+    create.add_argument("--days", type=int, default=7)
+    commands.add_parser("revoke").add_argument("label")
+    commands.add_parser("dashboard")
+    args = parser.parse_args()
+    if args.command != "dashboard" and not re.fullmatch("[a-z0-9-]{1,32}", args.label):
+        parser.error("Use a pseudonymous label of 1–32 lowercase letters, digits or hyphens")
+    if args.command == "issue":
+        if not sys.stdout.isatty():
+            parser.error("Display invitations only in a private interactive terminal")
+        if not (1 <= args.calls <= 12 and 1 <= args.tokens <= 150000 and 1 <= args.days <= 30):
+            parser.error("Use 1–12 calls, 1–150000 tokens and 1–30 days")
+    url = os.getenv("SOURCEBOUND_BETA_ADMIN_URL")
+    if not url:
+        parser.error("Provide SOURCEBOUND_BETA_ADMIN_URL only in the operator shell")
+    try:
+        with psycopg.connect(url, connect_timeout=5, row_factory=dict_row) as db:
+            if args.command == "issue":
+                code = issue(db, args.label, args.calls, args.tokens, args.days)
+            elif args.command == "revoke":
+                if not revoke(db, args.label):
+                    parser.error("Unknown or already revoked invitation")
+            else:
+                db.execute("set transaction isolation level repeatable read read only")
+                report = dashboard(*snapshot(db))
+    except psycopg.Error:
+        parser.error(
+            "Check the private operator connection, migrations and unique invitation label"
+        )
+    if args.command == "issue":
+        print("Share this code privately. It cannot be retrieved later.")
+        print(code)
+    elif args.command == "dashboard":
+        REPORT.parent.mkdir(parents=True, exist_ok=True)
+        REPORT.write_text(report, encoding="utf8")
+        print(REPORT)
+    else:
+        print("Invitation revoked.")
+
+
+if __name__ == "__main__":
+    main()

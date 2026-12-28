@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     corrective: bool = False
     public: bool = False
     pilot_token: SecretStr | None = None
+    beta: bool = False
     live_encoder: Literal["gemini-embedding-2", "gemini-embedding-001"] = PREFERRED
     visitor_requests: int = Field(default=20, ge=1, le=60)
     gemini_free_verified: bool = False
@@ -53,12 +54,16 @@ class Settings(BaseSettings):
         return origins
 
 
-class Quota(RuntimeError):
-    pass
+class Quota(Exception):
+    """Never treat a denied embedding reservation as a lexical search fallback."""
 
 
 class Retryable(RuntimeError):
     """Only a rate limit or timeout before the first claim permits a second provider."""
+
+
+class ProviderLimit(Retryable, Quota):
+    """A generation rate limit may use an explicitly enabled fallback."""
 
 
 class Rewrite(Strict):
@@ -223,9 +228,10 @@ Use only the supplied evidence, never outside knowledge. Return only the request
 class Live:
     mode = "live"
 
-    def __init__(self, settings, store):
+    def __init__(self, settings, store, *, tester=None):
         self.settings = settings
         self.store = store
+        self.tester = tester
         self.fallback = bool(settings.groq_free_verified and settings.groq_key)
         self.usage = Usage()
         self.models = []
@@ -241,7 +247,13 @@ class Live:
         ):
             raise Quota
         try:
-            if not await self.store.reserve(cfg.daily_calls, cfg.daily_tokens, cost):
+            if cfg.beta:
+                allowed = self.tester is not None and await self.store.reserve_beta(
+                    self.tester, cfg.daily_calls, cfg.daily_tokens, cost
+                )
+            else:
+                allowed = await self.store.reserve(cfg.daily_calls, cfg.daily_tokens, cost)
+            if not allowed:
                 raise Quota
         except Exception as exc:
             self.blocked = True
@@ -263,6 +275,7 @@ class Live:
 
     async def embed(self, encoder, text):
         from google.genai import types
+        from google.genai.errors import APIError
 
         await self.reserve(len(text.encode()) + 128)
         try:
@@ -285,6 +298,10 @@ class Live:
             if stats and stats.token_count is not None and stats.token_count % 1 == 0:
                 self.usage.record(int(stats.token_count))
             return unit_vector(embedding.values, normalize=encoder == COMPARATOR)
+        except APIError as exc:
+            if exc.code == 429:
+                raise Quota from exc
+            raise RuntimeError("Embedding unavailable") from exc
         except Exception as exc:
             raise RuntimeError("Embedding unavailable") from exc
 
@@ -349,7 +366,7 @@ class Live:
             raise Retryable from exc
         except APIError as exc:
             if exc.code == 429:
-                raise Retryable from exc
+                raise ProviderLimit from exc
             raise RuntimeError("Provider unavailable") from exc
         return schema.model_validate_json(raw)
 

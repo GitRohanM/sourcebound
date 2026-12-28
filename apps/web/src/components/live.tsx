@@ -50,7 +50,10 @@ export function useDocuments(enabled: boolean) {
       // A sleeping host can need a minute to boot. Only the readiness GET waits.
       const { data, response } = await api.ready(bounded(signal, 75000));
       if (data?.status !== "ready") throw new Error("Not ready");
-      return response.headers.get("X-Sourcebound-Access") === "pilot" ? "pilot" : "fixture";
+      return {
+        pilot: response.headers.get("X-Sourcebound-Access") === "pilot",
+        feedback: response.headers.get("X-Sourcebound-Feedback") === "enabled",
+      };
     },
   });
   const docs = useQuery({
@@ -65,5 +68,5 @@ export function useDocuments(enabled: boolean) {
   };
   if (ready.isFetching) return { message: "Connecting to the assistant. A cold start can take about a minute." };
   if (docs.isFetching || !docs.data) return { message: "Loading the available pages…" };
-  return { data: docs.data, pilot: ready.data === "pilot", refresh: () => docs.refetch() };
+  return { data: docs.data, pilot: ready.data?.pilot, feedback: ready.data?.feedback, refresh: () => docs.refetch() };
 }

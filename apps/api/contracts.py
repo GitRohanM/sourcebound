@@ -32,6 +32,12 @@ class Query(Strict):
         return self
 
 
+class Feedback(Strict):
+    request_id: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
+    helpful: bool
+    supported: bool | None = None
+
+
 class Health(Strict):
     status: Literal["ok", "ready", "unavailable"]
 
