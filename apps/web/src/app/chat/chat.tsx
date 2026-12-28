@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ArrowUp, Bot, CirclePlay, FileText, Square } from "lucide-react";
+import { ArrowUp, Bot, CirclePlay, FileText, Files, Square } from "lucide-react";
 import { Answer } from "@/components/answer";
 import { Feedback } from "@/components/feedback";
 import { origin, useDocuments, useMode } from "@/components/live";
@@ -55,6 +55,12 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     ? scope.ids.filter(id => pages.some(p => p.id === id))
     : pages.filter(p => twoPages.includes(p.id)).map(p => p.id);
   const choose = (ids: string[]) => data && setScope({ revision: data.revision, ids });
+  const beta = pilot && feedback;
+
+  function loadExample(ids: string[]) {
+    choose(ids);
+    setQuestion(prompt);
+  }
 
   function cancel() {
     if (!request.current) return;
@@ -162,13 +168,34 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
         </>}
       </aside>
       <div className="thread">
-        {live && !entries.length && data && <div className="empty">
+        {live && !entries.length && data && (beta ? <div className="empty">
+          <h2>Try a source check</h2>
+          <p>Choose one example to fill in the question and select its sources, or write your own.
+            Only <strong>Ask</strong> sends it. One question can use your daily allowance.</p>
+          <div role="group" aria-label="Beta examples" className="grid gap-3 sm:grid-cols-2">
+            {[
+              { title: "Both pages", ids: twoPages, Icon: Files,
+                hint: "Check the quotes against the streaming and error handling pages." },
+              { title: "Streaming only", ids: twoPages.slice(0, 1), Icon: FileText,
+                hint: "See what the assistant can establish with the error handling page removed." },
+            ].map(({ title, ids, Icon, hint }) =>
+              <button key={title} type="button" aria-label={title}
+                aria-pressed={question === prompt && selected.length === ids.length && ids.every(id => selected.includes(id))}
+                disabled={ids.some(id => !pages.some(page => page.id === id))}
+                onClick={() => loadExample(ids)}
+                className="rounded-xl border border-rule p-4 text-left hover:border-brand aria-pressed:border-brand aria-pressed:bg-tint disabled:opacity-50">
+                <span className="flex items-center gap-2 font-semibold text-brand"><Icon size={18} aria-hidden />{title}</span>
+                <span className="mt-1 block text-sm">{hint}</span>
+              </button>)}
+          </div>
+          <p className="text-sm">Google may review questions, conversation context, evidence and replies to improve its models. Keep personal data and secrets out of the chat.</p>
+        </div> : <div className="empty">
           <h2>Ask about the selected pages</h2>
           <p>{pilot
             ? "The pilot sends your question, relevant earlier questions and selected evidence to the configured AI providers. Keep personal information and secrets out of your questions."
             : "Live questions go to the configured API. Keep personal information and secrets out of your question."}</p>
           <Button variant="outline" onClick={() => setQuestion(prompt)}>Use example question</Button>
-        </div>}
+        </div>)}
         <div className="turns" ref={thread} aria-live="polite">
           {!live && released ? <Response entry={{ key: 0, turn: released.turn }} live={false} released={released.name} /> :
             (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live}
@@ -186,9 +213,11 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
             <label htmlFor="pilot-token">Private pilot access code</label>
             <input id="pilot-token" ref={access} type="password" autoComplete="off" required
               onChange={() => { if (feedback && entries.length) dispatch({ type: "reset" }); }}
-              minLength={32} maxLength={256} readOnly={busy} aria-describedby="pilot-help" />
+              minLength={beta ? 43 : 32} maxLength={256}
+              pattern={beta ? "[A-Za-z0-9_\\-]{43}" : undefined}
+              readOnly={busy} aria-describedby="pilot-help" />
             <p id="pilot-help">{feedback
-              ? "Use your personal code. Changing it or switching to Replay clears the conversation. The host records usage, timings and optional ratings."
+              ? "Use your 43-character personal code. Changing it or switching to Replay clears the conversation. The host records usage, timings and optional ratings."
               : "Use the code from your host. Switching to Replay clears it."}</p>
           </div>}
           <textarea aria-label="Question" maxLength={1200} rows={2} value={question}

@@ -344,6 +344,13 @@ class Live:
                 else:
                     async with self.google() as client:
                         model = "gemini-helium" if generation else "gemini-3.5-flash-lite"
+                        # The beta generator only summarizes already graded, verified quotes.
+                        # Keep the grader and the controlled comparison runs on their defaults.
+                        thinking = None
+                        if generation and self.settings.beta:
+                            thinking = types.ThinkingConfig(
+                                thinking_level=types.ThinkingLevel.MINIMAL
+                            )
                         self.models.append(model)
                         result = await client.models.generate_content(
                             model=model,
@@ -352,6 +359,7 @@ class Live:
                                 system_instruction=system,
                                 temperature=0,
                                 max_output_tokens=3072,
+                                thinking_config=thinking,
                                 response_mime_type="application/json",
                                 response_json_schema=shape,
                                 automatic_function_calling=types.AutomaticFunctionCallingConfig(

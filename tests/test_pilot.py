@@ -60,6 +60,7 @@ def settings(**changes):
         {"beta": True},
         {"beta": True, "pilot_token": None, "daily_calls": 13},
         {"beta": True, "pilot_token": None, "daily_tokens": 150001},
+        {"beta": True, "pilot_token": None, "corrective": True},
         {"beta": True, "pilot_token": None, "groq_free_verified": True, "groq_key": "test"},
         {"pilot_token": "short"},
         {"pilot_token": " " * 40},
@@ -369,6 +370,15 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
                 sdk.models.embed_content.await_count == 1
                 and sdk.models.generate_content.await_count == 2
             )
+            grading, generation = sdk.models.generate_content.await_args_list
+            assert grading.kwargs["config"].thinking_config is None
+            config = generation.kwargs["config"]
+            if beta:
+                assert config.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+            else:
+                assert config.thinking_config is None
+            assert config.max_output_tokens == 3072 and config.automatic_function_calling.disable
+            assert config.response_mime_type == "application/json"
 
     asyncio.run(check())
     assert QUESTION not in caplog.text and TOKEN not in caplog.text and BETA_CODE not in caplog.text
