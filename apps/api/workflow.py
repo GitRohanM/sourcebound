@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from contextlib import aclosing
 from time import perf_counter
 from typing import TypedDict
 
@@ -27,6 +28,8 @@ from .evidence import (
 from .providers import Quota, Retryable
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
+# The web client stops waiting after 90 s. Leave room for auth, catalog, recording and delivery.
+BETA_WORKFLOW_SECONDS = 75
 FOLLOW_UP = re.compile(
     r"(?i)^(and\b|what about\b|how about\b|why\??$|(?:can|does|is|will|would) (?:it|that|this)\b)"
     r"|\b(?:use|apply|configure|call|change|disable) (it|that|those|them|this)\??$"
@@ -143,6 +146,8 @@ class Workflow:
 
     async def events(self, query, scope, request_id, *, tester=None):
         start = perf_counter()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + BETA_WORKFLOW_SECONDS if tester is not None else None
         state = State(
             query=query,
             scope=scope,
@@ -159,6 +164,7 @@ class Workflow:
         first_claim_ms = None
         citations = 0
         timings = {}
+        failed_stage = None
 
         async def record():
             if tester is None:
@@ -200,21 +206,31 @@ class Workflow:
         try:
             previous = None
             step_start = start
+            updates = self.graph.astream(
+                state, stream_mode="values", config={"recursion_limit": 12}
+            )
+
+            async def next_update():
+                # Don't carry the cancellation scope across an SSE yield to the consumer.
+                if deadline is not None and loop.time() >= deadline:
+                    raise TimeoutError
+                async with asyncio.timeout_at(deadline):
+                    return await anext(updates, None)
+
             with tracing_context(enabled=False):
-                async for update in self.graph.astream(
-                    state, stream_mode="values", config={"recursion_limit": 12}
-                ):
-                    now = perf_counter()
-                    if previous:
-                        timings[previous] = round((now - step_start) * 1000)
-                    state = update
-                    stage = state["next_stage"]
-                    if stage == "generate" or stage == END and not sent_retrieval:
-                        yield retrieval()
-                    if stage != END:
-                        yield event(Status, stage=stage, mode=self.model.mode)
-                        previous = f"{state['attempt']}.{stage}"
-                        step_start = perf_counter()
+                async with aclosing(updates):
+                    while (update := await next_update()) is not None:
+                        now = perf_counter()
+                        if previous:
+                            timings[previous] = round((now - step_start) * 1000)
+                        state = update
+                        stage = state["next_stage"]
+                        if stage == "generate" or stage == END and not sent_retrieval:
+                            yield retrieval()
+                        if stage != END:
+                            yield event(Status, stage=stage, mode=self.model.mode)
+                            previous = f"{state['attempt']}.{stage}"
+                            step_start = perf_counter()
             for text, refs in state.get("claims", []):
                 claim = event(Claim, text=text, citations=refs, provider=state["provider"])
                 if emitted == 0:
@@ -228,14 +244,17 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001 - a connected stream needs a safe terminal event
             # Never expose SDK messages, prompts or the original input on the wire.
             stage = state["next_stage"]
+            if previous and previous not in timings:
+                failed_stage = previous
+                timings[previous] = round((perf_counter() - step_start) * 1000)
             if isinstance(exc, Quota):
                 code = "quota"
+            elif isinstance(exc, (TimeoutError, Retryable)):
+                code = "timeout"
             elif stage == "grade":
                 code = "grader"
             elif isinstance(exc, BadEvidence):
                 code = "citation"
-            elif isinstance(exc, (TimeoutError, Retryable)):
-                code = "timeout"
             elif stage == "generate":
                 code = "generation"
             else:
@@ -260,6 +279,7 @@ class Workflow:
                         "models": getattr(self.model, "models", [self.model.mode]),
                         "usage": vars(self.model.usage),
                         "timings_ms": timings,
+                        "failed_stage": failed_stage,
                         "total_ms": round(1000 * (perf_counter() - start)),
                     }
                 )

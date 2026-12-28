@@ -175,6 +175,89 @@ def test_fallback_only_for_rate_limit_or_timeout(cause):
         assert not any(e.type == "claim" for e in events)
 
 
+def test_beta_generation_timeout_records_failed_stage_without_retry(caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
+    model = Fixture()
+    model.mode = "live"
+    model.generate = AsyncMock(side_effect=TimeoutError("sensitive detail"))
+    store = Search([[row(), row(2, VALIDATION)]])
+    store.record = AsyncMock()
+    workflow = Workflow(store, model, corrective=False)
+
+    async def run():
+        return [event async for event in workflow.events(REQUEST, SCOPE, REQUEST_ID, tester="test")]
+
+    events = asyncio.run(run())
+    model.generate.assert_awaited_once()
+    assert events[-1].code == "timeout" and not events[-1].incomplete
+    assert not any(e.type == "claim" for e in events)
+    assert len(next(e for e in events if e.type == "retrieval").passages) == 2
+    store.record.assert_awaited_once()
+    assert store.record.await_args.args[2] == "timeout"
+    log = next(
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.sourcebound"
+    )
+    assert log["failed_stage"] == "1.generate"
+    assert 0 <= log["timings_ms"]["1.generate"] <= log["total_ms"]
+    assert "sensitive detail" not in caplog.text and REQUEST.question not in caplog.text
+
+
+@pytest.mark.parametrize("stage", ["grade", "generate"])
+def test_beta_deadline_cancels_stalled_work_and_keeps_excerpts(stage, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
+    monkeypatch.setattr("apps.api.workflow.BETA_WORKFLOW_SECONDS", 0.3)
+    cancelled = []
+
+    async def stall(*args):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(stage)
+
+    model = Fixture()
+    model.mode = "live"
+    model.grade = AsyncMock(side_effect=stall if stage == "grade" else model.grade)
+    model.generate = AsyncMock(side_effect=stall)
+    store = Search([[row(), row(2, VALIDATION)]])
+    store.record = AsyncMock()
+    workflow = Workflow(store, model, corrective=False, timeout=5)
+
+    async def run():
+        async with asyncio.timeout(3):
+            return [e async for e in workflow.events(REQUEST, SCOPE, REQUEST_ID, tester="test")]
+
+    events = asyncio.run(run())
+    assert cancelled == [stage]
+    model.grade.assert_awaited_once()
+    assert model.generate.await_count == int(stage == "generate")
+    assert [e.type for e in events if e.type != "status"] == ["retrieval", "error"]
+    assert len(next(e for e in events if e.type == "retrieval").passages) == 2
+    assert events[-1].code == "timeout" and not events[-1].incomplete
+    store.record.assert_awaited_once()
+    assert store.record.await_args.args[2] == "timeout"
+    log = next(
+        json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.sourcebound"
+    )
+    assert log["failed_stage"] == f"1.{stage}"
+    assert log["timings_ms"][f"1.{stage}"] > 0
+
+
+def test_expired_beta_deadline_stops_before_retrieval_and_does_not_affect_replay(monkeypatch):
+    monkeypatch.setattr("apps.api.workflow.BETA_WORKFLOW_SECONDS", 0)
+    store = Search([[row(), row(2, VALIDATION)]])
+    store.record = AsyncMock()
+    workflow = Workflow(store, Fixture(), corrective=False)
+
+    async def run():
+        return [e async for e in workflow.events(REQUEST, SCOPE, REQUEST_ID, tester="test")]
+
+    events = asyncio.run(run())
+    assert len(events) == 1 and events[0].code == "timeout"
+    assert not store.calls
+    assert checked(workflow)[-1].outcome == "answered"
+    store.record.assert_awaited_once()
+
+
 def test_exhausted_or_unverifiable_quota_blocks_provider():
     store = AsyncMock()
     store.reserve.side_effect = TimeoutError

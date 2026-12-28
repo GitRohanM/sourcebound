@@ -69,7 +69,7 @@ export function ClaimText({ text }: { text: string }) {
 
 const stages = {
   prepare: "Preparing the question", retrieve: "Searching selected pages", grade: "Checking evidence",
-  correct: "Searching for missing evidence", generate: "Checking citations",
+  correct: "Searching for missing evidence", generate: "Writing the answer and checking citations",
 };
 
 function notice(turn: TurnState, failure: Entry["failure"]) {
@@ -81,6 +81,12 @@ function notice(turn: TurnState, failure: Entry["failure"]) {
   if (end === "cancelled") return "Cancelled. This response is incomplete.";
   if (end === "interrupted") return "Stream interrupted. This response is incomplete. Submit again to retry.";
   if (end?.type === "error") {
+    if (end.code === "timeout" && turn.retrieval?.passages.length && !end.incomplete) {
+      const reason = turn.stage === "grade"
+        ? "The evidence check timed out. The excerpts below may be unrelated to your question."
+        : "The assistant timed out while writing the answer.";
+      return reason + " You can read the excerpts without another AI call. This attempt may have used your daily allowance.";
+    }
     const detail = {
       grader: "The service could not grade the passages.",
       quota: "Live quota is unavailable. Switch to Replay or try later. Daily pilot limits reset at 00:00 UTC.",
@@ -109,7 +115,7 @@ export function Answer({ turn, elapsed, failure }: Pick<Entry, "turn" | "elapsed
         ? "Clarification needed" : "No complete answer"}</strong><p>{message}</p></div>
     </div>}
     {outcome !== "answered" && (end || failure) && turn.retrieval?.passages.map(p =>
-      <details key={p.id}><summary>Retrieved excerpt · {p.heading}</summary>
+      <details key={p.id}><summary>Retrieved excerpt · {pageTitle(p.source)} · {p.heading}</summary>
         <pre className="passage">{p.text}</pre>
       </details>)}
   </div>;

@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from scripts.beta import dashboard, issue, revoke, snapshot
+from scripts.beta import dashboard, issue, issue_cohort, revoke, snapshot
 
 pytestmark = pytest.mark.postgres
 
@@ -31,6 +31,36 @@ def lookup(db, code):
     return db.execute(
         "select beta_auth(%s) as id", (hashlib.sha256(code.encode()).hexdigest(),)
     ).fetchone()["id"]
+
+
+def test_cohort_is_atomic_and_report_excludes_operator_and_unrated_failures(db):
+    operator = lookup(db, issue(db, "operator-01", 3, 37500, 7))
+    db.execute("select beta_record(%s,%s,'answered',1200,850,2)", (operator, uuid4()))
+    issue(db, "taken-02", 3, 37500, 7)
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        issue_cohort(db, "taken", 2)
+    assert not db.execute("select from beta_testers where label='taken-01'").fetchone()
+
+    members = issue_cohort(db, "wave", 3)
+    assert [name for name, _ in members] == ["wave-01", "wave-02", "wave-03"]
+    ids = [lookup(db, code) for _, code in members]
+    assert None not in ids and len(set(ids)) == 3
+    assert db.execute("select beta_reserve(%s,12,150000,500) as ok", (operator,)).fetchone()["ok"]
+    db.execute("select beta_record(%s,%s,'timeout',53317,null,0)", (ids[0], uuid4()))
+    response = uuid4()
+    db.execute("select beta_record(%s,%s,'abstained',1600,null,0)", (ids[1], response))
+    db.execute("select beta_feedback(%s,%s,true,null)", (ids[1], response))
+    db.execute("select beta_feedback(%s,%s,false,null)", (ids[1], response))
+    usage, testers, results = snapshot(db, "wave")
+    assert usage["calls"] == 1 and usage["tokens"] == 500
+    assert all((t["call_limit"], t["token_limit"]) == (3, 37500) for t in testers)
+    assert len(testers) == 3
+    assert results[0]["turns"] == 2 and results[0]["timeouts"] == 1
+    assert results[0]["votes"] == 1 and results[0]["helpful"] == 0
+    report = dashboard(usage, testers, results, cohort="wave")
+    assert "operator-01" not in report and "taken-02" not in report
+    assert "1 / 3" in report and "1 / 1 (100%)" in report and "Timeouts" in report
+    assert all(code not in report for _, code in members)
 
 
 def test_shared_and_tester_budgets_are_atomic(db):

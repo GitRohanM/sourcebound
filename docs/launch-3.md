@@ -1,5 +1,7 @@
 # Launch 3 — Private beta
 
+For the operator checks, group invitations and feedback review, see [Launch 4](launch-4.md).
+
 The beta is opt-in. Existing shared-code pilots and the replay-only portfolio keep their current behavior. The beta reuses the pilot API, static frontend and PostgreSQL database. No analytics service, scheduled job, new hosting plan or extra model call is required.
 
 ## What changes for a tester

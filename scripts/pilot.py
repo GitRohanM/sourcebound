@@ -48,7 +48,7 @@ def build(api):
     print("Local pilot export", folder)
 
 
-def probe(client, web):
+def probe(client, web, *, beta=False):
     def check(response):
         response.raise_for_status()
         if response.headers.get("access-control-allow-origin") != web:
@@ -56,38 +56,52 @@ def probe(client, web):
         return response
 
     ready = check(client.get("/ready", headers={"Origin": web}))
-    exposed = ready.headers.get("access-control-expose-headers", "").lower().split(",")
+    exposed = {
+        h.strip() for h in ready.headers.get("access-control-expose-headers", "").lower().split(",")
+    }
     if (
         ready.json().get("status") != "ready"
         or ready.headers.get("x-sourcebound-access") != "pilot"
-        or not {"x-sourcebound-access", "x-request-id"} <= {h.strip() for h in exposed}
+        or not {"x-sourcebound-access", "x-request-id"} <= exposed
     ):
         raise ValueError("No ready private pilot at this origin")
+    if beta and (
+        ready.headers.get("x-sourcebound-feedback") != "enabled"
+        or "x-sourcebound-feedback" not in exposed
+    ):
+        raise ValueError("Individual invitations and feedback are unavailable")
     response = check(client.get("/api/v1/documents", headers={"Origin": web}))
     docs = Documents.model_validate(response.json())
     manifest = json.loads((ROOT / "fixtures/manifest.json").read_text(encoding="utf8"))
     if (
         docs.revision not in {rev for name, rev in INDEXES.items() if name != FIXTURE}
         or len(docs.documents) != len(manifest["documents"])
+        or {doc.id: doc.url for doc in docs.documents}
+        != {doc["id"]: doc["url"] for doc in manifest["documents"]}
         or {doc.id: doc.chunks for doc in docs.documents}
         != {doc["id"]: doc["chunks"] for doc in manifest["documents"]}
     ):
         raise ValueError("Unexpected semantic index or document list")
-    preflight = check(
-        client.options(
-            "/api/v1/query/stream",
-            headers={
-                "Origin": web,
-                "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "authorization,content-type",
-            },
+    routes = ["/api/v1/query/stream"]
+    if beta:
+        routes.append("/api/v1/feedback")
+    for route in routes:
+        preflight = check(
+            client.options(
+                route,
+                headers={
+                    "Origin": web,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "authorization,content-type",
+                },
+            )
         )
-    )
-    allowed = preflight.headers.get("access-control-allow-headers", "").lower().split(",")
-    if not {"authorization", "content-type"} <= {
-        h.strip() for h in allowed
-    } or "POST" not in preflight.headers.get("access-control-allow-methods", "").split(", "):
-        raise ValueError("The browser cannot send pilot questions")
+        allowed = preflight.headers.get("access-control-allow-headers", "").lower().split(",")
+        methods = preflight.headers.get("access-control-allow-methods", "").split(",")
+        if not {"authorization", "content-type"} <= {h.strip() for h in allowed} or "POST" not in {
+            m.strip() for m in methods
+        }:
+            raise ValueError(f"Browser access unavailable for {route}")
     return docs.revision
 
 

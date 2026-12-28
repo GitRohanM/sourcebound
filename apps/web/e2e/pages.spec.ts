@@ -262,11 +262,11 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
-test("individual beta codes bind ratings to a completed live response", { tag: "@live" }, async ({ page, baseURL }) => {
+async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "gradeTimeout" | "quota") {
   const revision = indexes["gemini-embedding-2"];
-  const code = "b".repeat(43);
+  const code = "b".repeat(40) + "-_1";
   const votes: unknown[] = [];
-  let questions = 0;
+  const questions: { question: string; document_ids: string[] }[] = [];
   await page.route(api + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -288,15 +288,22 @@ test("individual beta codes bind ratings to a completed live response", { tag: "
       votes.push(request.postDataJSON());
       return route.fulfill({ headers, status: votes.length === 1 ? 503 : 204 });
     }
-    questions++;
-    const frames = sample.both.map(event => ({
-      ...event, revision,
+    questions.push(request.postDataJSON());
+    const sampleEvents = outcome === "abstain" ? [...sample.streaming.slice(0, 3), ...sample.streaming.slice(-2)]
+      : outcome === "answer" ? sample.both : sample.both.slice(0, outcome === "gradeTimeout" ? 4 : 5);
+    const frames: unknown[] = sampleEvents.map((event, i) => ({
+      ...event, revision, attempt: 1, seq: i + 1,
       ...(event.type === "status" && { mode: "live" }),
       ...(event.type === "claim" && { provider: "gemini" }),
-      ...(event.passages && { passages: event.passages.map(p => ({ ...p, revision })) }),
+      ...(event.passages && { passages: event.passages.map(p => ({ ...p, revision, attempt: 1 })) }),
     }));
+    const request_id = sampleEvents[0]!.request_id;
+    if (outcome === "timeout" || outcome === "gradeTimeout" || outcome === "quota") frames.push({
+      type: "error", code: outcome === "quota" ? "quota" : "timeout", incomplete: false, request_id,
+      revision, version: 1, attempt: 1, seq: frames.length + 1,
+    });
     return route.fulfill({
-      headers: { ...headers, "X-Request-ID": frames[0]!.request_id },
+      headers: { ...headers, "X-Request-ID": request_id },
       contentType: "text/event-stream", body: frames.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
     });
   });
@@ -306,8 +313,22 @@ test("individual beta codes bind ratings to a completed live response", { tag: "
   await page.getByRole("tab", { name: "Live" }).click();
   const field = page.getByLabel("Private pilot access code");
   await field.fill(code);
-  await button("Use example question").click();
+  return { field, button, questions, votes };
+}
+
+test("individual beta codes bind ratings to a completed live response", { tag: "@live" }, async ({ page, baseURL }) => {
+  const { field, button, questions, votes } = await betaPage(page, baseURL!, "answer");
+  await button("Streaming only").click();
+  await expect(page.getByLabel("Handling Errors")).not.toBeChecked();
+  await button("Both pages").click();
+  await expect(page.getByLabel("Handling Errors")).toBeChecked();
+  await expect(button("Both pages")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue(sample.question);
+  expect(questions).toHaveLength(0);
   await button("Ask").click();
+  await page.getByRole("button", { name: /Open citation 2/ }).click();
+  await expect(page.locator("mark")).toContainText("RequestValidationError");
+  await page.keyboard.press("Escape");
   await button("Helpful").click();
   await button("Yes").click();
   await button("Save feedback").click();
@@ -322,12 +343,47 @@ test("individual beta codes bind ratings to a completed live response", { tag: "
   const request_id = sample.both[0]!.request_id;
   const original = { request_id, helpful: true, supported: true };
   expect(votes).toEqual([original, original, { request_id, helpful: false, supported: null }]);
-  expect(questions).toBe(1);
+  expect(questions).toHaveLength(1);
+  expect(questions[0]!.document_ids).toEqual(["server-sent-events", "handling-errors"]);
   await field.fill("c".repeat(43));
   await expect(page.getByRole("article", { name: "Live turn" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Replay" }).click();
   await expect(button("Helpful")).toHaveCount(0);
 });
+
+test("streaming-only beta task omits error handling and permits rating the refusal", { tag: "@live" }, async ({ page, baseURL }) => {
+  const { button, questions, votes } = await betaPage(page, baseURL!, "abstain");
+  await button("Streaming only").click();
+  await expect(page.getByText("1 of 20 selected")).toBeVisible();
+  await button("Ask").click();
+  await expect(page.getByText("Missing evidence")).toBeVisible();
+  await expect(page.getByRole("article")).not.toContainText("RequestValidationError");
+  await button("Helpful").click();
+  await expect(page.getByRole("group", { name: "Citation support" })).toHaveCount(0);
+  await button("Save feedback").click();
+  await expect(page.getByText(/Could not save/)).toBeVisible();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]!.document_ids).toEqual(["server-sent-events"]);
+  expect(votes).toEqual([{ request_id: sample.streaming[0]!.request_id, helpful: true, supported: null }]);
+});
+
+for (const [outcome, message] of [
+  ["timeout", /timed out while writing the answer/],
+  ["gradeTimeout", /evidence check timed out/],
+  ["quota", /quota is unavailable/],
+] as const) {
+  test(`beta ${outcome} leaves excerpts available without a retry or rating`, { tag: "@live" }, async ({ page, baseURL }) => {
+    const { button, questions, votes } = await betaPage(page, baseURL!, outcome);
+    await button("Both pages").click();
+    await button("Ask").click();
+    await expect(page.getByText(message)).toBeVisible();
+    await page.getByText(/Retrieved excerpt · Handling Errors/).first().click();
+    await expect(page.locator(".passage:visible")).toContainText("RequestValidationError");
+    await expect(button("Helpful")).toHaveCount(0);
+    expect(votes).toHaveLength(0);
+    expect(questions).toHaveLength(1);
+  });
+}
 
 if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
   test("signed-out replay cannot submit questions even when Live is selected", async ({ page, baseURL }) => {
