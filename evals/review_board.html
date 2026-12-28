@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; $policy style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Sourcebound · Development review</title>
 <style>
 *{box-sizing:border-box}
@@ -26,16 +26,36 @@ nav{display:flex;flex-wrap:wrap;gap:5px 15px}a{color:#006552;text-underline-offs
 pre,code{display:block;background:#f1f5f0;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace;padding:14px}
 mark{background:#ffddab;color:#102e34}code{background:#102e34;color:#fffefa}
 article{padding-top:16px}small{display:block;overflow-wrap:anywhere;color:#496063}
+.progress{display:grid;gap:6px 32px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));margin:24px 0}
+.progress label{cursor:auto;font-size:.9rem;font-weight:600}
+progress{display:block;width:100%;height:12px;accent-color:#006552;margin:5px 0}
+.tools,.decision{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+.tools label{display:grid;gap:6px;flex:1 1 160px;padding:0;font-size:.85rem}
+.tools input,select,button{min-width:0;max-width:100%;border:1px solid #92aca2;border-radius:7px;padding:10px;background:white;color:#102e34;font:inherit}
+button{background:#006552;color:white;border-color:#006552;font-weight:600;cursor:pointer}
+button:disabled{background:#e6ede9;color:#496063;border-color:#c8d3cd;cursor:default}
+.decision{align-items:center;margin:20px 0 0;padding:12px 0 0}
+.decision label{padding:8px;background:#f1f5f0;border-radius:6px}
+.decision label:has(:checked){box-shadow:inset 0 0 0 1px #006552}
+.next{margin-left:auto;background:white;color:#006552}
+#status{font-weight:600;color:#006552}#instructions,#command{font-size:.85rem}
+details[data-choice] em{color:#006552}details[data-choice=rejected] em{color:#982d24}
+summary{scroll-margin-block:20px}fieldset{min-width:0}code{user-select:all}
 :focus-visible{outline:3px solid #aa3819;outline-offset:2px}
 </style></head>
 <body id="top">
 <header><b>Sourcebound</b><span>DEVELOPMENT / OFFLINE REVIEW</span></header>
-<main>
+<main data-dataset="$dataset">
 <h1>Review the expected answers</h1>
 <p>Open a question to check its sources, expected outcome and highlighted quotes.
 Decide whether the evidence supports every fact. Matching text alone cannot establish accuracy.</p>
 <small>Frozen revision $revision</small>
-<fieldset><legend>Filter by human decision</legend>
+<div class="progress">
+<label>Reviewed · $reviewed / $count<progress value="$reviewed" max="$count"></progress></label>
+<label>Answerable cases approved · $eligible / $answerable<progress value="$eligible" max="$answerable"></progress></label>
+</div>
+$tools
+<fieldset id="filters"><legend>Recorded decisions</legend>
 <label><input type="radio" name="status" checked> All ($count)</label>
 <label><input type="radio" name="status" id="pending"> Pending ($pending)</label>
 <label><input type="radio" name="status" id="approved"> Approved ($approved)</label>
@@ -44,4 +64,5 @@ Decide whether the evidence supports every fact. Matching text alone cannot esta
 $cards
 </main>
 $articles
+$script
 </body></html>

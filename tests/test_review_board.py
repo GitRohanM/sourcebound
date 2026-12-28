@@ -1,8 +1,10 @@
 """Reviewing development labels must never imply human approval or reveal sealed material."""
 
+import hashlib
 import json
 import shlex
 import sys
+from base64 import b64encode
 
 import pytest
 from bs4 import BeautifulSoup
@@ -68,3 +70,108 @@ def test_review_command_requires_an_explicit_reviewer_and_refreshes_board(tmp_pa
     assert len(updated.select("details.rejected")) == 1
     assert len(updated.select("details.pending")) == 39
     assert list(json.loads(ledger.read_text())) == [load_development().cases[0].id]
+
+
+def batch(dev):
+    return {
+        "format": "sourcebound-development-v1",
+        "dataset": dev.fingerprint,
+        "decisions": [
+            {"id": c.id, "fingerprint": c.fingerprint, "decision": decision}
+            for c, decision in zip(dev.cases[:2], ("approved", "rejected"), strict=True)
+        ],
+    }
+
+
+def test_offline_session_round_trip(tmp_path, monkeypatch):
+    dev = load_development()
+    monkeypatch.setattr(review, "ROOT", tmp_path)
+    monkeypatch.setattr(review, "HERE", tmp_path)
+    path = tmp_path / "sourcebound-decisions.json"
+    path.write_text(json.dumps(batch(dev)))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evals.review",
+            "--import-decisions",
+            str(path),
+            "--reviewer",
+            "synthetic-person",
+        ],
+    )
+    review.main()
+    session = tmp_path / "data/review-session.html"
+    doc = BeautifulSoup(session.read_text(encoding="utf8"), "html.parser")
+    assert len(doc.select("script")) == 1
+    digest = b64encode(hashlib.sha256(doc.script.string.encode()).digest()).decode()
+    policy = doc.select_one("meta[http-equiv]")["content"]
+    assert "default-src 'none'" in policy and f"script-src 'sha256-{digest}';" in policy
+    assert not doc.select("script[src],iframe,form,img,link")
+    assert "synthetic-person" not in str(doc)
+    assert [bar["value"] for bar in doc.select("progress")] == ["2", "1"]
+    assert len(doc.select("details.pending .decision")) == 38
+    assert not doc.select("details.approved input,details.rejected input")
+    assert doc.main["data-dataset"] == dev.fingerprint
+    for case, card in zip(dev.cases, doc.select("details"), strict=True):
+        assert card["data-case"] == case.id and card["data-fingerprint"] == case.fingerprint
+    assert len(json.loads((tmp_path / "reviews.json").read_text())) == 2
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "dataset",
+        "unknown",
+        "duplicate",
+        "stale",
+        "extra",
+        "empty",
+        "choice",
+        "reviewer",
+        "conflict",
+        "corrupt_ledger",
+        "oversized",
+        "private",
+    ],
+)
+def test_invalid_import_never_changes_ledger(tmp_path, problem):
+    dev = load_development()
+    data = batch(dev)
+    first, second = data["decisions"]
+    ledger = tmp_path / "reviews.json"
+    path = tmp_path / "batch.json"
+    reviewer = "synthetic"
+    existing = {}
+    if problem == "dataset":
+        data["dataset"] = "different"
+    elif problem == "unknown":
+        second["id"] = "H01"
+    elif problem == "duplicate":
+        data["decisions"][1] = first
+    elif problem == "stale":
+        second["fingerprint"] = "old"
+    elif problem == "extra":
+        second["comment"] = "unexpected"
+    elif problem == "empty":
+        data["decisions"] = []
+    elif problem == "choice":
+        second["decision"] = "pending"
+    elif problem == "reviewer":
+        reviewer = "YOUR_REVIEWER_ID"
+    elif problem == "oversized":
+        data["dataset"] = "x" * 65536
+    elif problem in ("conflict", "corrupt_ledger"):
+        existing[second["id"]] = {
+            "reviewer": "old",
+            "decision": "approved",
+            "fingerprint": second["fingerprint"] if problem == "conflict" else "stale",
+        }
+    elif problem == "private":
+        dev = dev.model_copy(update={"split": "heldout"})
+    path.write_text(json.dumps(data))
+    ledger.write_text(json.dumps(existing))
+    before = ledger.read_bytes()
+    with pytest.raises(ValueError):
+        review.import_decisions(dev, ledger, path, reviewer)
+    assert ledger.read_bytes() == before

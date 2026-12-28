@@ -61,8 +61,10 @@ def test_cohort_is_atomic_and_report_excludes_operator_and_unrated_failures(db):
     assert "operator-01" not in report and "taken-02" not in report
     assert "1 / 3" in report and "1 / 1 (100%)" in report and "Timeouts" in report
     assert report.count("1 / 2 (50%)") == 2  # One completion, one timeout
+    assert "Pilot targets" in report and "Misses target" in report
     assert "0 / 1 (0%)" in report
     empty = dashboard(*snapshot(db, "empty"), cohort="empty")
+    assert empty.count("No data") == 3
     assert "No turns" in empty and "Unrated" in empty and "0 / 0 (" not in empty
     assert all(code not in report for _, code in members)
 
@@ -166,6 +168,7 @@ def test_feedback_ownership_privacy_and_dashboard(db):
     assert (row["helpful"], row["votes"], row["supported"], row["assessed"]) == (2, 2, 0, 1)
     assert row["first_ms"] == 850 and row["p95_ms"] == 1200 and row["citations"] == 2
     html = dashboard(*data)
+    assert "Review citation failures" in html
     assert "Revoked" in html and "Unrated" in html and "0 / 1 (0%)" in html
     for secret in (code, hashlib.sha256(code.encode()).hexdigest(), str(owner), str(rid)):
         assert secret not in html

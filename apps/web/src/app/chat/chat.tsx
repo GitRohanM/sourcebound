@@ -15,6 +15,14 @@ import { pageTitle, prompt, replay, twoPages } from "@/lib/replay";
 
 const initial: Entry = { key: 0, turn: replay("both").turn };
 const modes = [["replay", "Replay"], ["live", "Live"]] as const;
+const betaExamples = [
+  { title: "Both pages", ids: twoPages, Icon: Files,
+    hint: "Check the quotes against the streaming and error handling pages.",
+    check: "Open each citation. Does the passage support the claim about streaming or invalid requests?" },
+  { title: "Streaming only", ids: twoPages.slice(0, 1), Icon: FileText,
+    hint: "See what the assistant can establish with the error handling page removed.",
+    check: "Can the selected page answer both parts? A refusal is appropriate if evidence is missing." },
+];
 
 function ConnectionWait() {
   const [slow, setSlow] = useState(false);
@@ -68,6 +76,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     : pages.filter(p => twoPages.includes(p.id)).map(p => p.id);
   const choose = (ids: string[]) => data && setScope({ revision: data.revision, ids });
   const beta = pilot && feedback;
+  const sample = betaExamples.find(({ ids }) =>
+    question === prompt && selected.length === ids.length && ids.every(id => selected.includes(id)));
   const usage = useAllowance();
 
   function changeMode(mode: string) {
@@ -193,17 +203,12 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
       <div className="thread">
         {live && !entries.length && data && (beta ? <div className="empty">
           <h2>Try a source check</h2>
-          <p>Choose one example to fill in the question and select its sources, or write your own.
-            Only <strong>Ask</strong> sends it. One question can use your daily allowance.</p>
+          <p>Choose an example or write your own question. Enter your code and select <strong>Check allowance</strong>.
+            Only <strong>Ask</strong> sends the question. One question can use your daily allowance.</p>
           <div role="group" aria-label="Beta examples" className="grid gap-3 sm:grid-cols-2">
-            {[
-              { title: "Both pages", ids: twoPages, Icon: Files,
-                hint: "Check the quotes against the streaming and error handling pages." },
-              { title: "Streaming only", ids: twoPages.slice(0, 1), Icon: FileText,
-                hint: "See what the assistant can establish with the error handling page removed." },
-            ].map(({ title, ids, Icon, hint }) =>
+            {betaExamples.map(({ title, ids, Icon, hint }) =>
               <button key={title} type="button" aria-label={title}
-                aria-pressed={question === prompt && selected.length === ids.length && ids.every(id => selected.includes(id))}
+                aria-pressed={sample?.title === title}
                 disabled={ids.some(id => !pages.some(page => page.id === id))}
                 onClick={() => loadExample(ids)}
                 className="rounded-xl border border-rule p-4 text-left hover:border-brand aria-pressed:border-brand aria-pressed:bg-tint disabled:opacity-50">
@@ -211,6 +216,9 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
                 <span className="mt-1 block text-sm">{hint}</span>
               </button>)}
           </div>
+          {sample && <p aria-live="polite" className="border-l-2 border-brand pl-3 text-sm">
+            <strong>What to check · </strong>{sample.check}
+            {" "}You can rate the result after checking it.</p>}
           <p className="text-sm">Google may review questions, conversation context, evidence and replies to improve its models. Keep personal data and secrets out of the chat.</p>
         </div> : <div className="empty">
           <h2>Ask about the selected pages</h2>

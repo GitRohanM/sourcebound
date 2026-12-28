@@ -17,9 +17,10 @@ from apps.api.evidence import check_scope, validate_span
 from evals.frozen import read_pages
 from ingestion.corpus import MANIFEST, ROOT
 from ingestion.store import prepare
-from retrieval.encoders import Encoder
+from retrieval.encoders import FIXTURE, Encoder
 from retrieval.indexes import INDEXES
 from scripts.pilot import origin, probe
+from scripts.release import fingerprint
 
 CASES = {"both": "dev-06", "streaming": "dev-07"}
 STREAM = "/api/v1/query/stream"
@@ -210,16 +211,89 @@ def ask_once(client, web, revision, case, code):
     }
 
 
-def save_report(result):
-    REPORTS.mkdir(parents=True, exist_ok=True)
+def deployment_key(commit, api, web):
+    # The operator verifies the deployed commit. The index revision alone spans many releases.
+    if not re.fullmatch("[a-f0-9]{40}", commit):
+        raise ValueError("Expected a full Git commit")
+    return fingerprint([commit, api, web])
+
+
+def check_pair(deployment):
+    """Inspect only the latest local record per scope for this deployment. Never open a client."""
+    latest = {}
+    for path in sorted((REPORTS / deployment).glob("*.json")):
+        try:
+            row = json.loads(path.read_bytes())
+            case = row["case"]
+            stamp = datetime.fromisoformat(row["checked_at"])
+            if (
+                case not in CASES
+                or row["deployment"] != deployment
+                or stamp.tzinfo != UTC
+                or stamp > datetime.now(UTC)
+                or not re.fullmatch(
+                    stamp.strftime("%Y%m%dT%H%M%S%fZ") + r"(?:_\d{4})?\.json", path.name
+                )
+            ):
+                raise ValueError
+        except (OSError, KeyError, ValueError, TypeError):
+            raise CheckFailed("Invalid local record. Review the deployment checks.") from None
+        latest[case] = row
+    if missing := CASES.keys() - latest.keys():
+        raise CheckFailed("Missing scoped evidence for " + ", ".join(sorted(missing)))
+    both, narrow = latest["both"], latest["streaming"]
+    allowed = {v for k, v in INDEXES.items() if k != FIXTURE}
+    if (
+        not isinstance(both.get("revision"), str)
+        or both["revision"] not in allowed
+        or both["revision"] != narrow.get("revision")
+    ):
+        raise CheckFailed("Scoped checks require the same live index.")
+    for row in latest.values():
+        if not all(
+            type(row.get(k)) is int and row[k] >= 0 for k in ("claims", "citations", "elapsed_ms")
+        ):
+            raise CheckFailed(
+                "Latest scoped check failed or is incomplete. Review it before inviting testers."
+            )
+    if (
+        both.get("outcome") != "answered"
+        or not 1 <= both["claims"] <= 8
+        or both["citations"] < 2
+        or narrow.get("outcome") != "abstained"
+        or narrow["claims"]
+        or narrow["citations"]
+    ):
+        raise CheckFailed("Expected a cited answer and a safe refusal.")
+    return (
+        f"Both pages · {both['citations']} citations · {both['elapsed_ms']} ms\n"
+        f"Streaming only · abstained · {narrow['elapsed_ms']} ms\n"
+        "Both automated checks passed. Verify the deployed commit and inspect both quotes manually."
+    )
+
+
+def save_report(result, *, deployment=None):
+    folder = REPORTS / deployment if deployment else REPORTS
+    folder.mkdir(parents=True, exist_ok=True)
+    if deployment:
+        result = {**result, "deployment": deployment}
     now = datetime.now(UTC)
-    path = REPORTS / (now.strftime("%Y%m%dT%H%M%S%fZ") + ".json")
-    with path.open("x", encoding="utf8") as output:
-        json.dump({"checked_at": now.isoformat(), **result}, output, indent=2)
-    return path
+    stamp = now.strftime("%Y%m%dT%H%M%S%fZ")
+    # Windows can return the same wall-clock time twice. Preserve order without replacing a report.
+    for sequence in range(10_000):
+        suffix = f"_{sequence:04d}" if sequence else ""
+        path = folder / f"{stamp}{suffix}.json"
+        try:
+            output = path.open("x", encoding="utf8")
+        except FileExistsError:
+            continue
+        with output:
+            json.dump({"checked_at": now.isoformat(), **result}, output, indent=2)
+        return path
+    raise OSError("Too many reports for the same timestamp")
 
 
-def live_check(client, web, revision, case, code):
+def live_check(client, web, revision, case, code, *, deployment=None):
     start = monotonic()
     try:
         result = ask_once(client, web, revision, case, code)
@@ -242,10 +316,11 @@ def live_check(client, web, revision, case, code):
                 "outcome": failure.outcome,
                 "stage": failure.stage,
                 "elapsed_ms": round((monotonic() - start) * 1000),
-            }
+            },
+            deployment=deployment,
         )
         raise CheckFailed(f"{failure} Check record: {path}") from None
-    return save_report(result)
+    return save_report(result, deployment=deployment)
 
 
 def main():
@@ -257,18 +332,40 @@ def main():
         action="store_true",
         help="Check Launch 5 allowance access without a code",
     )
-    parser.add_argument("--live", choices=CASES, help="Send one live question with no retries")
+    parser.add_argument(
+        "--release-commit", help="Full commit verified on the deployed API and preview"
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live", choices=CASES, help="Send one live question with no retries")
+    mode.add_argument("--summary", action="store_true", help="Check paired evidence offline")
     args = parser.parse_args()
+    if args.summary and (not args.release_commit or args.check_allowance):
+        parser.error("Offline summary requires --release-commit and cannot check allowance")
+    if args.release_commit and not (args.live or args.summary):
+        parser.error("Use --release-commit with --live or --summary")
+    deployment = None
+    if args.release_commit is not None:
+        try:
+            deployment = deployment_key(args.release_commit, args.api_origin, args.web_origin)
+        except ValueError:
+            parser.error("Use the full 40-character deployment commit")
     if args.live and not sys.stdin.isatty():
         parser.error("Run live checks in a private interactive terminal")
     try:
+        if args.summary:
+            print(check_pair(deployment))
+            return
         with httpx.Client(base_url=args.api_origin, timeout=90, trust_env=False) as client:
-            revision = preflight(client, args.web_origin, check_allowance=args.check_allowance)
+            revision = preflight(
+                client, args.web_origin, check_allowance=args.check_allowance or bool(deployment)
+            )
             print("Beta access, pinned catalog and browser permissions passed.")
             if args.live:
                 print("One question can use today's entire invitation allowance.")
                 code = getpass.getpass("Individual beta code: ").strip()
-                path = live_check(client, args.web_origin, revision, args.live, code)
+                path = live_check(
+                    client, args.web_origin, revision, args.live, code, deployment=deployment
+                )
                 print(f"Live evidence check passed. {path}")
     except CheckFailed as exc:
         parser.exit(1, f"{exc}\n")

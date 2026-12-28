@@ -45,6 +45,17 @@ test("all six static routes work without external traffic", async ({ page, baseU
       await expect(page.getByText(/do not establish/)).toBeVisible();
     }
     if (route === "benchmarks") {
+      const stats = page.locator(".pair-stats");
+      await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
+      if (!report.approved_labels) {
+        await expect(stats.getByText("Answers recovered").locator("..")).toContainText("—");
+        await expect(page.getByText(/Answer quality is pending/)).toBeVisible();
+      }
+      await page.getByRole("tab", { name: "Add grading" }).click();
+      await expect(stats).toContainText(report.comparisons.A_to_B.changed + " / " + report.cases);
+      for (const name of ["Vector", "Keyword", "Hybrid"]) {
+        await expect(page.getByRole("rowheader", { name, exact: true })).toBeVisible();
+      }
       await page.getByRole("tab", { name: "Method C" }).click();
       await expect(page.getByText("Abstentions").locator("..")).toContainText(String(report.variants.C.abstained));
       await page.getByRole("tab", { name: "Held out" }).click();
@@ -353,7 +364,12 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
 
 test("beta balance blocks an exhausted pool without asking and clears on code change", { tag: "@live" }, async ({ page, baseURL }) => {
   const { button, field, questions, votes } = await betaPage(page, baseURL!, "quota");
+  await button("Streaming only").click();
+  await expect(page.getByText(/Can the selected page answer/)).toBeVisible();
+  await page.getByLabel("Question", { exact: true }).fill("A custom question");
+  await expect(page.getByText(/What to check/)).toHaveCount(0);
   await button("Both pages").click();
+  await expect(page.getByText(/Open each citation/)).toBeVisible();
   await button("Check allowance").click();
   await expect(page.getByText("3 calls left")).toBeVisible();
   await expect(page.getByText(/37,500 tokens left/)).toContainText("shared limit");

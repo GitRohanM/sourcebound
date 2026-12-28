@@ -22,7 +22,8 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 | Public site | Replay only. It serves a recorded fixture, and live questions are disabled. |
 | [Private live pilot](docs/launch-2.md) | Opt-in and invitation-only. It uses a Gemini index and a separate browser build. |
 | [Private beta](docs/launch-3.md) | Opt-in. It adds revocable individual codes, daily allowances, ratings and a private operator report. |
-| [Launch 5](docs/launch-5.md) | Local verification covers invitation balances, timeout quotes and an offline review of the evidence. Hosted validation is pending. |
+| [Launch 5](docs/launch-5.md) | Invitation balances, timeout quotes and offline evidence review. Live answer quality still needs validation. |
+| [Launch 6](docs/launch-6.md) | Local review sessions, paired workflow comparisons, deployment checks and private pilot metrics. Tester expansion is pending. |
 | Corrective search | Implemented and off by default. The offline comparison showed no benefit. |
 | Answer quality | **Unmeasured.** None of the 40 development labels has human approval yet, and the 20 held-out cases remain sealed. |
 
@@ -214,7 +215,7 @@ Provider access is off by default. The server refuses to start in live mode with
 
 The benchmark has 60 cases: 40 for development and 20 held out. The offline comparison measures workflow behavior and local latency on the development cases.
 
-Run `uv run --locked --offline python -m evals.review` after installing the dependencies. Open `data/development-review.html` to compare the 40 draft labels with the frozen pages and highlighted quotations. The [review guide](docs/launch-5.md#review-the-evidence-offline) explains how a reviewer records each decision.
+Run `uv run --locked --offline python -m evals.review` after installing the dependencies. Open `data/review-session.html` to compare the 40 draft labels with the frozen pages, stage decisions and export a batch. The [review guide](docs/launch-6.md#review-the-development-cases) covers importing a batch and the script-free alternative.
 
 | Variant | Answered | Abstained | Second searches | Median time to finish |
 | --- | ---: | ---: | ---: | ---: |
@@ -265,6 +266,7 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 - [Launch 3](docs/launch-3.md) covers individual invitations, allowances, ratings and the private report.
 - [Launch 4](docs/launch-4.md) covers scoped checks, tester assignments and the operator dashboard.
 - [Launch 5](docs/launch-5.md) covers timeout handling, checking a balance, human review and the rollout criteria.
+- [Launch 6](docs/launch-6.md) covers paired deployment checks, the reviewed retrieval baseline and pilot metrics.
 
 Keep provider keys, database credentials and access codes out of Git, URLs and frontend builds.
 
@@ -297,6 +299,7 @@ Keep provider keys, database credentials and access codes out of Git, URLs and f
 | [Launch 3](docs/launch-3.md) | Private beta |
 | [Launch 4](docs/launch-4.md) | Live validation and feedback |
 | [Launch 5](docs/launch-5.md) | Reliability and evidence review |
+| [Launch 6](docs/launch-6.md) | Quality validation and private beta |
 
 ## Known limits
 
