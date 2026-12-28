@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { ArrowUp, Bot, CirclePlay, FileText, Files, Square } from "lucide-react";
 import { Answer } from "@/components/answer";
+import { Allowance, useAllowance } from "@/components/allowance";
 import { Feedback } from "@/components/feedback";
 import { origin, useDocuments, useMode } from "@/components/live";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,17 @@ import { pageTitle, prompt, replay, twoPages } from "@/lib/replay";
 
 const initial: Entry = { key: 0, turn: replay("both").turn };
 const modes = [["replay", "Replay"], ["live", "Live"]] as const;
+
+function ConnectionWait() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return <p aria-live="polite">{slow
+    ? "The free host may be waking up. This can take about a minute. You can use Replay while the service starts."
+    : "Checking the service before loading pages. This uses no AI calls."}</p>;
+}
 
 function Response({ entry, live, released, readCode }: {
   entry: Entry; live: boolean; released?: string; readCode?: () => string;
@@ -37,7 +49,7 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
   const [example, setExample] = useState("");
   const released = examples.find(item => item.name === example);
   const { live, select } = useMode();
-  const { data, message, retry, refresh, pilot, feedback } = useDocuments(live);
+  const { data, message, retry, refresh, pilot, feedback, connecting } = useDocuments(live);
   const access = useRef<HTMLInputElement>(null);
   const [entries, dispatch] = useReducer(conversation, []);
   const [recordings, setRecordings] = useState([initial]);
@@ -56,6 +68,19 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     : pages.filter(p => twoPages.includes(p.id)).map(p => p.id);
   const choose = (ids: string[]) => data && setScope({ revision: data.revision, ids });
   const beta = pilot && feedback;
+  const usage = useAllowance();
+
+  function changeMode(mode: string) {
+    if (mode === "replay") {
+      cancel();
+      usage.clear();
+      if (feedback) {
+        dispatch({ type: "reset" });
+        setQuestion("");
+      }
+    }
+    select(mode === "live");
+  }
 
   function loadExample(ids: string[]) {
     choose(ids);
@@ -84,6 +109,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     if (request.current || !data || !selected.length || !question.trim()) return;
     const token = pilot ? access.current?.value.trim() : undefined;
     if (pilot && !token) return;
+    if (beta && (usage.exhausted || usage.checking)) return;
+    usage.clear();
     const query = {
       question: question.trim(), expected_revision: data.revision, document_ids: selected,
       history: history(entries, data.revision, selected),
@@ -101,7 +128,7 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
         type: "progress", key: id, turn,
         elapsed: turn.terminal ? Math.round(performance.now() - start) : undefined,
       });
-      const result = await ask(origin, query, signal, update, token);
+      const result = await ask(origin, query, signal, update, token, beta);
       if (signal.aborted && !controller.signal.aborted) update({ ...result, terminal: "interrupted" });
     } catch (error) {
       const status = error instanceof StreamUnavailable ? error.status : null;
@@ -124,14 +151,7 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
   }
 
   return <Switcher label="Chat mode" options={modes} value={live ? "live" : "replay"}
-      heading={<h1>Chat</h1>} onChange={mode => {
-        if (mode === "replay" && feedback) {
-          cancel();
-          dispatch({ type: "reset" });
-          setQuestion("");
-        }
-        select(mode === "live");
-      }}>
+      heading={<h1>Chat</h1>} onChange={changeMode}>
     <div className="chat-layout">
       <aside className="picker">
         <h2><FileText size={20} /> Selected pages</h2>
@@ -149,7 +169,10 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
                 disabled={busy} onChange={e => choose(e.target.checked ? [...selected, p.id] : selected.filter(id => id !== p.id))} />
                 {p.title}</label>)}
             </div>
-            <button className="link mt-3" disabled={busy} onClick={() => refresh?.()}>Refresh page list</button>
+            <button className="link mt-3" disabled={busy} onClick={() => {
+              usage.clear();
+              refresh?.();
+            }}>Refresh page list</button>
           </>}
           {!data && <p>Live pages load when the API is ready.</p>}
         </> : <>
@@ -203,22 +226,32 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
         </div>
         {live && !data && <div className="empty">
           <h2 role="status">{message}</h2>
+          {connecting && <ConnectionWait />}
           <div className="actions">
             {retry && <Button onClick={retry}>Try again</Button>}
-            <Button variant="outline" onClick={() => select(false)}>Back to replay</Button>
+            <Button variant="outline" onClick={() => changeMode("replay")}>Back to replay</Button>
           </div>
         </div>}
         {live && data && <form className="composer" onSubmit={event => { event.preventDefault(); void send(); }}>
           {pilot && <div className="pilot-access">
             <label htmlFor="pilot-token">Private pilot access code</label>
             <input id="pilot-token" ref={access} type="password" autoComplete="off" required
-              onChange={() => { if (feedback && entries.length) dispatch({ type: "reset" }); }}
+              onChange={() => {
+                usage.clear();
+                if (feedback && entries.length) dispatch({ type: "reset" });
+              }}
               minLength={beta ? 43 : 32} maxLength={256}
               pattern={beta ? "[A-Za-z0-9_\\-]{43}" : undefined}
               readOnly={busy} aria-describedby="pilot-help" />
             <p id="pilot-help">{feedback
               ? "Use your 43-character personal code. Changing it or switching to Replay clears the conversation. The host records usage, timings and optional ratings."
               : "Use the code from your host. Switching to Replay clears it."}</p>
+            {beta && <Allowance usage={usage} busy={busy} readCode={() => access.current?.value.trim() ?? ""} />}
+            {beta && !busy && (usage.exhausted || last?.failure || last?.turn.terminal === "interrupted" ||
+              (typeof last?.turn.terminal === "object" && last.turn.terminal.type === "error")) &&
+              <button type="button" className="link mt-2 py-2" onClick={() => changeMode("replay")}>
+                <CirclePlay size={17} /> Clear chat and switch to Replay
+              </button>}
           </div>}
           <textarea aria-label="Question" maxLength={1200} rows={2} value={question}
             placeholder="Ask about FastAPI…" onChange={e => setQuestion(e.target.value)}
@@ -231,7 +264,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm">{data && !selected.length ? "Select at least one page." : "Live mode · " + question.length + "/1200"}</p>
             {busy ? <Button type="button" onClick={cancel}><Square /> Cancel</Button> :
-              <Button type="submit" disabled={!data || !selected.length || !question.trim()}>Ask <ArrowUp /></Button>}
+              <Button type="submit" disabled={!data || !selected.length || !question.trim() ||
+                (beta && (usage.exhausted || usage.checking))}>Ask <ArrowUp /></Button>}
           </div>
         </form>}
       </div>

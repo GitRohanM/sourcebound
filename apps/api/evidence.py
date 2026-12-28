@@ -93,6 +93,22 @@ def merge_grades(old: Grade, update: Grade) -> Grade:
     return Grade(parts=[by_topic.get(p.topic, p) for p in old.parts])
 
 
+def timeout_excerpts(grade: Grade, rows: list[Passage], scope: Scope) -> list[Citation]:
+    """One exact span per covered topic, in question order, without generated claims."""
+    excerpts = []
+    seen = set()
+    for part in grade.parts:
+        if not part.evidence:
+            return []
+        span = part.evidence[0]
+        validate_span(span, rows, scope)
+        key = (span.passage_id, span.start, span.end)
+        if key not in seen:
+            seen.add(key)
+            excerpts.append(Citation(id=f"c{len(excerpts) + 1}", **span.model_dump()))
+    return excerpts
+
+
 def validate_answer(answer: Answer, grade: Grade, rows: list[Passage], scope: Scope):
     """Validate the entire answer before emitting even one combined-answer claim."""
     indexed = [(part.topic, span) for part in grade.parts for span in part.evidence]

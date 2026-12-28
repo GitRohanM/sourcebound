@@ -128,6 +128,8 @@ def dashboard(usage, testers, results, cohort=None):
     total = results[0]
     completed = total["answered"] + total["abstained"] + total["clarification"]
     participants = sum(row["votes"] > 0 for row in results[1:])
+    # The observation unit is a recorded turn. An abstention can be a correct completion.
+    attempts = total["turns"]
     title = f"Beta activity · {escape(cohort)}" if cohort else "Beta activity"
     captured = usage["captured"].astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
     cards = "".join(
@@ -135,6 +137,8 @@ def dashboard(usage, testers, results, cohort=None):
         for key, value in [
             ("Global calls today", usage["calls"]),
             ("Global tokens reserved today", f"{usage['tokens']:,}"),
+            ("Completed turns · 7 days", ratio(completed, attempts) if attempts else "No turns"),
+            ("Timed out · 7 days", ratio(total["timeouts"], attempts) if attempts else "No turns"),
             ("Testers who rated · 7 days", f"{participants} / {len(testers)}"),
             (
                 "Responses rated · 7 days",
@@ -236,13 +240,18 @@ td:first-child,th:first-child{{text-align:left}}p{{max-width:90ch;color:#496063}
 </style></head><body><small>SOURCEBOUND · PRIVATE SNAPSHOT · {captured}</small>
 <h1>{title}</h1><main>{cards}</main>
 <p>Global counters reset at midnight UTC. Failed calls consume their reservation.
-Reserved tokens estimate the budget used. Actual provider usage can differ.</p>{overview}{ratings}
+Reserved tokens estimate the budget used. Actual provider usage can differ.</p>
+<p>Completed turns include answers, abstentions and clarification requests. Completion measures
+reliability. Read the cited passages to judge accuracy. Unrated turns do not count as negative votes.</p>
+{overview}{ratings}
 <p>Citations count validated quote references. Citation errors count turns stopped during answer validation.
 Support counts only yes or no judgments. Unrated means there are no judgments for that measure.
 Ratings can cover answers, refusals and clarification requests.
 Edits replace the original rating.</p>
 {failures}<p>Unfinished turns can consume the daily allowance and cannot be rated.</p>
 {latency}<p>Times cover recorded turns, including errors. First claim timing requires a claim.
+Compare the observed counts with the proposed goals of 90% completion, a median of 30 seconds
+or less and 80% helpful ratings. Small groups alone cannot establish overall quality.
 Disconnected requests can consume budget without recording a completed turn.</p></body></html>"""
 
 

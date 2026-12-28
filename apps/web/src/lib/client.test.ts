@@ -85,6 +85,24 @@ test("cancellation ignores later events even in the same read", async () => {
   expect(reduceTurn(s,events[3]!)).toBe(s);
 });
 
+test("timeout excerpts require a live generation stage and exact Unicode evidence", async () => {
+  const live = sample.slice(0, 3).map(e => e.type === "status" ? { ...e, mode: "live" } : e);
+  const ref = sample[3]!.citations![0]!;
+  const error = { request_id: id, revision: query.expected_revision, version: 1, attempt: 1,
+    seq: 4, type: "error", code: "timeout", incomplete: false, excerpts: [ref] };
+  const read = (data: unknown[]) => consume(stream(data), id, query, new AbortController().signal, () => {});
+  const good = await read([...live, error]);
+  expect(good.terminal).toEqual(error);
+  expect(good.claims).toHaveLength(0);
+  for (const patch of [
+    { code: "quota" }, { incomplete: true }, { excerpts: [{ ...ref, start: 0 }] },
+    { excerpts: [{ ...ref, quote: "invented" }] }, { excerpts: [{ ...ref, passage_id: "0".repeat(64) }] },
+    { excerpts: [ref, { ...ref, id: "c2" }] },
+  ]) expect((await read([...live, { ...error, ...patch }])).terminal).toBe("interrupted");
+  expect((await read([...live.slice(0, 2), { ...error, seq: 3 }])).terminal).toBe("interrupted");
+  expect((await read([...sample.slice(0, 3), error])).terminal).toBe("interrupted");
+});
+
 test("a stale revision does not cause an automatic resubmission", async () => {
   const post = vi.fn(async () => new Response(null,{ status:409 }));
   vi.stubGlobal("fetch",post);

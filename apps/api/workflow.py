@@ -23,6 +23,7 @@ from .evidence import (
     check_scope,
     merge_grades,
     select,
+    timeout_excerpts,
     validate_answer,
 )
 from .providers import Quota, Retryable
@@ -144,7 +145,7 @@ class Workflow:
         )
         return {"provider": provider, "claims": claims, **finish("answered", "")}
 
-    async def events(self, query, scope, request_id, *, tester=None):
+    async def events(self, query, scope, request_id, *, tester=None, timeout_evidence=False):
         start = perf_counter()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + BETA_WORKFLOW_SECONDS if tester is not None else None
@@ -261,9 +262,22 @@ class Workflow:
                 code = "unavailable"
             if not sent_retrieval and stage == "grade":
                 yield retrieval()
+            excerpts = []
+            if (
+                tester is not None
+                and timeout_evidence
+                and code == "timeout"
+                and stage == "generate"
+                and sent_retrieval
+                and not emitted
+            ):
+                try:
+                    excerpts = timeout_excerpts(state["grade"], state["selected"], scope)
+                except BadEvidence:
+                    code = "citation"
             outcome = code
             await record()
-            yield event(Error, code=code, incomplete=bool(emitted))
+            yield event(Error, code=code, incomplete=bool(emitted), excerpts=excerpts)
         finally:
             LOG.info(
                 json.dumps(

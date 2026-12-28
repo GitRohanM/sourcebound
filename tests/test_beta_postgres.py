@@ -60,7 +60,40 @@ def test_cohort_is_atomic_and_report_excludes_operator_and_unrated_failures(db):
     report = dashboard(usage, testers, results, cohort="wave")
     assert "operator-01" not in report and "taken-02" not in report
     assert "1 / 3" in report and "1 / 1 (100%)" in report and "Timeouts" in report
+    assert report.count("1 / 2 (50%)") == 2  # One completion, one timeout
+    assert "0 / 1 (0%)" in report
+    empty = dashboard(*snapshot(db, "empty"), cohort="empty")
+    assert "No turns" in empty and "Unrated" in empty and "0 / 0 (" not in empty
     assert all(code not in report for _, code in members)
+
+
+def test_allowance_observes_reservations_without_exposing_other_testers(db):
+    a, b = [lookup(db, code) for _, code in issue_cohort(db, "balance", 2)]
+    tomorrow = db.execute("select (now() at time zone 'UTC')::date + 1 as day").fetchone()["day"]
+    db.execute("insert into beta_usage values (%s, %s::date - 2, 3, 37500)", (a, tomorrow))
+    db.execute("set local role sourcebound_api")
+
+    def balance(who):
+        return db.execute("select * from beta_allowance(%s,2,40000)", (who,)).fetchone()
+
+    full = {
+        "calls_remaining": 3,
+        "tokens_remaining": 37500,
+        "shared_exhausted": False,
+        "resets_at": f"{tomorrow}T00:00:00Z",
+    }
+    assert balance(a) == balance(b) == full
+    assert balance(uuid4()) is None
+    assert db.execute("select beta_reserve(%s,2,40000,500) as ok", (a,)).fetchone()["ok"]
+    assert balance(a) == {**full, "calls_remaining": 2, "tokens_remaining": 37000}
+    assert balance(b) == full
+    assert db.execute("select beta_reserve(%s,2,40000,1000) as ok", (b,)).fetchone()["ok"]
+    assert balance(a)["shared_exhausted"] and balance(b)["shared_exhausted"]
+    db.execute("reset role")
+    assert snapshot(db)[0]["calls"] == 2
+    revoke(db, "balance-01")
+    db.execute("update beta_testers set expires_at=now() where id=%s", (b,))
+    assert balance(a) is None and balance(b) is None
 
 
 def test_shared_and_tester_budgets_are_atomic(db):

@@ -132,6 +132,13 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .sheet h2 { font-size: 1.7rem; overflow-wrap: anywhere; }
 .passage { white-space: pre-wrap; font: .86rem/1.65 ui-monospace, monospace; padding: 1rem; overflow-wrap: anywhere; border: 1px solid var(--rule); background: var(--paper); border-radius: .6rem; }
 .sheet .passage { max-height: 43vh; overflow: auto; }
+.source-quote { margin: 1rem 0; border-left: 3px solid var(--brand); padding-left: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.source-quote figcaption { font-size: .88rem; font-weight: 650; color: var(--brand); }
+.source-quote blockquote { margin-top: .4rem; white-space: pre-wrap; font: .94rem/1.6 ui-monospace, monospace; }
+.allowance { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; padding: .55rem .85rem; margin-top: .8rem; background: var(--color-tint); border-radius: .6rem; }
+.allowance p { flex: 1 1 16rem; line-height: 1.45; }
+.allowance button { min-height: 2.6rem; }
+.allowance button:disabled { color: var(--muted); }
 mark { background: #ffdc90; color: var(--ink); }
 .facts > div { display: grid; grid-template-columns: minmax(7rem,1fr) 1.45fr; gap: 1rem; padding-block: .65rem; border-bottom: 1px solid var(--rule); font-size: .92rem; }
 .facts dt { color: var(--muted); }

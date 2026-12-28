@@ -22,6 +22,7 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 | Public site | Replay only. It serves a recorded fixture, and live questions are disabled. |
 | [Private live pilot](docs/launch-2.md) | Opt-in and invitation-only. It uses a Gemini index and a separate browser build. |
 | [Private beta](docs/launch-3.md) | Opt-in. It adds revocable individual codes, daily allowances, ratings and a private operator report. |
+| [Launch 5](docs/launch-5.md) | Local verification covers invitation balances, timeout quotes and an offline review of the evidence. Hosted validation is pending. |
 | Corrective search | Implemented and off by default. The offline comparison showed no benefit. |
 | Answer quality | **Unmeasured.** None of the 40 development labels has human approval yet, and the 20 held-out cases remain sealed. |
 
@@ -142,6 +143,19 @@ Get-Content -Raw supabase/migrations/20261229000000_private_beta.sql |
   docker compose exec -T postgres psql -U postgres -d sourcebound -v ON_ERROR_STOP=1 -1
 ```
 
+Check for the Launch 5 allowance function after the beta tables exist.
+
+```powershell
+docker compose exec -T postgres psql -U postgres -d sourcebound -Atc "select to_regprocedure('sourcebound.beta_allowance(uuid,integer,integer)')"
+```
+
+If the result is blank, apply the read-only lookup once.
+
+```powershell
+Get-Content -Raw supabase/migrations/20261230000000_beta_allowance.sql |
+  docker compose exec -T postgres psql -U postgres -d sourcebound -v ON_ERROR_STOP=1 -1
+```
+
 ### Run the API
 
 The API uses a separate login that can search and reserve usage but cannot change the corpus. [Create it once](docs/phase-3.md#local-setup) and set `SOURCEBOUND_API_DATABASE_URL`, then start the server on port 8000.
@@ -174,6 +188,7 @@ To check the main behavior by hand:
 | `GET /health` | Process liveness, without I/O |
 | `GET /ready` | Database and published index readiness |
 | `GET /api/v1/documents` | Available pages and the current revision |
+| `GET /api/v1/allowance` | Private beta invitation balance and UTC reset, with no model call |
 | `POST /api/v1/query/stream` | Scoped question, answered as a server-sent event stream |
 | `POST /api/v1/feedback` | Rating on a completed response, for the private beta only |
 
@@ -198,6 +213,8 @@ Provider access is off by default. The server refuses to start in live mode with
 ## Evaluation
 
 The benchmark has 60 cases: 40 for development and 20 held out. The offline comparison measures workflow behavior and local latency on the development cases.
+
+Run `uv run --locked --offline python -m evals.review` after installing the dependencies. Open `data/development-review.html` to compare the 40 draft labels with the frozen pages and highlighted quotations. The [review guide](docs/launch-5.md#review-the-evidence-offline) explains how a reviewer records each decision.
 
 | Variant | Answered | Abstained | Second searches | Median time to finish |
 | --- | ---: | ---: | ---: | ---: |
@@ -246,6 +263,8 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 - [Phase 6](docs/phase-6.md) covers release contents, the recorded walkthrough, [rollback](docs/phase-6.md#restore-a-compatible-release) and the checks required on a real host.
 - [Launch 2](docs/launch-2.md) covers private live access, provider eligibility and the separate pilot build.
 - [Launch 3](docs/launch-3.md) covers individual invitations, allowances, ratings and the private report.
+- [Launch 4](docs/launch-4.md) covers scoped checks, tester assignments and the operator dashboard.
+- [Launch 5](docs/launch-5.md) covers timeout handling, checking a balance, human review and the rollout criteria.
 
 Keep provider keys, database credentials and access codes out of Git, URLs and frontend builds.
 
@@ -276,6 +295,8 @@ Keep provider keys, database credentials and access codes out of Git, URLs and f
 | [Phase 6](docs/phase-6.md) | Release, rehearsal and rollback |
 | [Launch 2](docs/launch-2.md) | Private live pilot |
 | [Launch 3](docs/launch-3.md) | Private beta |
+| [Launch 4](docs/launch-4.md) | Live validation and feedback |
+| [Launch 5](docs/launch-5.md) | Reliability and evidence review |
 
 ## Known limits
 

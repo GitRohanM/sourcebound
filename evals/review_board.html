@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sourcebound · Development review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 5vw 80px;max-width:1024px;background:#faf9f3;color:#102e34;font:16px/1.55 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;border-bottom:1px solid #c8d3cd;padding-bottom:16px;color:#006552}
+h1,h2{font:normal clamp(1.85rem,5vw,3rem)/1.18 Georgia,serif;margin:1.1em 0 .4em}
+p{color:#40585b;max-width:76ch}header,summary span,em,legend{font-size:.82rem;font-weight:650}
+fieldset{display:flex;flex-wrap:wrap;gap:8px 20px;padding:10px 0 12px;margin:25px 0;border:0}
+label{cursor:pointer;white-space:nowrap;padding:6px 0}
+input{accent-color:#006552}label:has(:checked){color:#006552;font-weight:700}
+body:has(#pending:checked) details:not(.pending),body:has(#approved:checked) details:not(.approved),
+body:has(#rejected:checked) details:not(.rejected),article:not(:target),body:has(article:target) main{display:none}
+details{border:1px solid #c8d3cd;background:#fffefa;border-radius:12px;margin:12px 0}
+summary,details>div{padding:18px clamp(14px,4vw,24px)}
+summary{cursor:pointer;color:#006552;overflow-wrap:anywhere}
+summary strong{display:block;font-size:1.07rem;color:#102e34;margin-top:8px}
+em{float:right;font-style:normal}details[open]{border-color:#006552}
+.pending em{color:#92431f}.rejected em{color:#982d24}
+details>div{border-top:1px solid #c8d3cd}
+nav{display:flex;flex-wrap:wrap;gap:5px 15px}a{color:#006552;text-underline-offset:3px}
+pre,code{display:block;background:#f1f5f0;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace;padding:14px}
+mark{background:#ffddab;color:#102e34}code{background:#102e34;color:#fffefa}
+article{padding-top:16px}small{display:block;overflow-wrap:anywhere;color:#496063}
+:focus-visible{outline:3px solid #aa3819;outline-offset:2px}
+</style></head>
+<body id="top">
+<header><b>Sourcebound</b><span>DEVELOPMENT / OFFLINE REVIEW</span></header>
+<main>
+<h1>Review the expected answers</h1>
+<p>Open a question to check its sources, expected outcome and highlighted quotes.
+Decide whether the evidence supports every fact. Matching text alone cannot establish accuracy.</p>
+<small>Frozen revision $revision</small>
+<fieldset><legend>Filter by human decision</legend>
+<label><input type="radio" name="status" checked> All ($count)</label>
+<label><input type="radio" name="status" id="pending"> Pending ($pending)</label>
+<label><input type="radio" name="status" id="approved"> Approved ($approved)</label>
+<label><input type="radio" name="status" id="rejected"> Rejected ($rejected)</label>
+</fieldset>
+$cards
+</main>
+$articles
+</body></html>

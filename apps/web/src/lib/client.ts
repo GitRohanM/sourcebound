@@ -1,4 +1,5 @@
 import createClient from "openapi-fetch";
+import { z } from "zod";
 import type { components, paths } from "./api.generated";
 import { eventSchema, reduceTurn, startTurn, type Query, type TurnState } from "./events.ts";
 
@@ -75,6 +76,23 @@ export class StreamUnavailable extends Error {
   }
 }
 
+const allowance = z.strictObject({
+  calls_remaining: z.number().int().nonnegative(),
+  tokens_remaining: z.number().int().nonnegative(),
+  shared_exhausted: z.boolean(),
+  resets_at: z.iso.datetime().refine(s => s.endsWith("T00:00:00Z")),
+}) satisfies z.ZodType<components["schemas"]["Allowance"]>;
+
+export async function readAllowance(baseUrl: string, code: string, signal: AbortSignal) {
+  const response = await fetch(new URL("/api/v1/allowance", baseUrl), {
+    method: "GET", cache: "no-store", redirect: "error", credentials: "omit",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    headers: { Authorization: "Bearer " + code },
+  });
+  if (!response.ok) throw new StreamUnavailable(response.status);
+  return allowance.parse(await response.json());
+}
+
 export async function rateResponse(baseUrl: string, vote: components["schemas"]["Feedback"], code: string) {
   const response = await fetch(new URL("/api/v1/feedback", baseUrl), {
     method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
@@ -87,9 +105,11 @@ export async function rateResponse(baseUrl: string, vote: components["schemas"][
 
 export async function ask(
   baseUrl: string, query: Query, signal: AbortSignal, update: (state: TurnState) => void,
-  pilotToken?: string,
+  pilotToken?: string, timeoutEvidence = false,
 ) {
-  const response = await fetch(new URL("/api/v1/query/stream", baseUrl), {
+  const url = new URL("/api/v1/query/stream", baseUrl);
+  if (timeoutEvidence) url.searchParams.set("timeout_evidence", "true");
+  const response = await fetch(url, {
     method: "POST", signal, redirect: "error", cache: "no-store", credentials: "omit",
     headers: {
       "Content-Type": "application/json", Accept: "text/event-stream",

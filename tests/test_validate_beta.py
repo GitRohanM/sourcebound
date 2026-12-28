@@ -201,7 +201,9 @@ def test_check_rejects_untrusted_streams(problem, pinned):
         )
 
 
-@pytest.mark.parametrize("problem", [None, "feedback", "cors", "open", "origin", "catalog"])
+@pytest.mark.parametrize(
+    "problem", [None, "feedback", "cors", "open", "origin", "catalog", "allowance", "get_cors"]
+)
 def test_preflight_never_asks_or_votes(problem):
     manifest = json.loads((ROOT / "fixtures/manifest.json").read_text(encoding="utf8"))
     docs = [
@@ -234,7 +236,17 @@ def test_preflight_never_asks_or_votes(problem):
             )
             if problem == "cors" and req.url.path.endswith("feedback"):
                 headers.pop("Access-Control-Allow-Headers")
+            if req.url.path.endswith("allowance"):
+                assert req.headers["access-control-request-method"] == "GET"
+                assert req.headers["access-control-request-headers"] == "authorization"
+                if problem == "get_cors":
+                    headers["Access-Control-Allow-Methods"] = "POST"
             return httpx.Response(200, headers=headers)
+        if req.url.path == "/api/v1/allowance":
+            assert req.method == "GET" and not req.content
+            if req.headers["origin"] != WEB:
+                return httpx.Response(403)
+            return httpx.Response(200 if problem == "allowance" else 401, headers=headers)
         assert req.url.path == "/api/v1/feedback" and json.loads(req.content) == {}
         posts.append(req.headers["origin"])
         if req.headers["origin"] != WEB:
@@ -244,7 +256,7 @@ def test_preflight_never_asks_or_votes(problem):
     with httpx.Client(base_url=API, transport=httpx.MockTransport(respond)) as client:
         if problem:
             with pytest.raises((ValueError, beta.CheckFailed)):
-                beta.preflight(client, WEB)
+                beta.preflight(client, WEB, check_allowance=True)
         else:
-            assert beta.preflight(client, WEB) == REV
+            assert beta.preflight(client, WEB, check_allowance=True) == REV
             assert posts == [WEB, "https://untrusted.invalid"]

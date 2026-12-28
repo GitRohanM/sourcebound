@@ -36,8 +36,8 @@ class CheckFailed(Exception):
         self.stage = stage
 
 
-def preflight(client, web):
-    revision = probe(client, web, beta=True)
+def preflight(client, web, *, check_allowance=False):
+    revision = probe(client, web, beta=True, check_allowance=check_allowance)
     # Authorization runs before body validation. Never send a vote or a question here.
     for site, expected in ((web, 401), ("https://untrusted.invalid", 403)):
         response = client.post(
@@ -48,6 +48,13 @@ def preflight(client, web):
         allowed = response.headers.get("access-control-allow-origin")
         if response.status_code != expected or allowed != (web if site == web else None):
             raise CheckFailed("Unexpected invitation or origin policy")
+        if not check_allowance:
+            continue
+        balance = client.get("/api/v1/allowance", headers={"Origin": site})
+        if balance.status_code != expected or balance.headers.get(
+            "access-control-allow-origin"
+        ) != (web if site == web else None):
+            raise CheckFailed("Unexpected allowance access policy")
     return revision
 
 
@@ -245,13 +252,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-origin", type=origin, required=True)
     parser.add_argument("--web-origin", type=origin, required=True)
+    parser.add_argument(
+        "--check-allowance",
+        action="store_true",
+        help="Check Launch 5 allowance access without a code",
+    )
     parser.add_argument("--live", choices=CASES, help="Send one live question with no retries")
     args = parser.parse_args()
     if args.live and not sys.stdin.isatty():
         parser.error("Run live checks in a private interactive terminal")
     try:
         with httpx.Client(base_url=args.api_origin, timeout=90, trust_env=False) as client:
-            revision = preflight(client, args.web_origin)
+            revision = preflight(client, args.web_origin, check_allowance=args.check_allowance)
             print("Beta access, pinned catalog and browser permissions passed.")
             if args.live:
                 print("One question can use today's entire invitation allowance.")

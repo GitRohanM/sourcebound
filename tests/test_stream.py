@@ -20,6 +20,7 @@ from apps.api.evidence import (
     Grade,
     Part,
     select,
+    timeout_excerpts,
     validate_span,
 )
 from apps.api.main import create_app
@@ -190,6 +191,7 @@ def test_beta_generation_timeout_records_failed_stage_without_retry(caplog):
     events = asyncio.run(run())
     model.generate.assert_awaited_once()
     assert events[-1].code == "timeout" and not events[-1].incomplete
+    assert "excerpts" not in events[-1].model_dump()
     assert not any(e.type == "claim" for e in events)
     assert len(next(e for e in events if e.type == "retrieval").passages) == 2
     store.record.assert_awaited_once()
@@ -224,7 +226,12 @@ def test_beta_deadline_cancels_stalled_work_and_keeps_excerpts(stage, monkeypatc
 
     async def run():
         async with asyncio.timeout(3):
-            return [e async for e in workflow.events(REQUEST, SCOPE, REQUEST_ID, tester="test")]
+            return [
+                e
+                async for e in workflow.events(
+                    REQUEST, SCOPE, REQUEST_ID, tester="test", timeout_evidence=True
+                )
+            ]
 
     events = asyncio.run(run())
     assert cancelled == [stage]
@@ -233,13 +240,81 @@ def test_beta_deadline_cancels_stalled_work_and_keeps_excerpts(stage, monkeypatc
     assert [e.type for e in events if e.type != "status"] == ["retrieval", "error"]
     assert len(next(e for e in events if e.type == "retrieval").passages) == 2
     assert events[-1].code == "timeout" and not events[-1].incomplete
+    if stage == "generate":
+        assert [s.quote for s in events[-1].excerpts] == [RULES[STREAM][0], RULES[VALIDATION][0]]
+        assert [s.id for s in events[-1].excerpts] == ["c1", "c2"]
+    else:
+        assert "excerpts" not in events[-1].model_dump()
     store.record.assert_awaited_once()
     assert store.record.await_args.args[2] == "timeout"
+    assert store.record.await_args.args[-2:] == (None, 0)
     log = next(
         json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.sourcebound"
     )
     assert log["failed_stage"] == f"1.{stage}"
     assert log["timings_ms"][f"1.{stage}"] > 0
+
+
+def test_timeout_quotes_are_scoped_deduplicated_and_revalidated():
+    p = row()
+    part = Part(topic=STREAM, evidence=[reference(p)])
+    grade = Grade(parts=[part, part.model_copy(update={"topic": "second"})])
+    assert len(timeout_excerpts(grade, [p], SCOPE)) == 1
+    for update in ({"source": "other"}, {"revision": "a" * 64}, {"text": "wrong"}):
+        with pytest.raises(BadEvidence):
+            timeout_excerpts(grade, [p.model_copy(update=update)], SCOPE)
+    gap = Part(topic=VALIDATION, evidence=[])
+    assert not timeout_excerpts(Grade(parts=[part, gap]), [p], SCOPE)
+
+
+@pytest.mark.parametrize("requested", [False, True])
+def test_stream_only_serializes_timeout_evidence_when_requested(requested):
+    from retrieval.encoders import PREFERRED
+    from retrieval.indexes import INDEXES
+
+    rev = INDEXES[PREFERRED]
+    rows = [p.model_copy(update={"revision": rev}) for p in [row(), row(2, VALIDATION)]]
+    store = Search([rows])
+    store.tester = AsyncMock(return_value="operator")
+    store.record = AsyncMock()
+    documents = Documents(
+        revision=rev,
+        documents=[Document(id=p.source, title=p.heading, chunks=1, url=p.url) for p in rows],
+    )
+    store.catalog = AsyncMock(return_value=(documents, PREFERRED))
+    model = Fixture()
+    model.mode = "live"
+    model.generate = AsyncMock(side_effect=TimeoutError)
+    config = Settings(
+        beta=True,
+        gemini_free_verified=True,
+        gemini_key="fake",
+        daily_calls=3,
+        daily_tokens=37500,
+        corrective=False,
+    )
+    app = create_app(config, store=store, model_factory=lambda: model)
+
+    async def check():
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c,
+        ):
+            response = await c.post(
+                "/api/v1/query/stream",
+                params={"timeout_evidence": "true"} if requested else {},
+                headers={"Origin": config.origins[0], "Authorization": "Bearer " + "z" * 43},
+                json={**REQUEST.model_dump(), "expected_revision": rev},
+            )
+            assert response.status_code == 200
+            return [json.loads(s[5:]) for s in response.text.splitlines() if s.startswith("data:")]
+
+    events = asyncio.run(check())
+    assert events[-1]["code"] == "timeout"
+    assert ("excerpts" in events[-1]) is requested
+    if requested:
+        assert [item["quote"] for item in events[-1]["excerpts"]] == [p.text for p in rows]
+    model.generate.assert_awaited_once()
 
 
 def test_expired_beta_deadline_stops_before_retrieval_and_does_not_affect_replay(monkeypatch):

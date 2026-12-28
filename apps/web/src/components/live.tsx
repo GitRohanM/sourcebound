@@ -66,7 +66,7 @@ export function useDocuments(enabled: boolean) {
     message: "The live service is unavailable. Try again or switch back to the saved example.",
     retry: () => ready.isError ? ready.refetch() : docs.refetch(),
   };
-  if (ready.isFetching) return { message: "Connecting to the assistant. A cold start can take about a minute." };
+  if (ready.isFetching) return { connecting: true, message: "Connecting to the assistant…" };
   if (docs.isFetching || !docs.data) return { message: "Loading the available pages…" };
   return { data: docs.data, pilot: ready.data?.pilot, feedback: ready.data?.feedback, refresh: () => docs.refetch() };
 }
