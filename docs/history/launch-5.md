@@ -24,7 +24,7 @@ uv run --locked --offline python -m evals.review
 
 Open `data/development-review.html` in a browser. The page includes 40 development cases, highlighted quotes and the full frozen text of the indexed pages. It needs no server or script. Filter by decision, open a case and inspect the allowed pages. For a proposed refusal, look for alternate evidence on every selected page. Verify the expected outcome, facts, question wording and scope.
 
-A human reviewer records each decision using the case-specific command on the page. Replace both placeholders. Choose `approved` or `rejected` and a reviewer identifier suitable for the repository. Refresh the page after running the command. Opening the file records nothing. The [ledger](../evals/reviews.json) binds decisions to the current labels and corpus. Keep the 20 held-out cases sealed.
+A human reviewer records each decision using the case-specific command on the page. Replace both placeholders. Choose `approved` or `rejected` and a reviewer identifier suitable for the repository. Refresh the page after running the command. Opening the file records nothing. The [ledger](../../evals/reviews.json) binds decisions to the current labels and corpus. Keep the 20 held-out cases sealed.
 
 For the retrieval comparison, set `SOURCEBOUND_TEST_DATABASE_URL` to a disposable, migrated local database. The second command validates the bundled workflow comparison without a database.
 
@@ -45,7 +45,7 @@ Review all 40 cases. Wait for approval of all 30 answerable labels before record
 ## Prepare a private deployment
 
 1. Confirm the [pilot conditions](launch-2.md#prepare-a-real-pilot) still hold. Keep Gemini billing unlinked, Render on Free without billable overages, Supabase on Free and Vercel on Hobby. If a workspace can charge for overages or the allowance is uncertain, pause live testing and use Replay. Keep tracing, additional providers and corrective retries off.
-2. After the [Launch 3 migration](launch-3.md#enable-on-a-private-pilot), apply [the allowance migration](../supabase/migrations/20261230000000_beta_allowance.sql) once with the database operator. Run [the grant checks](../supabase/tests/release.sql). The API role receives execute permission on a read-only function, with no new table access.
+2. After the [Launch 3 migration](launch-3.md#enable-on-a-private-pilot), apply [the allowance migration](../../supabase/migrations/20261230000000_beta_allowance.sql) once with the database operator. Run [the grant checks](../../supabase/tests/release.sql). The API role receives execute permission on a read-only function, with no new table access.
 3. Deploy the API and a protected preview with the existing private settings and exact allowed origins. Leave the public build's `NEXT_PUBLIC_API_ORIGIN` empty. Keep codes, database credentials and provider keys out of the build.
 4. Set `$api` and `$web` to the exact HTTPS origins as in [Launch 4](launch-4.md#1-check-the-deployment-without-using-the-model). Run the following check without a code or live question.
 

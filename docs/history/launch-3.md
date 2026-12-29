@@ -12,7 +12,7 @@ The link controls access to the site. The individual code authorizes API request
 
 ## Enable on a private pilot
 
-1. Keep the [Launch 2](launch-2.md) pinned semantic index, restricted serving login and protected preview. Apply [the beta migration](../supabase/migrations/20261229000000_private_beta.sql) after the existing migrations using a database operator. Run [the release grant checks](../supabase/tests/release.sql). The API role has no direct access to the three new tables.
+1. Keep the [Launch 2](launch-2.md) pinned semantic index, restricted serving login and protected preview. Apply [the beta migration](../../supabase/migrations/20261229000000_private_beta.sql) after the existing migrations using a database operator. Run [the release grant checks](../../supabase/tests/release.sql). The API role has no direct access to the three new tables.
 2. Confirm that the model project is still on an eligible unbilled free tier and the hosting workspaces cannot bill overages. Keep provider keys in the API service. Keep tracing, corrective retries and Groq off. Do not enable paid fallback. The application caps below supplement provider-side billing controls.
 3. Issue an individual code for the operator. Deploy the API with the following settings together. Remove the old shared `SOURCEBOUND_API_PILOT_TOKEN` from the environment. Keep the existing verified key, TLS database connection, live encoder, timeouts and exact origin list. Include only the private preview origin and any required loopback origin. Never allow a wildcard.
 

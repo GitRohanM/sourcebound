@@ -25,11 +25,11 @@ uv run --locked --offline python -m evals.review
 uv run --locked --offline python -m evals.review --import-decisions "PATH_TO_EXPORT" --reviewer "YOUR_REVIEWER_ID"
 ```
 
-Refresh the page after import. A successful import updates [the ledger](../evals/reviews.json) and regenerates both pages. A duplicate, previously recorded case, stale fingerprint, unexpected field or wrong dataset rejects the entire batch. Resolve conflicts by inspecting the current ledger and regenerating the page. For a deliberate individual correction, use the case-specific command in the [script-free version](launch-5.md#review-the-evidence-offline) at `data/development-review.html`. Keep the 20 held-out cases sealed.
+Refresh the page after import. A successful import updates [the ledger](../../evals/reviews.json) and regenerates both pages. A duplicate, previously recorded case, stale fingerprint, unexpected field or wrong dataset rejects the entire batch. Resolve conflicts by inspecting the current ledger and regenerating the page. For a deliberate individual correction, use the case-specific command in the [script-free version](launch-5.md#review-the-evidence-offline) at `data/development-review.html`. Keep the 20 held-out cases sealed.
 
 ## Read and reproduce the benchmarks
 
-The public Benchmarks page compares workflow A (hybrid search), B (grading) and C (one corrective retry). **Add grading** compares A to B. **Add retry** compares B to C. Time changes use per-question differences. In the [saved offline report](../apps/web/public/benchmarks/development.json), C retried 29 of 40 questions, changed zero outputs and added a median of 15.006 ms. Corrective search stays off. Those timings describe the local fixture.
+The public Benchmarks page compares workflow A (hybrid search), B (grading) and C (one corrective retry). **Add grading** compares A to B. **Add retry** compares B to C. Time changes use per-question differences. In the [saved offline report](../../apps/web/public/benchmarks/development.json), C retried 29 of 40 questions, changed zero outputs and added a median of 15.006 ms. Corrective search stays off. Those timings describe the local fixture.
 
 - **Review coverage** distinguishes approved labels from audited outputs. A valid citation matches a saved span. A separate [human audit](phase-4.md) assesses claim support, required facts and correct refusals. A false refusal is an abstention on an approved answerable question.
 - **Recovery** counts earlier false refusals that became complete, supported answers. The denominator is all earlier false refusals. It requires full label approval and paired audits on every changed output. A dash means no measurement or no eligible cases. A zero indicates an observed count or rate.
