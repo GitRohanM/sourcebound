@@ -32,7 +32,7 @@ class Config(Strict):
     dataset: Digest
     code: Digest
     encoder: Literal["fixture-words-v3", "gemini-embedding-2", "gemini-embedding-001"]
-    generator: Literal["extractive-v1", "gemini-helium"]
+    generator: Literal["extractive-v1", "gemini-helium", "gemini-3.5-flash-lite"]
     grader: Literal["overlap-v1", "gemini-3.5-flash-lite"]
     retrieval_k: Literal[8] = 8
     selected_k: Literal[5] = 5
@@ -46,7 +46,7 @@ class Config(Strict):
 
     @property
     def live(self):
-        return self.generator == "gemini-helium"
+        return self.generator != "extractive-v1"
 
     @model_validator(mode="after")
     def matching_models(self) -> Self:
@@ -63,7 +63,7 @@ class Run(Strict):
     id: RunID
     commit: str = Field(pattern=r"^[a-f0-9]{40}$")
     dirty: bool
-    stage: Literal["pilot", "development", "heldout"]
+    stage: Literal["pilot", "development", "heldout", "recording"]
     config: Config
 
 

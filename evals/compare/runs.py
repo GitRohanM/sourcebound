@@ -21,6 +21,8 @@ from .trial import VARIANTS, Pair, Result, compare, run_one
 RUNS = ROOT / "data/comparisons"
 PUBLIC = ROOT / "apps/web/public/benchmarks"
 PILOT = ("D01", "D14", "D24", "D31", "D36")
+# Chosen before any live run. Eight answerable questions, then four with missing evidence.
+RECORDED = tuple(f"D{i:02}" for i in (1, 5, 8, 11, 14, 22, 25, 29, 31, 34, 36, 37))
 VERSIONED = (
     "apps/api/*.py",
     "ingestion/*.py",
@@ -98,9 +100,9 @@ def read_run(run_id):
 
 
 def choose(dev, stage):
-    if stage == "pilot":
+    if stage in ("pilot", "recording"):
         by_id = {c.id: c for c in dev.cases}
-        return [by_id[i] for i in PILOT]
+        return [by_id[i] for i in (PILOT if stage == "pilot" else RECORDED)]
     return dev.cases
 
 
@@ -123,7 +125,7 @@ def checkpoint(path, run, case, scope, raw=None):
     obj = load(path)
     if obj["binding"] != binding or obj["checksum"] != digest(binding, obj["result"]):
         raise ValueError(f"Stale or damaged checkpoint for {case.id}")
-    if run.stage == "heldout":
+    if run.stage in ("heldout", "recording"):
         result = Result.model_validate(obj["result"])
     else:
         result = Pair.model_validate(obj["result"])
@@ -237,7 +239,7 @@ def review(folder, cases, results, variants, approved_ids):
 
 
 def development_pairs(run, folder):
-    if run.stage == "heldout":
+    if run.stage in ("heldout", "recording"):
         raise ValueError("Only development checkpoints can be reviewed here")
     dev = load_development()
     if (
@@ -284,7 +286,7 @@ def approved_replay(run, folder, case_id, variant):
     if run.stage == "heldout":
         raise ValueError("Private replays are forbidden")
     dev = load_development()
-    if variant not in VARIANTS:
+    if variant not in (("B",) if run.stage == "recording" else VARIANTS):
         raise ValueError("Unknown variant")
     case = next((c for c in choose(dev, run.stage) if c.id == case_id), None)
     if not case:
@@ -292,7 +294,9 @@ def approved_replay(run, folder, case_id, variant):
     if case.id not in approved(dev, HERE / "reviews.json"):
         raise ValueError("Unapproved label")
     query, scope = inputs(case, read_pages(), run.config.encoder)
-    result = checkpoint(folder / (case.id + ".json"), run, case, scope).outcomes()[variant]
+    result = checkpoint(folder / (case.id + ".json"), run, case, scope)
+    if isinstance(result, Pair):
+        result = result.outcomes()[variant]
     audit = Audit.model_validate(load(folder / "audits.json")[case_id + "-" + variant])
     audit.check(case, result)
     if not audit.release_replay or not (

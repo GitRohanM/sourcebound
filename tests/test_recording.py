@@ -1,0 +1,266 @@
+"""Recorded answers use simulated replies. No key, database or network is needed."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from apps.api.contracts import Passage
+from apps.api.evidence import Answer, Draft, Grade, Part
+from apps.api.providers import Fixture, Quota, Settings
+from evals import recording, semantic
+from evals.compare import runs
+from evals.dataset import load_development
+from evals.frozen import read_pages
+from evals.recording import RECORDED
+from evals.scoring import ScopeLeak, trace
+from retrieval.encoders import PREFERRED, fixture
+from retrieval.indexes import INDEXES
+from scripts.live_session import KEY
+
+
+@pytest.fixture(scope="module")
+def material():
+    return load_development(), read_pages()
+
+
+@pytest.fixture
+def folders(tmp_path, monkeypatch):
+    for module in (runs, recording):
+        monkeypatch.setattr(module, "RUNS", tmp_path / "runs")
+    monkeypatch.setattr(recording, "SUMMARY", tmp_path / "public/recorded.json")
+    monkeypatch.setattr(recording, "REPLAYS", tmp_path / "replays")
+    monkeypatch.setattr(recording, "BOARD", tmp_path / "board.html")
+    return tmp_path
+
+
+def passage_row(p, url, rank, scope):
+    return Passage(
+        id=p.id,
+        revision=scope.revision,
+        source=p.source,
+        heading=p.heading,
+        anchor=p.anchor,
+        url=url,
+        text=p.body,
+        rank=rank,
+        attempt=1,
+        dense_rank=rank,
+        lexical_rank=None,
+        symbol_rank=None,
+        score=0.1,
+        matched=[],
+    )
+
+
+class Search:
+    """Return each question's own evidence from the saved pages."""
+
+    def __init__(self, dev, pages):
+        self.cases = {c.question: c for c in dev.cases}
+        self.pages = {p.source: p for p in pages}
+        self.pool = SimpleNamespace(open=self.nothing, close=self.nothing)
+
+    async def nothing(self):
+        pass
+
+    async def catalog(self):
+        return SimpleNamespace(revision=INDEXES[PREFERRED]), PREFERRED
+
+    async def retrieve(self, scope, query, text, attempt, model):
+        case = self.cases[query.question]
+        wanted = {f.section for f in case.facts} or {None}
+        rows = []
+        for source in scope.pages:
+            for p in self.pages[source].passages:
+                if (p.source, p.anchor) in wanted or (wanted == {None} and not rows):
+                    rows.append(passage_row(p, self.pages[source].url, len(rows) + 1, scope))
+        return rows[:8], "hybrid"
+
+
+class Model(Fixture):
+    mode = "live"
+
+    def __init__(self, cases, failing=()):
+        super().__init__()
+        self.cases, self.failing = cases, dict(failing)
+        self.models = []
+
+    async def grade(self, question, rows, gaps):
+        case = self.cases[question]
+        self.usage.calls += 2
+        if case.id in self.failing:
+            raise self.failing[case.id]
+        if case.expected != "answer":
+            return Grade(parts=[Part(topic=case.missing[0], evidence=[])])
+        spans = []
+        for fact in case.facts:
+            quote = fact.spans[0].quote
+            row = next(r for r in rows if quote in r.text)
+            start = row.text.index(quote)
+            spans.append(
+                {
+                    "passage_id": row.id,
+                    "start": start,
+                    "end": start + len(quote),
+                    "quote": quote,
+                }
+            )
+        return Grade.model_validate(
+            {"parts": [{"topic": f"part {i}", "evidence": [s]} for i, s in enumerate(spans)]}
+        )
+
+    async def generate(self, question, grade, *, fallback=False):
+        self.usage.calls += 1
+        facts = self.cases[question].facts
+        return Answer(claims=[Draft(text=f.claim, references=[i]) for i, f in enumerate(facts)])
+
+
+def session(material, monkeypatch, *, failing=(), max_calls=36):
+    dev, pages = material
+    search = Search(dev, pages)
+    monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
+    run, folder = recording.open_run(dev)
+    cfg = Settings(database_url="postgresql://unused", timeout=5)
+    outcome = asyncio.run(
+        recording.record(
+            cfg,
+            run,
+            folder,
+            dev,
+            pages,
+            max_calls=max_calls,
+            pause=0,
+            model=lambda: Model(search.cases, failing),
+        )
+    )
+    return outcome, run, folder
+
+
+def decisions(run, folder, material, *, wrong=()):
+    cases, found = recording.results(run, folder, *material)
+    rows = []
+    for case, result in zip(cases, found, strict=True):
+        if result.outcome == "error":
+            continue
+        good = case.id not in wrong
+        rows.append(
+            {
+                "id": case.id,
+                "fingerprint": runs.blank_audit(case, result)["fingerprint"],
+                "supported": [good] * len(result.claims),
+                "facts": [result.outcome == "answered"] * len(case.facts),
+                "correct_refusal": good if result.outcome == "abstained" else None,
+            }
+        )
+    path = folder.parent.parent / "reviews.json"
+    path.write_text(
+        json.dumps({"format": "sourcebound-recorded-v1", "run": run.id, "decisions": rows})
+    )
+    return path
+
+
+def test_the_list_is_fixed_and_balanced(material):
+    cases = runs.choose(material[0], "recording")
+    assert tuple(c.id for c in cases) == RECORDED and len(set(RECORDED)) == 12
+    assert [c.expected == "answer" for c in cases] == [True] * 8 + [False] * 4
+
+
+def test_limits_and_quota_pause_without_repeating_finished_questions(
+    material, folders, monkeypatch
+):
+    outcome, run, folder = session(material, monkeypatch, max_calls=7)
+    assert outcome == "limit" and len(recording.pending(run, folder, material[0])) == 10
+    before = {p.name: p.read_bytes() for p in folder.glob("D*.json")}
+    outcome, again, _ = session(material, monkeypatch, failing={"D11": Quota()})
+    assert outcome == "quota" and again.id == run.id
+    assert recording.pending(run, folder, material[0])[0].id == "D11"
+    assert session(material, monkeypatch)[0] == "complete"
+    assert all((folder / name).read_bytes() == data for name, data in before.items())
+    # A finished recording is never run again to look for a better score.
+    outcome, same, _ = session(material, monkeypatch, failing={i: Quota() for i in RECORDED})
+    assert outcome == "complete" and same.id == run.id
+
+
+def test_failures_and_rejected_answers_count_against_the_public_score(
+    material, folders, monkeypatch
+):
+    _, run, folder = session(material, monkeypatch, failing={"D22": RuntimeError("private")})
+    with pytest.raises(ValueError, match="Review every recorded answer first"):
+        recording.publish(run, folder, *material)
+    source = decisions(run, folder, material, wrong=("D05", "D36"))
+    recording.import_reviews(run, folder, *material, source, "tester")
+    summary = recording.publish(run, folder, *material)
+    assert (summary.answered, summary.declined, summary.errors) == (6, 3, 1)
+    assert not {"D05", "D22", "D36"} & set(summary.correct)
+    names = {p.name for p in recording.REPLAYS.iterdir()}
+    assert names == {i + "-B.json" for i in summary.correct}
+    recording.validate_public()
+    (recording.REPLAYS / "D01-B.json").unlink()
+    with pytest.raises(ValueError, match="disagree"):
+        recording.validate_public()
+
+
+def test_reviews_for_another_run_or_changed_answer_are_rejected(material, folders, monkeypatch):
+    _, run, folder = session(material, monkeypatch)
+    source = decisions(run, folder, material)
+    data = json.loads(source.read_text())
+    for change in (
+        {"run": "f" * 32},
+        {"decisions": data["decisions"] + data["decisions"][:1]},
+        {"decisions": [{**data["decisions"][0], "fingerprint": "0" * 64}]},
+    ):
+        source.write_text(json.dumps({**data, **change}))
+        with pytest.raises(ValueError):
+            recording.import_reviews(run, folder, *material, source, "tester")
+    source.write_text(json.dumps({**data, "score": 12}))
+    with pytest.raises(ValidationError):
+        recording.import_reviews(run, folder, *material, source, "tester")
+
+
+def test_review_page_embeds_answers_without_preselected_judgments(material, folders, monkeypatch):
+    _, run, folder = session(material, monkeypatch)
+    page = recording.board(run, folder, *material).read_text(encoding="utf8")
+    data = page.split('type="application/json">', 1)[1].split("</script>", 1)[0]
+    rows = json.loads(data)["rows"]
+    assert [r["id"] for r in rows] == list(RECORDED)
+    assert not {"supported", "correct_refusal", "reviewer"} & rows[0].keys()
+    assert rows[0]["claims"][0]["quotes"][0]["quote"] and "/*DATA*/" not in page
+
+
+def test_saved_vectors_keep_database_precision_and_match_their_questions(material, monkeypatch):
+    values = fixture("streaming response class")
+    restored = semantic.unpack(semantic.pack(values))
+    assert semantic.pack(restored) == semantic.pack(values)
+    assert max(abs(a - b) for a, b in zip(values, restored, strict=True)) < 1e-7
+    documents, queries = semantic.inputs(*material)
+    assert (len(documents), len(queries)) == (249, 40)
+    vectors = {key: semantic.pack(values) for key in documents.keys() | queries.keys()}
+    bundle = {
+        "encoder": PREFERRED,
+        "revision": INDEXES[PREFERRED],
+        "vectors": vectors,
+        "checksum": semantic.digest(vectors),
+    }
+    expected = documents.keys() | queries.keys()
+    assert (
+        len(semantic.SavedEncoder(bundle, expected).embed(list(queries.values())[:2], query=True))
+        == 2
+    )
+    for broken in ({"revision": "0" * 64}, {"checksum": "0" * 64}, {"vectors": {}}):
+        with pytest.raises(ValueError, match="do not match"):
+            semantic.SavedEncoder({**bundle, **broken}, expected)
+
+
+def test_scores_reject_rows_from_the_other_index(material):
+    case = material[0].cases[0]
+    row = {"revision": INDEXES["fixture-words-v3"], "source": "path-params"}
+    with pytest.raises(ScopeLeak):
+        trace(case, "hybrid", [row], [], INDEXES[PREFERRED])
+
+
+@pytest.mark.parametrize("value", ["", "short", "has a space " * 4, "x" * 200, 'quote"' * 8])
+def test_key_window_rejects_text_that_is_not_a_key(value):
+    assert not KEY.fullmatch(value)
