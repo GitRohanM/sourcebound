@@ -11,7 +11,7 @@ import { Switcher } from "@/components/ui/tabs";
 import { ask, StreamUnavailable } from "@/lib/client";
 import { conversation, history, type Entry } from "@/lib/conversation";
 import { startTurn, type TurnState } from "@/lib/events";
-import { pageTitle, prompt, replay, twoPages } from "@/lib/replay";
+import { groupExamples, origins, pageTitle, prompt, replay, twoPages, type Example } from "@/lib/replay";
 
 const initial: Entry = { key: 0, turn: replay("both").turn };
 const modes = [["replay", "Replay"], ["live", "Live"]] as const;
@@ -35,26 +35,27 @@ function ConnectionWait() {
     : "Checking the service before loading pages. This uses no AI calls."}</p>;
 }
 
-function Response({ entry, live, released, readCode }: {
-  entry: Entry; live: boolean; released?: string; readCode?: () => string;
+function Response({ entry, live, scripted = false, readCode }: {
+  entry: Entry; live: boolean; scripted?: boolean; readCode?: () => string;
 }) {
   const { turn } = entry;
   return <article className="turn" aria-label={live ? "Live turn" : "Recorded turn"}>
     <div className="flex items-center gap-2 text-sm font-semibold text-brand">
       {live ? <Bot size={18} /> : <CirclePlay size={18} />}
       {live ? turn.mode === "fixture" ? "Live API · fixture response" : "Live API" :
-        released ? "Replay · development " + released : "Replay · offline fixture"}
+        origins(turn, scripted)}
     </div>
     <h2>{turn.query.question}</h2>
     <p className="scope">{turn.query.document_ids?.map(pageTitle).join(" · ")} · {turn.query.expected_revision.slice(0, 12)}</p>
-    <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} />
+    <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} recorded={!live} />
     {readCode && turn.mode === "live" && typeof turn.terminal === "object" && turn.terminal.type === "done" &&
       <Feedback id={turn.id} cited={turn.claims.length > 0} readCode={readCode} />}
   </article>;
 }
 
-export default function Chat({ examples }: { examples: { name: string; turn: TurnState }[] }) {
-  const [example, setExample] = useState("");
+export default function Chat({ examples }: { examples: Example[] }) {
+  const groups = groupExamples(examples);
+  const [example, setExample] = useState(groups[0]?.items[0]?.name ?? "");
   const released = examples.find(item => item.name === example);
   const { live, select } = useMode();
   const { data, message, retry, refresh, pilot, feedback, connecting } = useDocuments(live);
@@ -113,7 +114,7 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     if (!scrollRequested.current) return;
     thread.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     scrollRequested.current = false;
-  }, [entries.length, recordings.length]);
+  }, [entries.length, recordings.length, example]);
 
   async function send() {
     if (request.current || !data || !selected.length || !question.trim()) return;
@@ -154,17 +155,24 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
     }
   }
 
+  function pick(name: string) {
+    setExample(name);
+    scrollRequested.current = true;
+  }
+
   function repeat() {
     const next = replay(both ? "both" : "streaming").turn;
     scrollRequested.current = true;
     setRecordings(prior => [...prior, { key: prior.length, turn: next }]);
   }
 
-  return <Switcher label="Chat mode" options={modes} value={live ? "live" : "replay"}
-      heading={<h1>Chat</h1>} onChange={changeMode}>
+  return <Switcher label="Demo mode" options={origin ? modes : modes.slice(0, 1)} value={live ? "live" : "replay"}
+      heading={<h1>Demo</h1>} onChange={changeMode}>
+    {!live && <p className="intro">These are saved responses, so nothing here calls an AI model.
+      Open a numbered citation to read the exact passage behind a claim.</p>}
     <div className="chat-layout">
       <aside className="picker">
-        <h2><FileText size={20} /> Selected pages</h2>
+        {(live || !groups.length) && <h2><FileText size={20} /> Selected pages</h2>}
         {live ? <>
           {data && <>
             <div className="flex justify-between items-center gap-3">
@@ -186,16 +194,23 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
           </>}
           {!data && <p>Live pages load when the API is ready.</p>}
         </> : <>
-          {examples.length > 0 && <label>Recording
-            <select value={example} onChange={event => setExample(event.target.value)}>
-              <option value="">Two-page example</option>
-              {examples.map(item => <option key={item.name}>{item.name}</option>)}
-            </select>
-          </label>}
-          {released ? <p>{released.turn.query.document_ids?.map(pageTitle).join(" · ")}</p> : <>
+          {groups.length > 0 && <div className="questions">
+            {[...groups.map(group => ({ title: group.title, items: group.items.map(item =>
+              ({ name: item.name, text: item.turn.query.question })) })),
+              { title: "Scripted", items: [{ name: "", text: "See what changes when you remove a page" }] },
+            ].map(group => <section key={group.title} aria-label={group.title}>
+              <h2>{group.title}</h2>
+              <ul>{group.items.map(item => <li key={item.name}>
+                <button type="button" aria-current={item.name === example || undefined}
+                  onClick={() => pick(item.name)}>{item.text}</button>
+              </li>)}</ul>
+            </section>)}
+          </div>}
+          {!released && <>
           <label><input type="checkbox" checked disabled />Server-Sent Events (SSE)</label>
           <label><input type="checkbox" checked={both} onChange={e => setBoth(e.target.checked)} />Handling Errors</label>
-          <p className="my-4 text-sm">Remove Handling Errors and replay the question to see what changes.</p>
+          <p className="my-4 text-sm">Remove Handling Errors and replay the question to see what changes.
+            These replies are hand-written. Their passages and citations come from the saved docs.</p>
           <Button onClick={repeat}><CirclePlay /> Replay question</Button>
           </>}
         </>}
@@ -228,8 +243,8 @@ export default function Chat({ examples }: { examples: { name: string; turn: Tur
           <Button variant="outline" onClick={() => setQuestion(prompt)}>Use example question</Button>
         </div>)}
         <div className="turns" ref={thread} aria-live="polite">
-          {!live && released ? <Response entry={{ key: 0, turn: released.turn }} live={false} released={released.name} /> :
-            (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live}
+          {!live && released ? <Response key={example} entry={{ key: 0, turn: released.turn }} live={false} /> :
+            (live ? entries : recordings).map(entry => <Response key={entry.key} entry={entry} live={live} scripted
               readCode={live && pilot && feedback ? () => access.current?.value.trim() ?? "" : undefined} />)}
         </div>
         {live && !data && <div className="empty">

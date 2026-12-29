@@ -72,7 +72,7 @@ const stages = {
   correct: "Searching for missing evidence", generate: "Writing the answer and checking citations",
 };
 
-function notice(turn: TurnState, failure: Entry["failure"]) {
+function notice(turn: TurnState, failure: Entry["failure"], recorded: boolean) {
   if (failure === "access") return "The access code was rejected. Check the code and submit again.";
   if (failure === "stale") return "The collection changed. Refresh the page list and select your sources again.";
   if (failure === "quota") return "The service reached its request limit. Wait a minute or switch to Replay.";
@@ -105,17 +105,18 @@ function notice(turn: TurnState, failure: Entry["failure"]) {
     };
     return "Service error. " + detail[end.code] + (end.incomplete ? " This response is incomplete." : "");
   }
-  if (end?.outcome === "abstained" && turn.mode === "live" && turn.query.document_ids?.length) {
+  if (end?.outcome === "abstained" && turn.mode === "live" && !recorded && turn.query.document_ids?.length) {
     return end.message + " Check your selection or narrow the question to what these pages cover.";
   }
   return end?.message;
 }
 
-export function Answer({ turn, elapsed, failure }: Pick<Entry, "turn" | "elapsed" | "failure">) {
+export function Answer({ turn, elapsed, failure, recorded = false }:
+  Pick<Entry, "turn" | "elapsed" | "failure"> & { recorded?: boolean }) {
   const end = turn.terminal;
   const outcome = typeof end === "object" && end.type === "done" ? end.outcome : undefined;
   const quotes = typeof end === "object" && end.type === "error" ? end.excerpts : undefined;
-  const message = notice(turn, failure);
+  const message = notice(turn, failure, recorded);
   return <div className="answer">
     {turn.claims.map(claim => <div key={claim.seq} className="claim">
       <ClaimText text={claim.text} />

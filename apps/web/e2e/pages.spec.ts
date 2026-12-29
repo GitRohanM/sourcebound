@@ -27,7 +27,13 @@ test("all six static routes work without external traffic", async ({ page, baseU
     const response = await page.goto(route ? "/" + route + "/" : "/");
     expect(response?.status()).toBe(200);
     await expect(page.locator("h1")).toBeVisible();
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Source code" }))
+      .toHaveAttribute("href", "https://github.com/GitRohanM/sourcebound");
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "GitRohanM" }))
+      .toHaveAttribute("href", "https://github.com/GitRohanM");
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /^https:.+opengraph-image\.png/);
     if (route === "benchmarks") {
+      await page.getByText("Response time by method").click();
       await expect(page.getByText("Time to final event", { exact: false })).toBeVisible();
       await expect(page.locator(".recharts-bar").first()).toBeVisible();
     }
@@ -47,24 +53,20 @@ test("all six static routes work without external traffic", async ({ page, baseU
     if (route === "benchmarks") {
       const stats = page.locator(".pair-stats");
       const quality = page.getByRole("region", { name: "Answer quality" });
-      await expect(quality.getByRole("progressbar", { name: "Labels approved" })).toHaveAttribute("value", String(report.approved_labels));
-      await expect(quality.getByRole("progressbar", { name: "Outputs audited" })).toHaveAttribute("max", String(report.cases * 3));
-      await expect(quality.getByRole("rowheader", { name: "Supported claims" })).toBeVisible();
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
-      if (!report.approved_labels) {
-        await expect(quality.getByLabel("No measurement")).toHaveCount(15);
-        await expect(stats.getByText("Answers recovered").locator("..")).toContainText("—");
-        await expect(page.getByText(/Answer quality is pending/)).toBeVisible();
+      if (!report.variants.A.audited) {
+        await expect(quality).toHaveCount(0);
+        await expect(stats.getByText("Answers recovered")).toHaveCount(0);
+        await expect(page.getByText(/isn’t measured yet/)).toBeVisible();
       }
+      await expect(page.getByText(/^(—|Pending)$/)).toHaveCount(0);
       await page.getByRole("tab", { name: "Add grading" }).click();
       await expect(stats).toContainText(report.comparisons.A_to_B.changed + " / " + report.cases);
-      for (const name of ["Vector", "Keyword", "Hybrid"]) {
-        await expect(page.getByRole("rowheader", { name, exact: true })).toBeVisible();
-      }
+      await expect(page.getByRole("heading", { name: "Search stays inside the pages you pick" })).toBeVisible();
+      await page.getByText("Outcomes and usage by method").click();
       await page.getByRole("tab", { name: "Method C" }).click();
       await expect(page.getByText("Abstentions").locator("..")).toContainText(String(report.variants.C.abstained));
-      await page.getByRole("tab", { name: "Held out" }).click();
-      await expect(page.getByRole("status")).toContainText("No matching held-out");
+      await expect(page.getByRole("tab", { name: "Held out" })).toHaveCount(0);
     }
   }
   expect(external).toEqual([]);
@@ -136,11 +138,12 @@ test("internal navigation keeps the chosen mode and loads exported route data", 
   await page.getByRole("link", { name: "Ask live" }).click();
   await expect(page.getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("status")).toContainText("unavailable");
-  for (const name of ["Sources", "Benchmarks", "Architecture", "About", "Home"]) {
+  for (const name of ["Demo", "Sources", "Benchmarks", "Architecture", "About", "Home"]) {
     const menu = page.getByRole("button", { name: "Menu" });
     if (await menu.isVisible()) await menu.click();
     await page.getByRole("navigation").getByRole("link", { name }).click();
     await expect(page.locator("h1")).toContainText(name === "Home" ? "Ask FastAPI" : name);
+    if (name === "Demo") await expect(page.getByRole("tab", { name: "Live" })).toHaveAttribute("aria-selected", "true");
   }
   expect(missing).toEqual([]);
 });
@@ -152,6 +155,7 @@ test("reports from a different revision are withheld", async ({ page }) => {
   await page.goto("/benchmarks/");
   await expect(page.getByRole("status")).toContainText("No valid development report");
   await expect(page.getByText(/Time to final event/)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Search stays inside the pages you pick" })).toBeVisible();
 });
 
 test("live Markdown cannot load images, inject HTML or create external citation links", { tag: "@live" }, async ({ page, baseURL }) => {
@@ -485,7 +489,7 @@ for (const [outcome, message] of [
 }
 
 if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
-  test("signed-out replay cannot submit questions even when Live is selected", async ({ page, baseURL }) => {
+  test("public site has no live mode and sends no requests off the page", async ({ page, baseURL }) => {
     const unexpected: string[] = [];
     await page.route("**/*", route => {
       const request = route.request();
@@ -497,15 +501,18 @@ if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
     });
     await page.goto("/");
     await expect(page.getByRole("link", { name: "Ask live" })).toHaveCount(0);
-    await page.getByRole("link", { name: "Open replay" }).click();
-    await page.getByRole("tab", { name: "Live" }).click();
-    await expect(page.getByRole("status")).toContainText("unavailable in this build");
+    await page.getByRole("link", { name: "Try the demo" }).click();
+    await expect(page.locator("h1")).toHaveText("Demo");
+    await expect(page.getByText("Scripted example")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Live" })).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
+    await page.goto("/sources/");
+    await expect(page.getByRole("tab", { name: "Live" })).toHaveCount(0);
     expect(unexpected).toEqual([]);
   });
 }
 
-test("unavailable API leaves the recorded example usable", async ({ page }) => {
+test("unavailable API leaves the recorded example usable", { tag: "@live" }, async ({ page }) => {
   await page.route(api + "/**", route => route.abort());
   await page.goto("/chat/");
   await page.getByRole("tab", { name: "Live" }).click();

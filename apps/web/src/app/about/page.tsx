@@ -1,32 +1,58 @@
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { CodeXml, ExternalLink } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { repository } from "@/lib/site";
 
 export const metadata = { title: "About" };
 
 export default function Page() {
   return <article className="frame work prose">
     <h1>About Sourcebound</h1>
-    <p className="intro">Sourcebound answers questions about the English FastAPI tutorial. You choose the pages, and each citation opens the text saved when the answer was created.</p>
-    <h2>How it finds evidence</h2>
-    <p>PostgreSQL combines vector similarity, keyword search and exact symbol matching. Each branch filters by page and revision before picking candidates. The grader checks whether those passages cover every part of your question.</p>
-    <p>Try <Link href="/">the recorded example on the home page</Link> with both pages selected. Open the citations for <code>EventSourceResponse</code> and <code>RequestValidationError</code>. Then choose <strong>Streaming only</strong>. The remaining page explains streaming, but it cannot establish which exception handles invalid input. Sourcebound declines the combined question.</p>
-    <h2>Does a second search help?</h2>
-    <p>In the <Link href="/benchmarks/">first offline comparison</Link>, a second search ran on 29 of 40 questions and changed none of the decisions to answer or abstain. The median increase across all 40 questions was 15 milliseconds. We leave it off by default. The <Link href="/architecture/">recorded walkthrough</Link> shows how it works.</p>
-    <h2>What can go wrong?</h2>
-    <p>A quote can be genuine and still fail to support a claim. Compare each answer with its saved passage. Today’s documentation may have changed since the snapshot.</p>
-    <p>In the private beta, a timeout while writing an answer can leave you with exact quotes from the selected pages. Open each quote in context. If the evidence check itself timed out, the retrieved passages may be unrelated. Check your allowance before trying again.</p>
-    <h2>What stays local?</h2>
-    <p>Replay runs in the browser with recorded fixture responses. Live mode sends the question, selected pages and up to four compatible previous questions to the configured API. It may use external model providers. The conversation stays in memory and clears on reload.</p>
-    <h2>Reproduce the comparison</h2>
-    <p>From a checkout with the fixture index published and a restricted API database login configured, run the pilot. Replace PILOT_ID with the run ID it prints.</p>
-    <pre className="passage"><code>{[
-      "uv sync --locked --all-extras",
-      "uv run python -m evals.compare pilot",
-      "uv run python -m evals.compare development --pilot PILOT_ID",
-      "uv run python -m evals.compare validate",
-    ].join("\n")}</code></pre>
-    <p>The fixture measures workflow behavior and local latency. Accuracy still needs human review. Run <code>uv run --locked --offline python -m evals.review</code> and open <code>data/review-session.html</code> to check the 40 development cases against the saved sources. See <code>docs/launch-6.md</code> to record decisions and reproduce the retrieval scores.</p>
+    <p className="intro">Sourcebound answers questions about FastAPI, shows the exact passage behind each claim,
+      and declines when the pages you picked don’t support an answer.</p>
+    <p>It’s built with Python, FastAPI, LangGraph, PostgreSQL with pgvector, Gemini and Next.js.</p>
+    <div className="actions">
+      <Button asChild><a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code</a></Button>
+      <Button asChild variant="outline"><Link href="/chat/">Try the demo</Link></Button>
+    </div>
+
+    <h2>The problem</h2>
+    <p>An AI answer can sound certain while leaving out the part it couldn’t find. A citation can look right and
+      still point at text that says something else. I wanted a reader to be able to catch both.</p>
+
+    <h2>What I decided</h2>
+    <h3>The server checks every quote</h3>
+    <p>Gemini chooses which lines support an answer, but it never supplies the quote. The server looks up the saved
+      text and checks its page, version and exact position. If anything doesn’t match, no answer is sent.</p>
+    <h3>Pages are filtered before ranking</h3>
+    <p>Search only looks inside the pages you picked, so a better match elsewhere can’t slip in. One test removes
+      that filter on purpose to prove a leak would be caught.</p>
+    <h3>Three kinds of search work together</h3>
+    <p>Search by meaning finds passages that use different words. Keyword search and exact name matching
+      catch identifiers such as <code>response_model</code>. Their rankings are combined into one list.</p>
+    <h3>A missing part stops the answer</h3>
+    <p>If a question has two parts and the pages cover only one, Sourcebound names the gap instead of answering
+      half. You can <Link href="/chat/">see this in the demo</Link> by removing a page.</p>
+
+    <h2>What didn’t work</h2>
+    <h3>Searching a second time</h3>
+    <p>I expected a second search to fill gaps left by the first. In an offline test it ran on 29 of 40 questions,
+      changed none of the results and added about 15 milliseconds. I left it off.
+      The <Link href="/benchmarks/">benchmarks</Link> show the numbers.</p>
+    <h3>Asking the model to copy quotes</h3>
+    <p>At first Gemini had to copy each quote word for word. In testing, a phrase that appeared twice in a passage was
+      enough to reject the whole reply, even when the evidence was good. Now it picks numbered lines and the server
+      fetches the text.</p>
+
+    <h2>What’s next</h2>
+    <p>I still need to measure how good the live answers are. That means recording Gemini’s answers to a fixed set of
+      questions, checking each one by hand and publishing the full score, including the failures.</p>
+
+    <h2>Limits</h2>
+    <p>This site replays saved responses and never calls an AI model. The live version is private. The docs are a
+      saved copy of 20 FastAPI tutorial pages, so today’s pages may differ. A quote can also be real and still not
+      prove a claim, so open the citation and judge for yourself.</p>
     <a className="link" href="https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde"
-      target="_blank" rel="noreferrer">Pinned FastAPI source <ExternalLink size={16} /></a>
+      target="_blank" rel="noreferrer">The FastAPI version used here <ExternalLink size={16} /></a>
   </article>;
 }

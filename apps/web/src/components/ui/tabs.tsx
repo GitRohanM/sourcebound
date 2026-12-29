@@ -12,6 +12,8 @@ export function Switcher<T extends string>({ label, options, value, onChange, he
   value: T;
   onChange: (value: T) => void;
 }) {
+  // A single choice needs no control. The public build has no live mode to switch to.
+  if (options.length === 1) return <>{heading && <div className={bar}>{heading}</div>}{children}</>;
   return <Tabs.Root value={value} activationMode="manual" onValueChange={key => onChange(key as T)}>
     <div className={bar}>
       {heading}
