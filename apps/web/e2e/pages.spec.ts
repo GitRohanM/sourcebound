@@ -80,7 +80,6 @@ test("all six static routes work without external traffic", async ({ page, baseU
       await page.getByText("Outcomes and usage by method").click();
       await page.getByRole("tab", { name: "Method C" }).click();
       await expect(page.getByText("Abstentions").locator("..")).toContainText(String(report.variants.C.abstained));
-      await expect(page.getByRole("tab", { name: "Held out" })).toHaveCount(0);
     }
   }
   expect(external).toEqual([]);

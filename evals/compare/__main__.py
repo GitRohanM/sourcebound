@@ -87,8 +87,7 @@ def validate():
     dev = load_development()
     public = Report.model_validate(load(PUBLIC / "development.json"))
     if (
-        public.split != "development"
-        or public.run.config.split_id != verify_manifest(dev)["split_id"]
+        public.run.config.split_id != verify_manifest(dev)["split_id"]
         or dev.revision != INDEXES[FIXTURE]
         or public.run.config.dataset != dev.fingerprint
     ):
@@ -96,18 +95,7 @@ def validate():
     labels = approved(dev, HERE / "reviews.json")
     if public.approved_labels != sum(c.id in labels for c in choose(dev, public.run.stage)):
         raise ValueError("Report label count is stale")
-    final = PUBLIC / "final.json"
-    if final.exists():
-        sealed = Report.model_validate(load(final))
-        if (
-            public.run.stage != "development"
-            or public != Report.model_validate(load(HERE / "frozen-decision.json"))
-            or sealed.run.config != public.run.config
-            or sealed.decision != public.decision
-            or sealed.split != "heldout"
-        ):
-            raise ValueError("Held-out report does not match the frozen configuration")
-    if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", final, PUBLIC / "recorded.json"}:
+    if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", PUBLIC / "recorded.json"}:
         raise ValueError("Unexpected public benchmark file")
     from evals.recording import validate_public
 
@@ -136,22 +124,9 @@ def main():
     bundle.add_argument("case_id")
     bundle.add_argument("variant", choices=VARIANTS)
     commands.add_parser("validate")
-    commands.add_parser("freeze").add_argument("run_id")
-    for name in ("heldout", "final"):
-        sub = commands.add_parser(name)
-        sub.add_argument("--private", type=Path, required=True)
-        if name == "heldout":
-            sub.add_argument("--live", action="store_true", required=True)
-        else:
-            sub.add_argument("--publish", action="store_true")
     args = parser.parse_args()
     if args.command == "validate":
         return validate()
-    if args.command in ("freeze", "heldout", "final"):
-        from .sealed import process
-
-        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-            return runner.run(process(args))
     if args.command in ("report", "replay"):
         run, folder = read_run(args.run_id)
         report = development_report(run, folder)

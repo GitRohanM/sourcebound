@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { compatible, developmentReport, finalReport, recovery, reviewProgress, type Development, type Final } from "@/lib/benchmark";
+import { developmentReport, recovery, reviewProgress, type Development } from "@/lib/benchmark";
 import { Switcher } from "@/components/ui/tabs";
 
 const Chart = dynamic(() => import("./chart"), { ssr: false });
@@ -69,45 +69,27 @@ function Comparison({ report }: { report: Development }) {
   </>;
 }
 
-async function load(file: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch("/benchmarks/" + file + ".json", { signal, redirect: "error" });
-  if (!response.ok) throw new Error("Report unavailable");
-  return response.json();
-}
-
-export default function Dashboard({ hasFinal, methods, children, split: population }: {
-  hasFinal: boolean; methods: Methods; children: ReactNode; split: ReactNode;
+export default function Dashboard({ methods, children, population }: {
+  methods: Methods; children: ReactNode; population: ReactNode;
 }) {
-  const [split, choose] = useState<"development" | "heldout">("development");
-  const [dev, setDev] = useState<Development | null>();
-  const [final, setFinal] = useState<Final | null | undefined>(hasFinal ? undefined : null);
+  const [report, setReport] = useState<Development | null>();
   useEffect(() => {
-    // Local static files only. A missing final report must leave development usable.
+    // A local static file only. If it's missing or invalid, the rest of the page still works.
     const request = new AbortController();
-    load("development", request.signal).then(json => {
-      const current = developmentReport.parse(json);
-      setDev(current);
-      if (hasFinal) load("final", request.signal).then(data => {
-        const result = finalReport.parse(data);
-        setFinal(compatible(current, result) ? result : null);
-      }).catch(() => { if (!request.signal.aborted) setFinal(null); });
-    }).catch(() => { if (!request.signal.aborted) { setDev(null); setFinal(null); } });
+    fetch("/benchmarks/development.json", { signal: request.signal, redirect: "error" })
+      .then(response => { if (!response.ok) throw new Error("Report unavailable"); return response.json(); })
+      .then(json => setReport(developmentReport.parse(json)))
+      .catch(() => { if (!request.signal.aborted) setReport(null); });
     return () => request.abort();
-  }, [hasFinal]);
+  }, []);
 
-  const report = split === "development" ? dev : final;
-  return <Switcher label="Benchmark split" options={hasFinal ? splits : splits.slice(0, 1)}
-      bar="mt-7" value={split} onChange={choose}>
-    {report === undefined ? <p role="status" className="my-8">Loading saved measurements…</p> :
-      !report ? <p role="status" className="notice">{split === "heldout"
-        ? "No matching held-out report has been published. The 20 questions are reserved for final testing."
-        : "No valid development report is available for this snapshot."}</p> :
-        <Results key={split} report={report} methods={methods} population={population}>{children}</Results>}
-    {!report && children}
-  </Switcher>;
+  if (report) return <Results report={report} methods={methods} population={population}>{children}</Results>;
+  return <>
+    {report === null ? <p role="status" className="notice">No valid development report is available for this snapshot.</p>
+      : <p role="status" className="my-8">Loading saved measurements…</p>}
+    {children}
+  </>;
 }
-
-const splits = [["development", "Development"], ["heldout", "Held out"]] as const;
 
 const qualityRows = [
   ["Valid citations", "valid_citations"],
@@ -117,7 +99,7 @@ const qualityRows = [
   ["False refusals", "false_refusals"],
 ] as const;
 
-function Quality({ report }: { report: Development | Final }) {
+function Quality({ report }: { report: Development }) {
   const { outputs, audited, complete } = reviewProgress(report);
   const variants = Object.entries(report.variants);
   const rows = qualityRows.filter(([, field]) => variants.some(([, m]) => m.scores?.[field]?.total));
@@ -159,7 +141,7 @@ function Quality({ report }: { report: Development | Final }) {
     <details><summary>What counts as a correct answer?</summary>
       <p>Exact quotes establish citation validity. Reviewers check whether those quotes support each claim and whether the answer includes every required fact.</p>
       <p className="mt-2">Correct refusals use audited questions with missing evidence. False refusals count approved, answerable questions the assistant declined. Lower is better for false refusals.</p>
-      {report.split === "development" && <p className="mt-2">Each question contributes an output for A, B and C. When B and C share a result, one judgment counts toward both methods.</p>}
+      <p className="mt-2">Each question contributes an output for A, B and C. When B and C share a result, one judgment counts toward both methods.</p>
     </details>
   </section>;
 }
@@ -184,21 +166,20 @@ function Retrieval({ methods }: { methods: Methods }) {
 }
 
 function Results({ report, methods, population, children }: {
-  report: Development | Final; methods: Methods; population: ReactNode; children: ReactNode;
+  report: Development; methods: Methods; population: ReactNode; children: ReactNode;
 }) {
   const { run, cases, variants } = report;
   const offline = run.config.generator === "extractive-v1";
   const keys = Object.keys(variants) as Variant[];
-  const [variant, select] = useState<Variant>(keys.includes("B") ? "B" : "C");
-  const measures = variants as Partial<Development["variants"]>;
-  const metric = measures[variant]!;
+  const [variant, select] = useState<Variant>("B");
+  const metric = variants[variant];
   const rows = keys.map(key => ({
-    name: key, first: measures[key]!.terminal_ms.p50, second: measures[key]!.terminal_ms.p95,
+    name: key, first: variants[key].terminal_ms.p50, second: variants[key].terminal_ms.p95,
   }));
-  const rescued = report.split === "development" ? recovery(report, "B_to_C") : null;
+  const rescued = recovery(report, "B_to_C");
   return <>
-    {report.split === "development" && methods.length > 0 && <Retrieval methods={methods} />}
-    {report.split === "development" && <section>
+    <Retrieval methods={methods} />
+    <section>
       <h2>{report.decision.retry ? "When a second search helps" : "A second search didn’t help"}</h2>
       <p>If the first search missed part of a question, the app could search once more for just that part.
         It did so on {report.variants.C.retries} of {cases} questions and
@@ -209,7 +190,7 @@ function Results({ report, methods, population, children }: {
       {offline && <p className="mt-3">This one was an offline test. Simple text matching stood in for Gemini, so it
         shows how the step behaves, not how good Gemini’s answers are.</p>}
       <Comparison report={report} />
-    </section>}
+    </section>
     {children}
     <Quality report={report} />
     <section>
@@ -222,7 +203,7 @@ function Results({ report, methods, population, children }: {
           <caption>Time to final event · {cases} samples per method</caption>
           <thead><tr><th scope="col">Method</th><th scope="col">Retries</th><th scope="col">Median</th><th scope="col">p95</th></tr></thead>
           <tbody>{keys.map(key => {
-            const m = measures[key]!;
+            const m = variants[key];
             return <tr key={key}><th scope="row">{key} · {names[key]}</th><td>{m.retries}</td>
               <td>{ms(m.terminal_ms.p50)}</td><td>{ms(m.terminal_ms.p95)}</td></tr>;
           })}</tbody>
@@ -247,7 +228,7 @@ function Results({ report, methods, population, children }: {
       <p className="my-4 text-sm">{offline ? "Offline test" : "Saved provider run"}{run.stage === "pilot" && " pilot"}
         {" · "}{run.config.timing} connections · Docs snapshot <code>{run.config.corpus.slice(0, 12)}</code>
         {" · "}Run <code>{run.id.slice(0, 12)}</code> · Commit <code>{run.commit.slice(0, 10)}</code>{run.dirty && " with local changes"}</p>
-      <a className="link" href={report.split === "development" ? "/benchmarks/development.json" : "/benchmarks/final.json"} download>
+      <a className="link" href="/benchmarks/development.json" download>
         <Download size={16} /> Download report (JSON)</a>
     </section>
   </>;
