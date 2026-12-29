@@ -59,7 +59,7 @@ with an identifier suitable for the repository. Run the command from the reposit
 <button type="button" class="next">Next undecided</button>
 <a href="#export">Back to export</a></fieldset>"""
         cards.append(f"""
-<details class="{decision}" data-case="{case.id}" data-kind="{case.kind}" data-fingerprint="{case.fingerprint}">
+<details id="case-{case.id}" class="{decision}" data-case="{case.id}" data-kind="{case.kind}" data-fingerprint="{case.fingerprint}">
 <summary><span>{case.id} · {case.kind} · {escape(case.family)}</span>
 <em>{decision.title()}</em><strong>{escape(case.question)}</strong></summary>
 <div><h3>Expected outcome · {case.expected}</h3>

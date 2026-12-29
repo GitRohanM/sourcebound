@@ -10,6 +10,7 @@
 **/*.log
 **/*.tsbuildinfo
 **/sourcebound-decisions*.json
+**/sourcebound-audits*.json
 data
 supabase
 ingestion

@@ -24,6 +24,7 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 | [Private beta](docs/launch-3.md) | Opt-in. It adds revocable individual codes, daily allowances, ratings and a private operator report. |
 | [Launch 5](docs/launch-5.md) | Invitation balances, timeout quotes and offline evidence review. Live answer quality still needs validation. |
 | [Launch 6](docs/launch-6.md) | Local review sessions, paired workflow comparisons, deployment checks and private pilot metrics. Tester expansion is pending. |
+| [Launch 7](docs/launch-7.md) | Offline answer audits, benchmark review progress and a balance check before each live validation. Human review and paired live evidence are pending. |
 | Corrective search | Implemented and off by default. The offline comparison showed no benefit. |
 | Answer quality | **Unmeasured.** None of the 40 development labels has human approval yet, and the 20 held-out cases remain sealed. |
 
@@ -217,6 +218,8 @@ The benchmark has 60 cases: 40 for development and 20 held out. The offline comp
 
 Run `uv run --locked --offline python -m evals.review` after installing the dependencies. Open `data/review-session.html` to compare the 40 draft labels with the frozen pages, stage decisions and export a batch. The [review guide](docs/launch-6.md#review-the-development-cases) covers importing a batch and the script-free alternative.
 
+With the pinned pgvector image cached locally, run `uv run --locked --offline --all-extras python -m scripts.quality_run` to prepare both review pages. The [answer audit guide](docs/launch-7.md) explains how to check claims, record the retrieval baseline and publish the reviewed aggregate. This workflow sends no provider requests.
+
 | Variant | Answered | Abstained | Second searches | Median time to finish |
 | --- | ---: | ---: | ---: | ---: |
 | A. Hybrid search | 40 | 0 | 0 | 19.085 ms |
@@ -267,6 +270,7 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 - [Launch 4](docs/launch-4.md) covers scoped checks, tester assignments and the operator dashboard.
 - [Launch 5](docs/launch-5.md) covers timeout handling, checking a balance, human review and the rollout criteria.
 - [Launch 6](docs/launch-6.md) covers paired deployment checks, the reviewed retrieval baseline and pilot metrics.
+- [Launch 7](docs/launch-7.md) covers offline answer audits, aggregate publication and live validation safeguards.
 
 Keep provider keys, database credentials and access codes out of Git, URLs and frontend builds.
 
@@ -300,6 +304,7 @@ Keep provider keys, database credentials and access codes out of Git, URLs and f
 | [Launch 4](docs/launch-4.md) | Live validation and feedback |
 | [Launch 5](docs/launch-5.md) | Reliability and evidence review |
 | [Launch 6](docs/launch-6.md) | Quality validation and private beta |
+| [Launch 7](docs/launch-7.md) | Answer audits and benchmark publication |
 
 ## Known limits
 

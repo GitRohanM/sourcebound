@@ -171,6 +171,17 @@ async def execute(folder, run, cases, pages, cfg, *, chosen=None):
         await store.pool.close()
 
 
+def blank_audit(case, result):
+    return {
+        "fingerprint": digest(case.fingerprint, result.fingerprint),
+        "reviewer": "",
+        "supported": [None] * len(result.claims),
+        "facts": [None] * len(case.facts),
+        "correct_refusal": None,
+        "release_replay": False,
+    }
+
+
 def review(folder, cases, results, variants, approved_ids):
     """Create the audit worksheet once. Review decisions are never inferred from matching text."""
     path = folder / "audits.json"
@@ -194,15 +205,7 @@ def review(folder, cases, results, variants, approved_ids):
         outcomes = result.outcomes() if isinstance(result, Pair) else {variants[0]: result}
         for v, r in outcomes.items():
             key = case.id + "-" + v
-            fingerprint = digest(case.fingerprint, r.fingerprint)
-            template[key] = {
-                "fingerprint": fingerprint,
-                "reviewer": "",
-                "supported": [None] * len(r.claims),
-                "facts": [None] * len(case.facts),
-                "correct_refusal": None,
-                "release_replay": False,
-            }
+            template[key] = blank_audit(case, r)
             lines.extend(["", f"### {key} · {r.outcome}", getattr(r.events[-1], "message", "")])
             for claim in r.claims:
                 lines.extend(["", claim.text])
@@ -211,7 +214,7 @@ def review(folder, cases, results, variants, approved_ids):
                     for ref in claim.citations
                 )
             if key in records:
-                if records[key].get("fingerprint") != fingerprint:
+                if records[key].get("fingerprint") != template[key]["fingerprint"]:
                     raise ValueError("Stale decision in " + key)
                 if records[key].get("reviewer"):
                     if case.id not in approved_ids:
@@ -233,7 +236,9 @@ def review(folder, cases, results, variants, approved_ids):
     return audits
 
 
-def development_report(run, folder):
+def development_pairs(run, folder):
+    if run.stage == "heldout":
+        raise ValueError("Only development checkpoints can be reviewed here")
     dev = load_development()
     if (
         run.config.dataset != dev.fingerprint
@@ -247,6 +252,11 @@ def development_report(run, folder):
         checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages, run.config.encoder)[1])
         for c in cases
     ]
+    return dev, cases, pairs
+
+
+def development_report(run, folder):
+    dev, cases, pairs = development_pairs(run, folder)
     labels = approved(dev, HERE / "reviews.json")
     audits = review(folder, cases, pairs, VARIANTS, labels)
     report = summarize(run, cases, pairs, labels, audits)
