@@ -196,7 +196,7 @@ Publishing needs a decision on every answer. Failures count in the score, and on
 
 The 20 held-out questions are asked once, when the app is finished. These rules were fixed before the run:
 
-- A person checks every expected answer first. Any they turn down are left out, and the result says how many. At least 15 must remain.
+- A person checks every expected answer first, with four wrong ones mixed in. Any real ones they turn down are left out, and the result says how many. At least 15 must remain.
 - The test starts only if the app's code, models and settings match the published recording.
 - Each question is asked once. A question that fails counts as wrong, and the reason is saved.
 - Two failures in a row end the session, so an outage can't use up the questions that are left.
@@ -214,6 +214,11 @@ uv run --locked --all-extras python -m evals.final --publish
 ```
 
 The first command writes a page for checking the expected answers, and the third writes one for checking the app's answers. Both stay in the private folder. Run `python -m evals.final` without options to see how far the test has got. It never prints a question.
+
+Two private files record the help a reviewer gets with the expected answers:
+
+- `plain-words.json` puts each question (`questions`, by ID) and each highlighted text (`quotes`, by its exact words) in everyday language, for someone who doesn't know FastAPI. For this test, Claude wrote both from the questions and the page text alone.
+- `pointed-out.json` lists the planted wrong answers the reviewer was told about. The public result says how many. For this test, the reviewer found two of the four alone, and Claude pointed out the other two.
 
 ### Offline workflow comparison
 

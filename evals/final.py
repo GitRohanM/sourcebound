@@ -86,8 +86,28 @@ class Sealed:
     def started(self):
         return (self.folder / "run.json").exists()
 
+    @property
+    def pointed_out(self):
+        """The planted answers someone told the reviewer about. The public result counts them."""
+        path = self.home / "pointed-out.json"
+        named = set(load(path)) if path.exists() else set()
+        if unknown := len(named - set(WRONG_LABELS)):
+            raise ValueError(f"{unknown} IDs in pointed-out.json are not planted answers")
+        return named
+
     def reviews(self):
         return reviewed_labels(self.data, self.ledger) if self.ledger.exists() else {}
+
+    def explain(self, part, needed):
+        """Everyday words for a reviewer who doesn't know FastAPI. They stay with the questions.
+
+        A text without any would stand out, so it's all or none.
+        """
+        path = self.home / "plain-words.json"
+        words = load(path).get(part, {}) if path.exists() else {}
+        if words and (missing := sum(not words.get(text, "").strip() for text in set(needed))):
+            raise ValueError(f"{missing} {part} have no explanation in plain-words.json")
+        return words
 
 
 def open_sealed(dev, pages, path=SEALED):
@@ -104,21 +124,11 @@ def open_sealed(dev, pages, path=SEALED):
 class LabelDecision(Strict):
     id: Annotated[str, Field(pattern=r"^[DH][0-9]{2}$")]
     fingerprint: Digest
-    facts: list[bool]
-    complete: bool | None
-    gaps: list[bool]
-
-    @property
-    def accepted(self):
-        return all(self.facts) and self.complete is not False and all(self.gaps)
-
-    def fits(self, facts, gaps):
-        shape = (len(self.facts), len(self.gaps), self.complete is None)
-        return shape == (len(facts), len(gaps), bool(gaps))
+    accepted: bool
 
 
 class LabelBatch(Strict):
-    format: Literal["sourcebound-final-labels-v1"]
+    format: Literal["sourcebound-final-labels-v2"]
     split: Digest
     decisions: list[LabelDecision] = Field(min_length=QUESTIONS, max_length=QUESTIONS)
     planted: list[LabelDecision] = Field(min_length=len(WRONG_LABELS), max_length=len(WRONG_LABELS))
@@ -160,15 +170,19 @@ def planted_labels(dev, pages):
 
 def label_board(sealed, dev, pages):
     rows = [{**label_row(c, pages), "fingerprint": c.fingerprint} for c in sealed.data.cases]
+    rows += planted_labels(dev, pages)
+    quotes = [q["quote"].strip() for r in rows for fact in r["facts"] for q in fact["quotes"]]
     return write_page(
         sealed.home / "final-labels.html",
-        rows + planted_labels(dev, pages),
+        rows,
         sealed.split,
         mode="labels",
         title="Check the expected answers",
-        key="sourcebound-final-labels-" + sealed.split[:12],
+        key="sourcebound-expected-" + sealed.split[:12],
         file="sourcebound-final-labels.json",
-        head={"format": "sourcebound-final-labels-v1", "split": sealed.split},
+        head={"format": "sourcebound-final-labels-v2", "split": sealed.split},
+        words=sealed.explain("questions", [r["id"] for r in rows])
+        | sealed.explain("quotes", quotes),
     )
 
 
@@ -184,9 +198,8 @@ def import_labels(sealed, dev, pages, source, reviewer):
     refuse_planted(batch.planted, planted_labels(dev, pages))
     records = {}
     for item in batch.decisions:
-        case = cases[item.id]
-        if item.fingerprint != case.fingerprint or not item.fits(case.facts, case.missing):
-            raise ValueError(f"Stale or incomplete decision for {item.id}")
+        if item.fingerprint != cases[item.id].fingerprint:
+            raise ValueError(f"Stale decision for {item.id}")
         records[item.id] = Review(
             reviewer=reviewer.strip(),
             fingerprint=item.fingerprint,
@@ -271,15 +284,17 @@ def results(sealed, pages):
 
 def answer_board(sealed, dev, pages):
     run, cases, found = results(sealed, pages)
+    rows = answer_rows(cases, found, pages) + planted_rows(dev, pages, WRONG_ANSWERS)
     return write_page(
         sealed.home / "final-answers.html",
-        answer_rows(cases, found, pages) + planted_rows(dev, pages, WRONG_ANSWERS),
+        rows,
         run.id,
         mode="answers",
         title="Check the final answers",
         key="sourcebound-final-" + run.id,
         file="sourcebound-final-answers.json",
         head={"format": "sourcebound-final-v1", "run": run.id},
+        words=sealed.explain("questions", [r["id"] for r in rows]),
     )
 
 
@@ -314,6 +329,8 @@ class Final(Strict):
     median_ms: Annotated[float, Field(ge=0)]
     answers_checked_by: Literal["person"]
     labels_checked_by: Literal["person"]
+    labels_planted: Literal[4]
+    labels_pointed_out: Annotated[int, Field(ge=0, le=4)]
 
     @model_validator(mode="after")
     def adds_up(self) -> Self:
@@ -357,6 +374,8 @@ def publish(sealed, pages):
         median_ms=round(median(r.terminal_ms for r in found)),
         answers_checked_by=checked_by({a.reviewer for a in audits.values()}),
         labels_checked_by=checked_by({r.reviewer for r in sealed.reviews().values()}),
+        labels_planted=len(WRONG_LABELS),
+        labels_pointed_out=len(sealed.pointed_out),
     )
     write(RESULT, final.model_dump(mode="json"))
     return final
