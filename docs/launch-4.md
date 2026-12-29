@@ -37,7 +37,7 @@ Local JSON records in `data/beta/checks/` contain the case, revision, timing, ou
 
 With the Launch 4 API, the individual provider timeout still applies. The beta workflow also has a shared 75-second deadline across retrieval, grading and generation. This leaves some room before the browser's 90-second limit for access checks, recording and delivery. A cold start or slow network can still interrupt the stream. The API rejects beta configurations that enable corrective retries or a second provider.
 
-Only the beta answer step uses [Gemini Helium's minimal thinking level](https://aistudio.google.com/docs/whats-new-gemini-helium#understanding-thinking-levels) to reduce time spent turning verified quotes into short claims. Grading, citation validation and the output limit are unchanged. Check latency and citation quality on a fresh authorized run after deploying the change. A previous timeout alone does not identify the cause.
+The beta writes answers with Gemini 3.5 Flash-Lite at its minimal thinking level. It first used Gemini Helium. Two of four live answers reached the 45-second limit before any text arrived, including one at the minimal level. Grading, citation validation and the output limit are unchanged. Check latency and citation quality on a fresh authorized run after deploying a model change.
 
 ## 3. Invite verified testers privately
 

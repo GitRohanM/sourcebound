@@ -273,7 +273,8 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
 
     def model_reply(*, model, contents, config):
         payload = json.loads(contents)
-        if model == "gemini-3.5-flash-lite":
+        assert model == "gemini-3.5-flash-lite"
+        if "passages" in payload:
             assert config.response_json_schema == LineAssessment.model_json_schema()
             assert payload["question"] == QUESTION
             refs = []
@@ -286,7 +287,7 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
                 [key] = [key for key, line in payload["passages"][i] if line == RULES[k][0]]
                 refs.append(decision(TOPICS[i], [key]))
             return sdk_reply(json.dumps({"parts": refs}))
-        assert model == "gemini-helium" and case == "both"
+        assert case == "both"
         assert [r["quote"] for r in payload["references"]] == [
             RULES[k][0] for k in (STREAM, VALIDATION)
         ]
@@ -371,7 +372,8 @@ def test_imperfect_selection_still_streams_a_cited_answer(beta, passages, caplog
 
     def model_reply(*, model, contents, config):
         payload = json.loads(contents)
-        if model == "gemini-3.5-flash-lite":
+        assert model == "gemini-3.5-flash-lite"
+        if "passages" in payload:
             assert config.response_json_schema == LineAssessment.model_json_schema()
             ids = [
                 next(key for key, line in payload["passages"][i] if line == RULES[k][0])
