@@ -129,35 +129,12 @@ export function recovery(report: Development, comparison: keyof Development["com
   return total && count !== null ? { count, total } : null;
 }
 
-export const finalReport = z.strictObject({
-  ...developmentReport.shape,
-  split: z.literal("heldout"), cases: z.literal(20), approved_labels: z.literal(20),
-  run: developmentReport.shape.run.extend({ stage: z.literal("heldout") }),
-  projection: z.null(), comparisons: z.strictObject({}),
-  variants: z.union([z.strictObject({ B: measures }), z.strictObject({ C: measures })]),
-}).refine(r => {
-  const m = "C" in r.variants ? r.variants.C : r.variants.B;
-  return r.run.config.generator === "gemini-helium" && r.decision.retry === ("C" in r.variants) &&
-    m.retries <= ("C" in r.variants ? 20 : 0) &&
-    m.audited === 20 && m.terminal_ms.n === 20 && m.first_claim_ms.n <= 20 &&
-    m.answered + m.abstained + m.clarification + m.service_errors === 20 &&
-    m.scores?.correct_refusals?.total === 5 && m.scores.false_refusals?.total === 15;
-});
-
-export type Final = z.infer<typeof finalReport>;
-
-export function reviewProgress(report: Development | Final) {
+export function reviewProgress(report: Development) {
   const methods = Object.values(report.variants);
   const outputs = report.cases * methods.length;
   const audited = methods.reduce((sum, m) => sum + m.audited, 0);
   const complete = report.approved_labels === report.cases && audited === outputs;
   return { outputs, audited, complete };
-}
-
-export function compatible(dev: Development, final: Final) {
-  return dev.run.stage === "development" && dev.approved_labels === 40 &&
-    JSON.stringify(dev.run.config) === JSON.stringify(final.run.config) &&
-    JSON.stringify(dev.decision) === JSON.stringify(final.decision);
 }
 
 const overall = z.object({ overall: z.object({

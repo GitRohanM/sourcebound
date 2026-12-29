@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { benchmark } from "@/split";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -64,7 +64,7 @@ export default function Page() {
       </dl>
       <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>
     </section>
-    <Dashboard hasFinal={existsSync("public/benchmarks/final.json")} methods={retrieval()} split={population}>
+    <Dashboard methods={retrieval()} population={population}>
       <section>
         <h2>Search stays inside the pages you pick</h2>
         <p>Across 120 test searches, nothing came back from a page outside the selection. To make sure the test

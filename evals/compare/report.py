@@ -203,89 +203,66 @@ class Decision(Strict):
 class Report(Strict):
     schema_version: Literal[1] = 1
     run: Run
-    split: Literal["development", "heldout"]
+    split: Literal["development"]
     cases: Count
     approved_labels: Count
     variants: dict[Variant, Measures]
     comparisons: dict[Literal["A_to_B", "B_to_C"], Changes]
-    projection: Projection | None
+    projection: Projection
     decision: Decision
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
-        expected = {"pilot": 5, "development": 40, "heldout": 20}[self.run.stage]
+        expected = {"pilot": 5, "development": 40}.get(self.run.stage)
         if self.cases != expected or self.approved_labels > self.cases:
             raise ValueError("Incorrect sample sizes")
         if self.decision.retry == bool(self.decision.reasons):
             raise ValueError("Inconsistent retry decision")
-        if self.split == "development":
-            if (
-                self.run.stage == "heldout"
-                or not self.projection
-                or self.projection.sample != self.cases
-                or set(self.variants) != set(VARIANTS)
-                or set(self.comparisons) != {"A_to_B", "B_to_C"}
-            ):
-                raise ValueError("Incomplete development comparison")
-            for name, delta in self.comparisons.items():
-                before, after = [self.variants[k] for k in name.split("_to_")]
-                if not 0 <= delta.audited_changes <= delta.changed <= self.cases:
-                    raise ValueError("Invalid changed answer counts")
-                if (
-                    delta.added_terminal_ms.n != self.cases
-                    or delta.extra_calls != after.provider_calls - before.provider_calls
-                ):
-                    raise ValueError("Unpaired resource counts")
-                tokens = (
-                    None if None in (before.tokens, after.tokens) else after.tokens - before.tokens
-                )
-                if tokens != delta.extra_tokens:
-                    raise ValueError("Invalid usage difference")
-                counts = (
-                    delta.recovered,
-                    delta.lost,
-                    delta.newly_unsupported_answers,
-                    delta.newly_unsupported_claims,
-                    delta.overturned_refusals,
-                    delta.prevented_unsupported_answers,
-                )
-                available = (
-                    self.approved_labels == self.cases and delta.audited_changes == delta.changed
-                )
-                if any((value is not None) != available for value in counts):
-                    raise ValueError("Missing or unreviewed comparison counts")
-                if available and (
-                    delta.recovered + delta.lost > delta.changed
-                    or delta.newly_unsupported_answers > delta.changed
-                ):
-                    raise ValueError("Inconsistent comparison")
-            if self.decision != decide(
-                self.run, self.approved_labels, self.variants, self.comparisons["B_to_C"]
-            ):
-                raise ValueError("Decision does not follow the evidence")
-        elif (
-            self.run.stage != "heldout"
-            or self.approved_labels != 20
-            or not self.run.config.live
-            or self.comparisons
-            or self.projection
-            or set(self.variants) != {"C" if self.decision.retry else "B"}
+        if (
+            self.projection.sample != self.cases
+            or set(self.variants) != set(VARIANTS)
+            or set(self.comparisons) != {"A_to_B", "B_to_C"}
         ):
-            raise ValueError("Sealed report must use one frozen policy")
+            raise ValueError("Incomplete development comparison")
+        for name, delta in self.comparisons.items():
+            before, after = [self.variants[k] for k in name.split("_to_")]
+            if not 0 <= delta.audited_changes <= delta.changed <= self.cases:
+                raise ValueError("Invalid changed answer counts")
+            if (
+                delta.added_terminal_ms.n != self.cases
+                or delta.extra_calls != after.provider_calls - before.provider_calls
+            ):
+                raise ValueError("Unpaired resource counts")
+            tokens = None if None in (before.tokens, after.tokens) else after.tokens - before.tokens
+            if tokens != delta.extra_tokens:
+                raise ValueError("Invalid usage difference")
+            counts = (
+                delta.recovered,
+                delta.lost,
+                delta.newly_unsupported_answers,
+                delta.newly_unsupported_claims,
+                delta.overturned_refusals,
+                delta.prevented_unsupported_answers,
+            )
+            available = (
+                self.approved_labels == self.cases and delta.audited_changes == delta.changed
+            )
+            if any((value is not None) != available for value in counts):
+                raise ValueError("Missing or unreviewed comparison counts")
+            if available and (
+                delta.recovered + delta.lost > delta.changed
+                or delta.newly_unsupported_answers > delta.changed
+            ):
+                raise ValueError("Inconsistent comparison")
+        if self.decision != decide(
+            self.run, self.approved_labels, self.variants, self.comparisons["B_to_C"]
+        ):
+            raise ValueError("Decision does not follow the evidence")
         for key, m in self.variants.items():
             if not self.run.config.live and (m.provider_calls or m.tokens is not None):
                 raise ValueError("Fixture run cannot have provider usage")
             if (key != "C" and m.retries) or (key == "A" and m.grades) or m.retries > self.cases:
                 raise ValueError("Unexpected workflow steps")
-            if self.split == "heldout" and (
-                m.audited != 20
-                or not m.scores
-                or not m.scores.correct_refusals
-                or m.scores.correct_refusals.total != 5
-                or not m.scores.false_refusals
-                or m.scores.false_refusals.total != 15
-            ):
-                raise ValueError("Invalid final refusal denominators")
             if m.answered + m.abstained + m.clarification + m.service_errors != self.cases:
                 raise ValueError("Outcome count mismatch")
             if m.audited > self.approved_labels or bool(m.scores) != bool(self.approved_labels):

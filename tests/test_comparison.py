@@ -4,8 +4,7 @@ import asyncio
 import hashlib
 from base64 import b64encode
 from copy import deepcopy
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from bs4 import BeautifulSoup
@@ -15,7 +14,6 @@ from apps.api.contracts import Passage
 from apps.api.providers import Settings
 from evals import quality
 from evals.audit_board import render
-from evals.compare import sealed
 from evals.compare.__main__ import full_gate, validate
 from evals.compare.report import Audit, Limits, Report, changes, decide, distribution, measure
 from evals.compare.runs import PUBLIC, checkpoint, choose, inputs, load, review, write
@@ -448,6 +446,9 @@ def test_public_schema_and_percentile_controls(report, dev):
         {"cases": 21},
         {"schema_version": 2},
         {"decision": {"retry": True, "reasons": ["fixture_only"]}},
+        {"split": "heldout"},
+        {"run": {**report.run.model_dump(), "stage": "heldout"}},
+        {"projection": None},
     ):
         with pytest.raises(ValidationError):
             Report.model_validate({**report.model_dump(), **mutation})
@@ -457,22 +458,7 @@ def test_public_schema_and_percentile_controls(report, dev):
         Report.model_validate(raw)
 
 
-def test_refuses_early_freeze_and_never_opens_private_data(report, tmp_path):
-    with pytest.raises(ValueError, match="Freeze requires"):
-        sealed.eligible(
-            report.model_copy(update={"run": report.run.model_copy(update={"stage": "pilot"})})
-        )
-    with (
-        patch.object(sealed, "FROZEN", tmp_path / "missing.json"),
-        patch.object(sealed, "private_set") as access,
-    ):
-        with pytest.raises(ValueError, match="Freeze the development"):
-            asyncio.run(sealed.process(SimpleNamespace(command="heldout")))
-        access.assert_not_called()
+def test_a_full_comparison_needs_a_pilot_first(report):
+    run = report.run.model_copy(update={"stage": "development"})
     with pytest.raises(ValueError, match="five-case"):
-        full_gate(
-            report.model_copy(
-                update={"run": report.run.model_copy(update={"stage": "development"})}
-            ),
-            Settings(),
-        )
+        full_gate(report.model_copy(update={"run": run}), Settings())

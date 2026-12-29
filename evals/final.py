@@ -1,9 +1,4 @@
-"""Test the recorded app once on the twenty sealed questions. Nothing here prints a question.
-
-The older A/B/C comparison has its own final step in evals/compare. It targets prompts and a model
-the app no longer uses. It stays until this test is done, because the fingerprint that proves the app
-is unchanged covers that folder.
-"""
+"""Test the recorded app once on the twenty sealed questions. Nothing here prints a question."""
 
 import argparse
 from collections import Counter

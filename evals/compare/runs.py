@@ -16,7 +16,7 @@ from ingestion.encoders import FIXTURE
 from retrieval.indexes import INDEXES
 
 from .report import Audit, Config, Report, Run, RunID, summarize
-from .trial import VARIANTS, Pair, Result, compare, run_one
+from .trial import VARIANTS, Pair, Result, compare
 
 RUNS = ROOT / "data/comparisons"
 PUBLIC = ROOT / "apps/web/public/benchmarks"
@@ -133,7 +133,7 @@ def checkpoint(path, run, case, scope, raw=None):
     return result
 
 
-async def execute(folder, run, cases, pages, cfg, *, chosen=None):
+async def execute(folder, run, cases, pages, cfg):
     if not cfg.database_url:
         raise ValueError("Set SOURCEBOUND_API_DATABASE_URL to the migrated API database")
     if run.config.live and cfg.live_encoder != run.config.encoder:
@@ -144,8 +144,6 @@ async def execute(folder, run, cases, pages, cfg, *, chosen=None):
         raise ValueError("Verified free access and positive caps are required")
     if run.config.code != code_hash() or run.config.timeout_seconds != cfg.timeout:
         raise ValueError("Run configuration changed")
-    if (run.stage == "heldout") != (chosen in ("B", "C")):
-        raise ValueError("Expected exactly one frozen policy for the final split")
     store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
     await store.pool.open()
     try:
@@ -158,15 +156,10 @@ async def execute(folder, run, cases, pages, cfg, *, chosen=None):
             path = folder / (case.id + ".json")
             query, scope = inputs(case, pages, encoder)
             if path.exists():
-                if chosen:
-                    raise ValueError("Held-out execution is single use")
                 checkpoint(path, run, case, scope)
                 continue
             cold = run.config.timing == "cold"
-            if chosen:
-                result, _ = await run_one(store, cfg, True, query, scope, chosen, cold=cold)
-            else:
-                result = await compare(store, cfg, run.config.live, query, scope, i, cold=cold)
+            result = await compare(store, cfg, run.config.live, query, scope, i, cold=cold)
             checkpoint(path, run, case, scope, result.model_dump(mode="json"))
             print(f"Checkpoint {i + 1}/{len(cases)}", flush=True)
     finally:
@@ -267,15 +260,7 @@ def development_report(run, folder):
 
 
 def publish(report: Report):
-    frozen = HERE / "frozen-decision.json"
-    if (
-        frozen.exists()
-        and report.split == "development"
-        and Report.model_validate(load(frozen)) != report
-    ):
-        raise ValueError("The development decision is frozen")
-    filename = "development.json" if report.split == "development" else "final.json"
-    path = PUBLIC / filename
+    path = PUBLIC / "development.json"
     if path.exists() and report.run.stage == "pilot" and load(path)["run"]["stage"] != "pilot":
         raise ValueError("Cannot replace a complete comparison with a pilot")
     write(path, report.model_dump(mode="json"))

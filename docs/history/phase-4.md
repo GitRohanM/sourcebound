@@ -59,7 +59,7 @@ The [decision rule](../../evals/compare/report.py) permits retry only for an aud
 
 ## Single-use final evaluation
 
-> **Replaced.** This plan tested prompts and a model that the app no longer uses. The current steps are in [Final test](../running.md#final-test).
+> **Replaced.** This plan tested prompts and a model that the app no longer uses. The commands below were never run on the sealed questions and have been removed. The steps that were used are in [Final test](../running.md#final-test).
 
 After review, publish the development comparison and run `python -m evals.compare freeze "<development-id>"`. This records the development policy without opening the private split. The command rejects pilots, fixtures and incomplete evidence.
 
