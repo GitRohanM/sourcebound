@@ -1,10 +1,10 @@
 # Grounded streaming answers
 
-The local demo runs the actual PostgreSQL rankings, LangGraph workflow, HTTP stream and TypeScript citation checks. Its offline grader and generator recognize the [starter scenarios](../evals/fastapi-starter.json) and the two-page walkthrough. They require matching saved text. A new question outside that fixture set returns excerpts and a grader error. Live model quality, account eligibility and free quotas remain unverified.
+The local demo runs the actual PostgreSQL rankings, LangGraph workflow, HTTP stream and TypeScript citation checks. Its offline grader and generator recognize the [starter scenarios](../../evals/fastapi-starter.json) and the two-page walkthrough. They require matching saved text. A new question outside that fixture set returns excerpts and a grader error. Live model quality, account eligibility and free quotas remain unverified.
 
 ## Local setup
 
-Use Python 3.12, uv, Docker Compose and Node 24. Run the [full local pilot](../README.md#run-the-local-pilot) once to publish the 20-page corpus. An existing published Phase 1 fixture works without reimporting. From the repository root in PowerShell, start the database and check for the API view.
+Use Python 3.12, uv, Docker Compose and Node 24. Run the [full local pilot](../running.md#run-the-local-pilot) once to publish the 20-page corpus. An existing published Phase 1 fixture works without reimporting. From the repository root in PowerShell, start the database and check for the API view.
 
 ```powershell
 uv sync --locked --all-extras
@@ -47,7 +47,7 @@ npm ci
 npm run check:stream
 ```
 
-The check submits the same question under two scopes. First, it resolves `EventSourceResponse` and `RequestValidationError` to two distinct passages. Next, it keeps the previous user question and removes the validation page. The API names the missing exception evidence and sends no claims. The [sanitized traces](../fixtures/phase-3-traces.json) also show a simulated provider failure. The full visual chat and source inspector belong to Phase 5.
+The check submits the same question under two scopes. First, it resolves `EventSourceResponse` and `RequestValidationError` to two distinct passages. Next, it keeps the previous user question and removes the validation page. The API names the missing exception evidence and sends no claims. The [sanitized traces](../../fixtures/phase-3-traces.json) also show a simulated provider failure. The full visual chat and source inspector belong to Phase 5.
 
 ## Request and evidence rules
 
@@ -70,7 +70,7 @@ Every JSON data frame includes version 1, request ID, revision, sequence number 
 
 - `status` reports the stage and fixture or live mode.
 - `retrieval` carries the final saved texts, canonical source metadata, branch ranks, matched symbols and scores. Citations reference those saved texts.
-- `claim` carries a validated statement, provider and server-issued citations. Offsets count Unicode code points from the beginning of the passage, including indentation. The start is inclusive and the end exclusive. The [shared example](../fixtures/stream-v1.json) selects the second copy of a line following an emoji.
+- `claim` carries a validated statement, provider and server-issued citations. Offsets count Unicode code points from the beginning of the passage, including indentation. The start is inclusive and the end exclusive. The [shared example](../../fixtures/stream-v1.json) selects the second copy of a line following an emoji.
 - `done` records an answer, abstention or clarification. `error` records a service failure. Each connected stream ends once. Cancellation stops upstream work. Unexpected EOF leaves an interrupted turn. The client never automatically repeats a generation request.
 
 The generator can select only previously checked evidence references. The API buffers and validates the answer before emitting individual claim events. Citation validation proves the origin of a quote. Factual support still needs a separate audit.
@@ -79,7 +79,7 @@ The generator can select only previously checked evidence references. The API bu
 
 For the invite-only HTTP service, use the [Launch 2 setup](launch-2.md). Enabling Gemini on the server requires a separate pilot code and the matching published semantic index. The original walkthrough below uses fixture settings.
 
-Default operation uses no provider keys. Keep the verification flags in [.env.example](../.env.example) off until the relevant account and models are confirmed eligible. The optional live configuration requires the corresponding keys and explicit daily call and token caps. PostgreSQL reserves budget before each SDK call using input size plus an output allowance. The reservation is conservative and separate from reported token usage. Missing budget or an unavailable counter stops further calls.
+Default operation uses no provider keys. Keep the verification flags in [.env.example](../../.env.example) off until the relevant account and models are confirmed eligible. The optional live configuration requires the corresponding keys and explicit daily call and token caps. PostgreSQL reserves budget before each SDK call using input size plus an output allowance. The reservation is conservative and separate from reported token usage. Missing budget or an unavailable counter stops further calls.
 
 The configured adapters use Flash-Lite for grading and ambiguous follow-ups, Helium for generation (Flash-Lite in the private beta) and optionally Groq for one timeout or rate-limit fallback before any visible claim. The fallback receives the same validated evidence. Provider credentials stay on the server. The service logs request IDs, timings, outcome and usage without raw questions or answers.
 

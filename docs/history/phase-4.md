@@ -1,6 +1,6 @@
 # Comparing corrective search
 
-The [bundled report](../apps/web/public/benchmarks/development.json) contains development measurements. Check `run.stage`, `run.config`, `cases` and `approved_labels` before interpreting the numbers. The offline fixture measures workflow behavior and local latency. It cannot establish provider costs or answer quality.
+The [bundled report](../../apps/web/public/benchmarks/development.json) contains development measurements. Check `run.stage`, `run.config`, `cases` and `approved_labels` before interpreting the numbers. The offline fixture measures workflow behavior and local latency. It cannot establish provider costs or answer quality.
 
 **Retry defaults to off.** The service can still exercise the second search explicitly with `SOURCEBOUND_API_CORRECTIVE=true`. The evaluation fixes the policy separately for each variant. No runner changes deployment settings.
 
@@ -55,7 +55,7 @@ Live comparisons are opt-in. Verify free access first, set the [API quota contro
 
 The full live run requires a matching pilot, adequate projected daily caps, complete development label review and the Phase 2 baseline. Runtime reservations remain in force. Compare the audit counts for A to B and B to C. A recovery requires an initially refused answerable question followed by a fully supported answer covering every required fact. Losses, overturned correct refusals, newly unsupported claims and service failures are counted separately.
 
-The [decision rule](../evals/compare/report.py) permits retry only for an audited, complete live comparison with more supported recoveries than losses, no newly unsupported output, no overturned correct refusal, no service failures, and known usage within every declared limit. The decision and reasons travel with the report.
+The [decision rule](../../evals/compare/report.py) permits retry only for an audited, complete live comparison with more supported recoveries than losses, no newly unsupported output, no overturned correct refusal, no service failures, and known usage within every declared limit. The decision and reasons travel with the report.
 
 ## Single-use final evaluation
 

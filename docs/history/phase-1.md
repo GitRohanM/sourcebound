@@ -1,6 +1,6 @@
 # Phase 1 verification
 
-The [fixture report](phase-1-fixture.json) records a clean PostgreSQL 17 / pgvector run using the [original starter set](../evals/fastapi-starter.json) and [16 SQL literal checks](../supabase/tests/Sourcebound-search-checks.sql). The full local report includes timings and the top eight candidates for each question. The checked-in summary retains the manifest, section ranks, exact example offsets, storage and call counts.
+The [fixture report](../phase-1-fixture.json) records a clean PostgreSQL 17 / pgvector run using the [original starter set](../../evals/fastapi-starter.json) and [16 SQL literal checks](../../supabase/tests/Sourcebound-search-checks.sql). The full local report includes timings and the top eight candidates for each question. The checked-in summary retains the manifest, section ranks, exact example offsets, storage and call counts.
 
 ## Results
 
@@ -35,7 +35,7 @@ Only explicitly approved standalone queries may use the one-hour query cache. CL
 
 No Gemini key or confirmed per-model free quotas were available during this run. The live adapters were tested with simulated SDK responses. Neither encoder has a measured advantage. Hosting eligibility is also unverified.
 
-1. Use the [local setup](../README.md#run-the-local-pilot) and review `estimate` with and without `--full`. Verify the account's free limits, data conditions and model access before setting `GEMINI_API_KEY` in a private shell. The CLI cannot verify billing status.
+1. Use the [local setup](../running.md#run-the-local-pilot) and review `estimate` with and without `--full`. Verify the account's free limits, data conditions and model access before setting `GEMINI_API_KEY` in a private shell. The CLI cannot verify billing status.
 2. For an eligible two-model comparison, run `uv run --locked --all-extras python -m ingestion pilot --compare --live-max-calls 12` only if that budget is available for **each** model. The cold four-page pilot needs four document batches and eight queries per encoder. The cap counts SDK calls per encoder per invocation. It does not enforce a provider token quota.
 3. Inspect the result for each encoder. The preferred model must cover every required starter section. Investigate any misses. If only one is available, use `--encoder gemini-embedding-2` or `--encoder gemini-embedding-001` in place of `--compare`. A single-encoder run is labelled incomplete.
 4. Once eligible, use `--full` for an expanded pilot. From a cold start the selected encoder needs up to 33 calls across both stages with this corpus and batch size. Add `--publish` only to switch the local index. Subsequent searches must specify the matching encoder. Without verified quota, keep the offline index.

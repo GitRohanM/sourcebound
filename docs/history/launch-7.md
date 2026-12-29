@@ -4,7 +4,7 @@ The public site stays in Replay. The private preview still requires an invitatio
 
 ## Prepare a local review
 
-Start local Docker with the [pinned pgvector image](../scripts/rehearse.py) already cached. Use the locked dependencies from the repository root. No provider account, hosted database, migration on Supabase or web server is needed.
+Start local Docker with the [pinned pgvector image](../../scripts/rehearse.py) already cached. Use the locked dependencies from the repository root. No provider account, hosted database, migration on Supabase or web server is needed.
 
 ```powershell
 uv run --locked --offline --all-extras python -m scripts.quality_run
