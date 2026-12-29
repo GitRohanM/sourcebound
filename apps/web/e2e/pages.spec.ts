@@ -302,7 +302,7 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
-async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "quota") {
+async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "grader" | "quota") {
   const revision = indexes["gemini-embedding-2"];
   const code = "b".repeat(40) + "-_1";
   const votes: unknown[] = [];
@@ -339,7 +339,7 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     }
     questions.push(request.postDataJSON());
     const sampleEvents = outcome === "abstain" ? [...sample.streaming.slice(0, 3), ...sample.streaming.slice(-2)]
-      : outcome === "answer" ? sample.both : sample.both.slice(0, outcome === "gradeTimeout" ? 4 : 5);
+      : outcome === "answer" ? sample.both : sample.both.slice(0, outcome === "gradeTimeout" || outcome === "grader" ? 4 : 5);
     const frames: unknown[] = sampleEvents.map((event, i) => ({
       ...event, revision, attempt: 1, seq: i + 1,
       ...(event.type === "status" && { mode: "live" }),
@@ -348,8 +348,8 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     }));
     const request_id = sampleEvents[0]!.request_id;
     expect(new URL(request.url()).searchParams.get("timeout_evidence")).toBe("true");
-    if (outcome === "timeout" || outcome === "quotes" || outcome === "gradeTimeout" || outcome === "quota") frames.push({
-      type: "error", code: outcome === "quota" ? "quota" : "timeout", incomplete: false, request_id,
+    if (outcome !== "answer" && outcome !== "abstain") frames.push({
+      type: "error", code: outcome === "quota" || outcome === "grader" ? outcome : "timeout", incomplete: false, request_id,
       ...(outcome === "quotes" && { excerpts: sample.both.flatMap(e => e.citations ?? []) }),
       revision, version: 1, attempt: 1, seq: frames.length + 1,
     });
@@ -461,6 +461,7 @@ test("streaming-only beta task omits error handling and permits rating the refus
 for (const [outcome, message] of [
   ["timeout", /timed out while writing the answer/],
   ["gradeTimeout", /evidence check timed out/],
+  ["grader", /couldn't verify the evidence/],
   ["quota", /quota is unavailable/],
 ] as const) {
   test(`beta ${outcome} leaves excerpts available without a retry or rating`, { tag: "@live" }, async ({ page, baseURL }) => {
@@ -468,6 +469,13 @@ for (const [outcome, message] of [
     await button("Both pages").click();
     await button("Ask").click();
     await expect(page.getByText(message)).toBeVisible();
+    if (outcome === "grader") {
+      const turn = page.getByRole("article", { name: "Live turn" });
+      await expect(turn).toContainText("without another AI call");
+      await expect(turn).toContainText("daily allowance");
+      await expect(turn.getByText("Missing evidence")).toHaveCount(0);
+      await expect(turn.getByRole("button", { name: /Open citation/ })).toHaveCount(0);
+    }
     await page.getByText(/Retrieved excerpt · Handling Errors/).first().click();
     await expect(page.locator(".passage:visible")).toContainText("RequestValidationError");
     await expect(button("Helpful")).toHaveCount(0);

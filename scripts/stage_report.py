@@ -1,11 +1,13 @@
 """Summarize a local JSONL export of Sourcebound workflow logs without printing raw records."""
 
 import argparse
+from collections import Counter
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 
+from apps.api.grading import GradeIssue
 from evals.compare.report import distribution
 from retrieval.indexes import INDEXES
 
@@ -42,6 +44,7 @@ class Timing(BaseModel):
     ]
     timings_ms: dict[str, NonNegativeInt]
     failed_stage: str | None
+    grade_failure: GradeIssue | None = None
     total_ms: NonNegativeInt
 
 
@@ -51,6 +54,7 @@ def summarize(lines):
     samples = {name: [] for name in (*STAGES, "total")}
     failures = dict.fromkeys(samples, 0)
     timeouts = dict.fromkeys(samples, 0)
+    grade_failures = Counter()
     for i, line in enumerate(lines, 1):
         try:
             row = Timing.model_validate_json(line)
@@ -67,8 +71,14 @@ def summarize(lines):
             timings.keys() - set(STAGES)
             or any(t > row.total_ms for t in timings.values())
             or (failed is not None and (failed not in timings or not incomplete))
+            or (
+                row.grade_failure is not None
+                and (row.outcome != "grader" or failed not in ("1.grade", "2.grade"))
+            )
         ):
             raise ValueError(f"Inconsistent stages on line {i}")
+        if row.outcome == "grader":
+            grade_failures[row.grade_failure.value if row.grade_failure else "unclassified"] += 1
         requests.add(row.request_id)
         revision = row.revision
         for name, ms in timings.items():
@@ -91,6 +101,9 @@ def summarize(lines):
             output.append(
                 f"{name:<14} {d.n:8d} {d.p50:9.0f} {d.p95:9.0f} {failures[name]:11d} {timeouts[name]:9d}"
             )
+    if grade_failures:
+        output.append("Grading failures")
+        output.extend(f"{name}  {count}" for name, count in sorted(grade_failures.items()))
     return "\n".join(output)
 
 

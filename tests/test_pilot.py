@@ -282,7 +282,12 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
     sdk.models.generate_content = AsyncMock(
         side_effect=[
             SimpleNamespace(
-                usage_metadata=SimpleNamespace(total_token_count=91), text=json.dumps(grade())
+                usage_metadata=SimpleNamespace(total_token_count=91),
+                text=json.dumps(
+                    {"parts": [{"topic": "dependency caching", "evidence": [1]}]}
+                    if beta
+                    else grade()
+                ),
             ),
             SimpleNamespace(
                 usage_metadata=SimpleNamespace(total_token_count=11),
@@ -370,7 +375,7 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
             claim = events[-2]
             assert claim["provider"] == "gemini"
             ref = claim["citations"][0]
-            assert text[ref["start"] : ref["end"]] == ref["quote"] == QUOTE
+            assert text[ref["start"] : ref["end"]] == ref["quote"] == (text if beta else QUOTE)
             reserve = db.reserve_beta if beta else db.reserve
             assert reserve.await_count == 3 and not db.cache
             rid = response.headers["x-request-id"]
@@ -417,6 +422,9 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
                 and sdk.models.generate_content.await_count == 2
             )
             grading, generation = sdk.models.generate_content.await_args_list
+            if beta:
+                assert json.loads(grading.kwargs["contents"])["passages"] == [[[1, text]]]
+                assert json.loads(generation.kwargs["contents"])["references"][0]["quote"] == text
             assert grading.kwargs["config"].thinking_config is None
             config = generation.kwargs["config"]
             if beta:

@@ -25,6 +25,7 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 | [Launch 5](docs/launch-5.md) | Invitation balances, timeout quotes and offline evidence review. Live answer quality still needs validation. |
 | [Launch 6](docs/launch-6.md) | Local review sessions, paired workflow comparisons, deployment checks and private pilot metrics. Tester expansion is pending. |
 | [Launch 7](docs/launch-7.md) | Offline answer audits, benchmark review progress and a balance check before each live validation. Human review and paired live evidence are pending. |
+| [Launch 7.1](docs/launch-7-1.md) | The private beta grader selects numbered source lines. Offline checks cover repeated text and incomplete grades. Live confirmation is pending. |
 | Corrective search | Implemented and off by default. The offline comparison showed no benefit. |
 | Answer quality | **Unmeasured.** None of the 40 development labels has human approval yet, and the 20 held-out cases remain sealed. |
 
@@ -271,6 +272,7 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 - [Launch 5](docs/launch-5.md) covers timeout handling, checking a balance, human review and the rollout criteria.
 - [Launch 6](docs/launch-6.md) covers paired deployment checks, the reviewed retrieval baseline and pilot metrics.
 - [Launch 7](docs/launch-7.md) covers offline answer audits, aggregate publication and live validation safeguards.
+- [Launch 7.1](docs/launch-7-1.md) explains how the beta checks evidence and how to diagnose grading failures offline.
 
 Keep provider keys, database credentials and access codes out of Git, URLs and frontend builds.
 
@@ -305,6 +307,7 @@ Keep provider keys, database credentials and access codes out of Git, URLs and f
 | [Launch 5](docs/launch-5.md) | Reliability and evidence review |
 | [Launch 6](docs/launch-6.md) | Quality validation and private beta |
 | [Launch 7](docs/launch-7.md) | Answer audits and benchmark publication |
+| [Launch 7.1](docs/launch-7-1.md) | Private beta grading and diagnostics |
 
 ## Known limits
 

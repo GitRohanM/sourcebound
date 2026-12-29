@@ -64,6 +64,9 @@ def test_timing_summary_separates_attempts_and_counts_failures():
         [record(outcome="timeout", failed_stage="2.grade")],
         [record(total_ms=1)],
         [record(encoder="private")],
+        [record(outcome="grader", failed_stage="1.grade", grade_failure="private")],
+        [record(outcome="grader", failed_stage="1.retrieve", grade_failure="invalid_json")],
+        [record(outcome="timeout", failed_stage="1.grade", grade_failure="invalid_topic")],
         [record(), record(2, encoder="gemini-embedding-2", revision=INDEXES["gemini-embedding-2"])],
     ],
 )
@@ -71,6 +74,19 @@ def test_timing_errors_hide_inputs_and_reject_invalid_samples(rows):
     with pytest.raises(ValueError) as exc:
         summarize(rows)
     assert "private" not in str(exc.value)
+
+
+def test_grading_failures_are_aggregated_without_exposing_input_or_guessing_legacy_errors():
+    rows = [
+        record(i, outcome="grader", failed_stage="1.grade", grade_failure=reason)
+        for i, reason in enumerate(["invalid_reference", "invalid_reference", "empty_response"])
+    ]
+    rows.append(record(4, outcome="grader", failed_stage="1.grade"))
+    output = summarize(rows)
+    assert output.endswith(
+        "Grading failures\nempty_response  1\ninvalid_reference  2\nunclassified  1"
+    )
+    assert "private" not in output
 
 
 def test_pilot_targets_compare_unrounded_counts_and_ignore_missing_data():
