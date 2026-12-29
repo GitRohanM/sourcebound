@@ -12,11 +12,11 @@ The public site replays recorded Gemini answers, so it needs no account and make
 
 ## Results
 
-Twelve questions were fixed in advance, and Gemini was asked each one once. Another AI, Claude, then compared every answer with its quotes. **No person has checked them yet, so these scores are provisional.**
+Twelve questions were fixed in advance, and Gemini was asked each one once. I then compared every answer with its quotes by hand. Four wrong answers were mixed in to test my attention, and the review only counted once I'd found them all.
 
 | Recorded answers | Result |
 | --- | ---: |
-| **Passed the AI check** | **11 of 12** |
+| **Handled correctly** | **11 of 12** |
 | Answered, when the docs have the answer | 7 of 8 |
 | Declined, when they don't | 4 of 4 |
 

@@ -39,7 +39,7 @@ export default function Page() {
     <section>
       <h2>{score.correct.length} of {total} real answers {person ? "were right" : "passed an AI check"}</h2>
       <p>The {total} questions were fixed before the run, and Gemini was asked each one once. {person
-        ? "I checked every answer against its quotes by hand, with some wrong answers mixed in to test my own attention."
+        ? "I compared every answer with its quotes by hand. Four wrong answers were mixed in to test my attention, and the review only counted once I’d found them all."
         : "Another AI, Claude, compared every answer with its quotes. No person has checked them yet, so this score is provisional."} {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
         an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.</p>
       <dl className="facts mt-4">
