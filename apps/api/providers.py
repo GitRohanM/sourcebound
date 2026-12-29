@@ -7,13 +7,14 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from retrieval.encoders import COMPARATOR, DIM, PREFERRED, unit_vector
 
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
+from .grading import LINE_INSTRUCTIONS, GradeIssue, GradingError, LineAssessment, numbered_lines
 from .starters import STARTERS
 
 
@@ -89,15 +90,17 @@ class Assessment(Strict):
         parts = []
         for part in self.parts:
             if not part.topic.strip() or part.topic not in question:
-                raise ValueError("The grader invented a question topic")
+                raise GradingError(GradeIssue.TOPIC)
             evidence = []
             for item in part.evidence:
                 if item.passage >= len(rows) or not item.quote.strip():
-                    raise ValueError("Invalid passage reference")
+                    raise GradingError(GradeIssue.REFERENCE)
                 row = rows[item.passage]
                 start = row.text.find(item.quote)
-                if start < 0 or row.text.find(item.quote, start + 1) >= 0:
-                    raise ValueError("Missing or ambiguous evidence")
+                if start < 0:
+                    raise GradingError(GradeIssue.MISSING)
+                if row.text.find(item.quote, start + 1) >= 0:
+                    raise GradingError(GradeIssue.AMBIGUOUS)
                 evidence.append(
                     Span(
                         passage_id=row.id,
@@ -320,6 +323,7 @@ class Live:
                 raise Quota
             system += "\nJSON schema: " + json.dumps(shape)
         await self.reserve(len((system + prompt + json.dumps(shape)).encode()) + 4096)
+        grading = schema in (Assessment, LineAssessment)
         try:
             async with asyncio.timeout(self.settings.timeout):
                 if fallback:
@@ -372,14 +376,35 @@ class Live:
                         )
                     if result.usage_metadata:
                         self.usage.record(result.usage_metadata.total_token_count)
+                    if grading and getattr(result, "candidates", None):
+                        finish = result.candidates[0].finish_reason
+                        if finish == types.FinishReason.MAX_TOKENS:
+                            raise GradingError(GradeIssue.TRUNCATED)
+                        if finish is not None and finish != types.FinishReason.STOP:
+                            raise GradingError(GradeIssue.INCOMPLETE)
                     raw = result.text
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise Retryable from exc
         except APIError as exc:
             if exc.code == 429:
                 raise ProviderLimit from exc
+            if grading:
+                raise GradingError(GradeIssue.PROVIDER) from None
             raise RuntimeError("Provider unavailable") from exc
-        return schema.model_validate_json(raw)
+        except httpx.RequestError:
+            if grading:
+                raise GradingError(GradeIssue.PROVIDER) from None
+            raise
+        if grading and (raw is None or (isinstance(raw, str) and not raw.strip())):
+            raise GradingError(GradeIssue.EMPTY)
+        try:
+            return schema.model_validate_json(raw)
+        except ValidationError as exc:
+            if not grading:
+                raise
+            errors = exc.errors(include_input=False, include_context=False, include_url=False)
+            issue = GradeIssue.JSON if errors[0]["type"] == "json_invalid" else GradeIssue.SCHEMA
+            raise GradingError(issue) from None
 
     async def rewrite(self, question, history):
         result = await self.complete(
@@ -391,6 +416,14 @@ class Live:
         return result.standalone
 
     async def grade(self, question, rows, gaps):
+        if self.settings.beta:
+            passages, choices = numbered_lines(rows)
+            assessment = await self.complete(
+                LINE_INSTRUCTIONS,
+                {"question": question, "passages": passages},
+                LineAssessment,
+            )
+            return assessment.resolve(question, choices)
         grade = await self.complete(
             "Map every distinct requested fact to a short topic and supporting spans. "
             "Copy topic names as exact substrings of the question. "

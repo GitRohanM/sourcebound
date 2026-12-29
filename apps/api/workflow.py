@@ -26,6 +26,7 @@ from .evidence import (
     timeout_excerpts,
     validate_answer,
 )
+from .grading import GradeIssue, GradingError
 from .providers import Quota, Retryable
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
@@ -166,6 +167,7 @@ class Workflow:
         citations = 0
         timings = {}
         failed_stage = None
+        grade_failure = None
 
         async def record():
             if tester is None:
@@ -254,6 +256,11 @@ class Workflow:
                 code = "timeout"
             elif stage == "grade":
                 code = "grader"
+                grade_failure = GradeIssue.OTHER
+                if isinstance(exc, GradingError):
+                    grade_failure = exc.reason
+                elif isinstance(exc, BadEvidence):
+                    grade_failure = GradeIssue.EVIDENCE
             elif isinstance(exc, BadEvidence):
                 code = "citation"
             elif stage == "generate":
@@ -294,6 +301,7 @@ class Workflow:
                         "usage": vars(self.model.usage),
                         "timings_ms": timings,
                         "failed_stage": failed_stage,
+                        **({"grade_failure": grade_failure.value} if grade_failure else {}),
                         "total_ms": round(1000 * (perf_counter() - start)),
                     }
                 )

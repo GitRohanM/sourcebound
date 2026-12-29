@@ -81,6 +81,13 @@ function notice(turn: TurnState, failure: Entry["failure"]) {
   if (end === "cancelled") return "Cancelled. This response is incomplete.";
   if (end === "interrupted") return "Stream interrupted. This response is incomplete. Submit again to retry.";
   if (end?.type === "error") {
+    if (end.code === "grader" && !end.incomplete) {
+      const guidance = turn.retrieval?.passages.length
+        ? "You can read the retrieved excerpts below without another AI call. They may be unrelated to your question."
+        : "You can browse Sources or switch to Replay.";
+      return "The assistant couldn't verify the evidence, so it stopped before writing an answer. " +
+        guidance + (turn.mode === "live" ? " This attempt may have used some of your daily allowance." : "");
+    }
     if (end.excerpts) {
       return "The assistant timed out while writing the answer. These quotes match the selected pages exactly. Check whether they answer your question. This attempt may have used your daily allowance.";
     }
