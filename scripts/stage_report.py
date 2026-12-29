@@ -3,11 +3,18 @@
 import argparse
 from collections import Counter
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    StringConstraints,
+)
 
-from apps.api.grading import GradeIssue
+from apps.api.grading import GradeIssue, GradeRepair
 from evals.compare.report import distribution
 from retrieval.indexes import INDEXES
 
@@ -45,6 +52,10 @@ class Timing(BaseModel):
     timings_ms: dict[str, NonNegativeInt]
     failed_stage: str | None
     grade_failure: GradeIssue | None = None
+    grade_repairs: dict[GradeRepair, PositiveInt] = {}
+    error_types: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w{0,79}$")]] = Field(
+        [], max_length=4
+    )
     total_ms: NonNegativeInt
 
 
@@ -55,6 +66,8 @@ def summarize(lines):
     failures = dict.fromkeys(samples, 0)
     timeouts = dict.fromkeys(samples, 0)
     grade_failures = Counter()
+    repairs = Counter()
+    errors = Counter()
     for i, line in enumerate(lines, 1):
         try:
             row = Timing.model_validate_json(line)
@@ -71,6 +84,7 @@ def summarize(lines):
             timings.keys() - set(STAGES)
             or any(t > row.total_ms for t in timings.values())
             or (failed is not None and (failed not in timings or not incomplete))
+            or (row.error_types and not incomplete)
             or (
                 row.grade_failure is not None
                 and (row.outcome != "grader" or failed not in ("1.grade", "2.grade"))
@@ -79,6 +93,9 @@ def summarize(lines):
             raise ValueError(f"Inconsistent stages on line {i}")
         if row.outcome == "grader":
             grade_failures[row.grade_failure.value if row.grade_failure else "unclassified"] += 1
+        repairs.update({kind.value: n for kind, n in row.grade_repairs.items()})
+        if row.error_types:
+            errors[" < ".join(row.error_types)] += 1
         requests.add(row.request_id)
         revision = row.revision
         for name, ms in timings.items():
@@ -101,9 +118,14 @@ def summarize(lines):
             output.append(
                 f"{name:<14} {d.n:8d} {d.p50:9.0f} {d.p95:9.0f} {failures[name]:11d} {timeouts[name]:9d}"
             )
-    if grade_failures:
-        output.append("Grading failures")
-        output.extend(f"{name}  {count}" for name, count in sorted(grade_failures.items()))
+    for title, counts in (
+        ("Grading failures", grade_failures),
+        ("Grading recoveries", repairs),
+        ("Error types", errors),
+    ):
+        if counts:
+            output.append(title)
+            output.extend(f"{name}  {count}" for name, count in sorted(counts.items()))
     return "\n".join(output)
 
 

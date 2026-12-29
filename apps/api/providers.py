@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlsplit
@@ -231,10 +232,14 @@ Use only the supplied evidence, never outside knowledge. Return only the request
 class Live:
     mode = "live"
 
-    def __init__(self, settings, store, *, tester=None):
+    def __init__(self, settings, store, *, tester=None, guided=False):
         self.settings = settings
         self.store = store
         self.tester = tester
+        # Numbered evidence, compact prompts and brief answers. The controlled comparison
+        # keeps its original prompts so its saved measurements stay comparable.
+        self.guided = guided or settings.beta
+        self.repairs = Counter()
         self.fallback = bool(settings.groq_free_verified and settings.groq_key)
         self.usage = Usage()
         self.models = []
@@ -312,9 +317,9 @@ class Live:
         from google.genai import types
         from google.genai.errors import APIError
 
-        # Keep benchmark inputs stable while removing unnecessary JSON whitespace in beta.
+        # Keep benchmark inputs stable while removing unnecessary JSON whitespace elsewhere.
         prompt = json.dumps(
-            data, ensure_ascii=False, separators=(",", ":") if self.settings.beta else None
+            data, ensure_ascii=False, separators=(",", ":") if self.guided else None
         )
         system = SYSTEM + "\n" + instruction
         shape = schema.model_json_schema()
@@ -351,10 +356,10 @@ class Live:
                 else:
                     async with self.google() as client:
                         model = "gemini-helium" if generation else "gemini-3.5-flash-lite"
-                        # The beta generator only summarizes already graded, verified quotes.
+                        # The guided generator only summarizes already graded, verified quotes.
                         # Keep the grader and the controlled comparison runs on their defaults.
                         thinking = None
-                        if generation and self.settings.beta:
+                        if generation and self.guided:
                             thinking = types.ThinkingConfig(
                                 thinking_level=types.ThinkingLevel.MINIMAL
                             )
@@ -416,14 +421,14 @@ class Live:
         return result.standalone
 
     async def grade(self, question, rows, gaps):
-        if self.settings.beta:
+        if self.guided:
             passages, choices = numbered_lines(rows)
             assessment = await self.complete(
                 LINE_INSTRUCTIONS,
                 {"question": question, "passages": passages},
                 LineAssessment,
             )
-            return assessment.resolve(question, choices)
+            return assessment.resolve(question, choices, self.repairs)
         grade = await self.complete(
             "Map every distinct requested fact to a short topic and supporting spans. "
             "Copy topic names as exact substrings of the question. "
@@ -447,7 +452,7 @@ class Live:
             "Answer all question parts with short plain text claims. For each claim, give the "
             "zero-based reference indices of the supporting quotes. No links or markup."
         )
-        if self.settings.beta:
+        if self.guided:
             instruction += " Use one concise sentence per fact. Preserve exact identifiers."
         return await self.complete(
             instruction,

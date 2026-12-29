@@ -25,7 +25,7 @@ Sourcebound is a documentation assistant for FastAPI. Readers select the pages a
 | [Launch 5](docs/launch-5.md) | Invitation balances, timeout quotes and offline evidence review. Live answer quality still needs validation. |
 | [Launch 6](docs/launch-6.md) | Local review sessions, paired workflow comparisons, deployment checks and private pilot metrics. Tester expansion is pending. |
 | [Launch 7](docs/launch-7.md) | Offline answer audits, benchmark review progress and a balance check before each live validation. Human review and paired live evidence are pending. |
-| [Launch 7.1](docs/launch-7-1.md) | The private beta grader selects numbered source lines. Offline checks cover repeated text and incomplete grades. Live confirmation is pending. |
+| [Launch 7.1](docs/launch-7-1.md) | The private beta grader selects numbered source lines and tolerates small slips in the reply. Offline checks cover repeated text and incomplete grades. Live confirmation is pending. |
 | Corrective search | Implemented and off by default. The offline comparison showed no benefit. |
 | Answer quality | **Unmeasured.** None of the 40 development labels has human approval yet, and the 20 held-out cases remain sealed. |
 

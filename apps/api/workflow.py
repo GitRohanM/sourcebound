@@ -60,6 +60,15 @@ def finish(outcome, message):
     return {"next_stage": END, "outcome": outcome, "message": message}
 
 
+def error_types(exc):
+    """Class names of an error and its explicit causes. Messages can contain private input."""
+    names = []
+    while exc is not None and len(names) < 4:
+        names.append(type(exc).__name__)
+        exc = exc.__cause__
+    return names
+
+
 class Workflow:
     def __init__(self, store, model, *, corrective=True, timeout=15):
         self.store = store
@@ -168,6 +177,7 @@ class Workflow:
         timings = {}
         failed_stage = None
         grade_failure = None
+        errors = []
 
         async def record():
             if tester is None:
@@ -247,6 +257,7 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001 - a connected stream needs a safe terminal event
             # Never expose SDK messages, prompts or the original input on the wire.
             stage = state["next_stage"]
+            errors = error_types(exc)
             if previous and previous not in timings:
                 failed_stage = previous
                 timings[previous] = round((perf_counter() - step_start) * 1000)
@@ -286,6 +297,7 @@ class Workflow:
             await record()
             yield event(Error, code=code, incomplete=bool(emitted), excerpts=excerpts)
         finally:
+            repairs = {k.value: n for k, n in getattr(self.model, "repairs", {}).items() if n}
             LOG.info(
                 json.dumps(
                     {
@@ -302,6 +314,8 @@ class Workflow:
                         "timings_ms": timings,
                         "failed_stage": failed_stage,
                         **({"grade_failure": grade_failure.value} if grade_failure else {}),
+                        **({"grade_repairs": repairs} if repairs else {}),
+                        **({"error_types": errors} if errors else {}),
                         "total_ms": round(1000 * (perf_counter() - start)),
                     }
                 )
