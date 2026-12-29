@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { compatible, developmentReport, finalReport, recovery, type Development, type Final } from "@/lib/benchmark";
+import { compatible, developmentReport, finalReport, recovery, reviewProgress, type Development, type Final } from "@/lib/benchmark";
 import { Switcher } from "@/components/ui/tabs";
 
 const Chart = dynamic(() => import("./chart"), { ssr: false });
@@ -104,6 +104,58 @@ export default function Dashboard({ hasFinal, methods }: { hasFinal: boolean; me
   </Switcher>;
 }
 
+const qualityRows = [
+  ["Valid citations", "valid_citations"],
+  ["Supported claims", "supported_claims"],
+  ["Required facts covered", "required_facts"],
+  ["Correct refusals", "correct_refusals"],
+  ["False refusals", "false_refusals"],
+] as const;
+
+function Quality({ report }: { report: Development | Final }) {
+  const { outputs, audited, complete } = reviewProgress(report);
+  const variants = Object.entries(report.variants);
+  return <section aria-labelledby="quality-title">
+    <h2 id="quality-title">Answer quality</h2>
+    <p>{complete ? "Review complete for this sample." : "Answer quality is pending human review."}
+      {" "}{report.run.config.generator === "extractive-v1"
+        ? "This comparison uses an offline generator. Live Gemini quality requires separate testing."
+        : "These scores describe only this saved provider run."}</p>
+    <div className="review-progress">
+      {([["Labels approved", report.approved_labels, report.cases], ["Outputs audited", audited, outputs]] as const)
+        .map(([label, value, total]) => <label key={label}>
+          <span>{label}</span><strong>{value} / {total}</strong>
+          <progress value={value} max={total} aria-label={label} />
+        </label>)}
+    </div>
+    <table className="quality-table">
+      <caption>Scores by method · Counts show the sample behind each rate.</caption>
+      <thead><tr><th scope="col">Measure</th>{variants.map(([key]) =>
+        <th key={key} scope="col">{key}<span className="sr-only"> · {names[key as Variant]}</span></th>)}</tr></thead>
+      <tbody>
+        <tr><th scope="row">Outputs audited</th>{variants.map(([key, m]) =>
+          <td key={key}>{m.audited}/{report.cases}</td>)}</tr>
+        {qualityRows.map(([title, field]) => <tr key={field}>
+          <th scope="row">{title}</th>
+          {variants.map(([key, m]) => {
+            const fraction = m.scores?.[field];
+            return <td key={key}>{fraction?.total
+              ? <><b>{(100 * fraction.count / fraction.total).toFixed(1)}%</b>
+                <small>{fraction.count}/{fraction.total}</small></>
+              : <span aria-label="No measurement">—</span>}</td>;
+          })}
+        </tr>)}
+      </tbody>
+    </table>
+    <p className="text-sm mt-3">A dash means there are no reviewed measurements or no eligible examples. A zero is a measured result.</p>
+    <details><summary>What counts as a correct answer?</summary>
+      <p>Exact quotes establish citation validity. Reviewers check whether those quotes support each claim and whether the answer includes every required fact.</p>
+      <p className="mt-2">Correct refusals use audited questions with missing evidence. False refusals count approved, answerable questions the assistant declined. Lower is better for false refusals.</p>
+      {report.split === "development" && <p className="mt-2">Each question contributes an output for A, B and C. When B and C share a result, one judgment counts toward both methods.</p>}
+    </details>
+  </section>;
+}
+
 function Results({ report, methods }: { report: Development | Final; methods: Methods }) {
   const { run, cases, approved_labels, variants } = report;
   const keys = Object.keys(variants) as Variant[];
@@ -120,6 +172,7 @@ function Results({ report, methods }: { report: Development | Final; methods: Me
       <p>Revision <code>{run.config.corpus.slice(0, 12)}</code> · {run.config.timing} connections · {approved_labels} of {cases} labels approved</p>
       {report.split === "development" && <Comparison report={report} />}
     </section>
+    <Quality report={report} />
     <section>
       <h2>Response time</h2>
       {run.config.generator === "extractive-v1" && <p>These local timings exclude live model calls and network delays.</p>}
@@ -138,15 +191,11 @@ function Results({ report, methods }: { report: Development | Final; methods: Me
       <Switcher label="Variant" options={keys.map(k => [k, "Method " + k] as const)}
         heading={<h2>Outcomes and usage</h2>} value={variant} onChange={select}>
       <h3>{names[variant]} · {cases} questions</h3>
-      <p>{metric.audited} of {cases} outputs audited. {approved_labels === 0 && "Answer quality is pending human review. "}
-        Citation checks verify the quoted text. Reviewers judge whether that text supports the claim.</p>
       <dl className="facts">
         {[
           ["Answers", metric.answered], ["Abstentions", metric.abstained],
           ["Clarifications", metric.clarification], ["Service errors", metric.service_errors],
-          ["Valid citations", ratio(metric.scores?.valid_citations)], ["Supported claims", ratio(metric.scores?.supported_claims)],
-          ["Required facts", ratio(metric.scores?.required_facts)], ["Correct refusals", ratio(metric.scores?.correct_refusals)],
-          ["False refusals", ratio(metric.scores?.false_refusals)], ["Provider calls per question", (metric.provider_calls / cases).toFixed(2)],
+          ["Provider calls per question", (metric.provider_calls / cases).toFixed(2)],
           ["Tokens per question", metric.tokens === null ? "—" : (metric.tokens / cases).toFixed(2)],
           ["First claim median (" + metric.first_claim_ms.n + " samples)", ms(metric.first_claim_ms.p50)],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}

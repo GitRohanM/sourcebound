@@ -146,6 +146,14 @@ export const finalReport = z.strictObject({
 
 export type Final = z.infer<typeof finalReport>;
 
+export function reviewProgress(report: Development | Final) {
+  const methods = Object.values(report.variants);
+  const outputs = report.cases * methods.length;
+  const audited = methods.reduce((sum, m) => sum + m.audited, 0);
+  const complete = report.approved_labels === report.cases && audited === outputs;
+  return { outputs, audited, complete };
+}
+
 export function compatible(dev: Development, final: Final) {
   return dev.run.stage === "development" && dev.approved_labels === 40 &&
     JSON.stringify(dev.run.config) === JSON.stringify(final.run.config) &&

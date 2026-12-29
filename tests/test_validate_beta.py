@@ -3,7 +3,7 @@
 import json
 import sys
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -45,6 +45,88 @@ def reply(case):
 
 def stream(events):
     return ": ping\r\n\r\n" + "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events)
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "ok",
+        "shared",
+        "calls",
+        "tokens",
+        "expired",
+        "future",
+        "excess",
+        "401",
+        "cache",
+        "origin",
+        "broken",
+        "transport",
+    ],
+)
+def test_live_cli_requires_a_private_full_balance_before_one_attempt(problem, monkeypatch, capsys):
+    requests = []
+    attempts = []
+    real_client = httpx.Client
+
+    def handle(request):
+        requests.append(request.method)
+        assert request.url.path == "/api/v1/allowance"
+        assert request.headers["authorization"] == f"Bearer {CODE}"
+        assert request.headers["origin"] == WEB
+        if problem == "transport":
+            raise httpx.ReadTimeout("sensitive " + CODE)
+        return httpx.Response(
+            401 if problem == "401" else 200,
+            headers={
+                "Access-Control-Allow-Origin": API if problem == "origin" else WEB,
+                "Cache-Control": "public" if problem == "cache" else "private, no-store",
+            },
+            json={}
+            if problem == "broken"
+            else {
+                "calls_remaining": {"calls": 2, "excess": 4}.get(problem, 3),
+                "tokens_remaining": 37499 if problem == "tokens" else 37500,
+                "shared_exhausted": problem == "shared",
+                "resets_at": (
+                    datetime.now(UTC) + timedelta(days={"expired": 0, "future": 2}.get(problem, 1))
+                ).strftime("%Y-%m-%dT00:00:00Z"),
+            },
+        )
+
+    monkeypatch.setattr(
+        beta.httpx, "Client", lambda **kw: real_client(**kw, transport=httpx.MockTransport(handle))
+    )
+    monkeypatch.setattr(beta, "preflight", lambda *args, **kw: REV)
+    monkeypatch.setattr(beta.getpass, "getpass", lambda _: CODE)
+    monkeypatch.setattr(beta, "_ask_once", lambda *args: attempts.append(args[3]))
+    monkeypatch.setattr(beta, "save_report", lambda *args, **kw: "test report")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "validate_beta",
+            "--api-origin",
+            API,
+            "--web-origin",
+            WEB,
+            "--release-commit",
+            "a" * 40,
+            "--live",
+            "both",
+        ],
+    )
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    if problem == "ok":
+        beta.main()
+        assert attempts == ["both"]
+    else:
+        with pytest.raises(SystemExit):
+            beta.main()
+        assert not attempts
+    assert requests == ["GET"]
+    out = capsys.readouterr()
+    assert CODE not in out.err + out.out
 
 
 def test_pair_summary_is_offline_and_only_counts_the_latest_matching_checks(
@@ -125,6 +207,7 @@ def test_pair_summary_is_offline_and_only_counts_the_latest_matching_checks(
 
 @pytest.mark.parametrize("problem", ["timeout", "transport", "malformed"])
 def test_failures_record_only_safe_diagnostics(problem, pinned, monkeypatch, tmp_path):
+    monkeypatch.setattr(beta, "require_allowance", lambda *_: None)
     monkeypatch.setattr(beta, "REPORTS", tmp_path)
     monkeypatch.setattr(beta, "pinned_passages", lambda scope: pinned)
     calls = []
@@ -211,7 +294,8 @@ def test_release_checks_save_success_and_failure_in_the_same_group(monkeypatch, 
             return results.pop(0)
         raise httpx.ReadTimeout("private error")
 
-    monkeypatch.setattr(beta, "ask_once", simulated)
+    monkeypatch.setattr(beta, "require_allowance", lambda *_: None)
+    monkeypatch.setattr(beta, "_ask_once", simulated)
     for case in ("both", "streaming"):
         path = beta.live_check(None, WEB, REV, case, CODE, deployment=key)
         assert path.parent == tmp_path / key
@@ -234,6 +318,20 @@ def test_one_bounded_request_and_private_report(case, expected, pinned, monkeypa
         calls.append(req.url.path)
         assert req.headers["authorization"] == f"Bearer {CODE}"
         assert req.headers["origin"] == WEB
+        if req.url.path == "/api/v1/allowance":
+            assert req.method == "GET"
+            return httpx.Response(
+                200,
+                headers={"Access-Control-Allow-Origin": WEB, "Cache-Control": "private, no-store"},
+                json={
+                    "calls_remaining": 3,
+                    "tokens_remaining": 37500,
+                    "shared_exhausted": False,
+                    "resets_at": (datetime.now(UTC) + timedelta(days=1)).strftime(
+                        "%Y-%m-%dT00:00:00Z"
+                    ),
+                },
+            )
         assert json.loads(req.content) == {
             "question": SAMPLE["question"],
             "expected_revision": REV,
@@ -249,13 +347,21 @@ def test_one_bounded_request_and_private_report(case, expected, pinned, monkeypa
             text=stream(events),
         )
 
+    evidence = []
     with httpx.Client(base_url=API, transport=httpx.MockTransport(respond)) as client:
-        result = beta.ask_once(client, WEB, REV, case, CODE)
-    assert calls == [beta.STREAM]
+        path = beta.live_check(client, WEB, REV, case, CODE, evidence=evidence)
+    assert evidence and CODE not in str(evidence)
+    if case == "both":
+        assert "EventSourceResponse" in str(evidence) and "RequestValidationError" in str(evidence)
+        assert any("handling-errors#" in item for item in evidence)
+    else:
+        assert len(evidence) == 1 and evidence[0].startswith("Refusal")
+    assert calls == ["/api/v1/allowance", beta.STREAM]
+    raw = path.read_text(encoding="utf8")
+    result = json.loads(raw)
     assert result["outcome"] == expected
     assert result["citations"] == (2 if case == "both" else 0)
-    raw = beta.save_report(result).read_text(encoding="utf8")
-    assert set(json.loads(raw)) == {
+    assert set(result) == {
         "checked_at",
         "revision",
         "case",
@@ -316,6 +422,7 @@ def test_check_rejects_untrusted_streams(problem, pinned):
             events[-1].pop("message")
             events[-1].update(type="error", code="quota", incomplete=True)
     scope = Scope(REV, PAGES if case == "both" else PAGES[:1], PREFERRED)
+    captured = []
     with pytest.raises((beta.CheckFailed, ValueError)):
         beta.audit(
             beta.frames(httpx.Response(200, text=stream(events))),
@@ -323,7 +430,9 @@ def test_check_rejects_untrusted_streams(problem, pinned):
             scope,
             pinned,
             case,
+            captured,
         )
+    assert not captured
 
 
 @pytest.mark.parametrize(

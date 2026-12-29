@@ -46,8 +46,13 @@ test("all six static routes work without external traffic", async ({ page, baseU
     }
     if (route === "benchmarks") {
       const stats = page.locator(".pair-stats");
+      const quality = page.getByRole("region", { name: "Answer quality" });
+      await expect(quality.getByRole("progressbar", { name: "Labels approved" })).toHaveAttribute("value", String(report.approved_labels));
+      await expect(quality.getByRole("progressbar", { name: "Outputs audited" })).toHaveAttribute("max", String(report.cases * 3));
+      await expect(quality.getByRole("rowheader", { name: "Supported claims" })).toBeVisible();
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
       if (!report.approved_labels) {
+        await expect(quality.getByLabel("No measurement")).toHaveCount(15);
         await expect(stats.getByText("Answers recovered").locator("..")).toContainText("—");
         await expect(page.getByText(/Answer quality is pending/)).toBeVisible();
       }

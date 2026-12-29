@@ -83,4 +83,11 @@
     event.returnValue = true;
   });
   refresh();
+  if (/^#case-D\d{2}$/.test(location.hash)) {
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) {
+      target.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+  }
 })();

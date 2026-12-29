@@ -2,7 +2,17 @@ import { expect, test } from "vitest";
 import report from "../../public/benchmarks/development.json";
 import indexes from "../../../../retrieval/indexes.json";
 import split from "../../../../evals/split.json";
-import { baseline, developmentReport, recovery } from "./benchmark";
+import { baseline, developmentReport, recovery, reviewProgress } from "./benchmark";
+
+test("review progress distinguishes approved labels from the three audit populations", () => {
+  const run = developmentReport.parse(report);
+  run.approved_labels = 40;
+  run.variants.A.audited = 40;
+  run.variants.B.audited = run.variants.C.audited = 39;
+  expect(reviewProgress(run)).toEqual({ outputs: 120, audited: 118, complete: false });
+  run.variants.B.audited = run.variants.C.audited = 40;
+  expect(reviewProgress(run).complete).toBe(true);
+});
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
   const current = developmentReport.parse(report);

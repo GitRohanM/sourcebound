@@ -5,13 +5,13 @@ import getpass
 import json
 import re
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 
 import httpx
 from pydantic import TypeAdapter
 
-from apps.api.contracts import Claim, Done, Error, Event, Retrieval, Status
+from apps.api.contracts import Allowance, Claim, Done, Error, Event, Retrieval, Status
 from apps.api.database import Scope
 from apps.api.evidence import check_scope, validate_span
 from evals.frozen import read_pages
@@ -89,7 +89,7 @@ def frames(response):
         raise CheckFailed("Truncated event stream")
 
 
-def audit(events, request_id, scope, pinned, case):
+def audit(events, request_id, scope, pinned, case, evidence=None):
     stages = []
     rows = None
     claims = []
@@ -177,12 +177,49 @@ def audit(events, request_id, scope, pinned, case):
         or "requestvalidationerror" in terminal.message.casefold()
     ):
         raise CheckFailed("Narrowed scope did not safely decline the missing fact")
+    if evidence is not None:
+        # Only show text after validating the complete stream. Keep it out of saved records.
+        for claim in claims:
+            evidence.append("Claim · " + ascii(claim.text))
+            for ref in claim.citations:
+                source, _, anchor, _, _ = pinned[ref.passage_id]
+                evidence.append(f"  {source}#{anchor} · " + ascii(ref.quote))
+        if not claims:
+            evidence.append("Refusal · " + ascii(terminal.message))
     return {"outcome": terminal.outcome, "claims": len(claims), "citations": len(citations)}
 
 
-def ask_once(client, web, revision, case, code):
+def require_allowance(client, web, code):
+    """Fail closed before a scoped live CLI check. The API still enforces each reservation."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", code):
         raise CheckFailed("Expected an individual invitation")
+    try:
+        response = client.get(
+            "/api/v1/allowance",
+            headers={"Origin": web, "Authorization": "Bearer " + code},
+            follow_redirects=False,
+        )
+        if (
+            response.status_code != 200
+            or response.headers.get("access-control-allow-origin") != web
+            or not {"private", "no-store"}
+            <= {p.strip().lower() for p in response.headers.get("cache-control", "").split(",")}
+        ):
+            raise CheckFailed("Private allowance unavailable. No question sent.")
+        allowance = Allowance.model_validate_json(response.content)
+        reset = datetime.fromisoformat(allowance.resets_at)
+    except (ValueError, httpx.HTTPError):
+        raise CheckFailed("Could not verify the allowance. No question sent.") from None
+    if (
+        reset.date() != datetime.now(UTC).date() + timedelta(days=1)
+        or allowance.shared_exhausted
+        or allowance.calls_remaining != 3
+        or allowance.tokens_remaining != 37_500
+    ):
+        raise CheckFailed("A full operator allowance is unavailable. No question sent.")
+
+
+def _ask_once(client, web, revision, case, code, evidence=None):
     sample = next(c for c in MANIFEST["cases"] if c["id"] == CASES[case])
     model = next(name for name, rev in INDEXES.items() if rev == revision)
     scope = Scope(revision, tuple(sample["scope"]), model)
@@ -194,7 +231,9 @@ def ask_once(client, web, revision, case, code):
     }
     headers = {"Origin": web, "Authorization": "Bearer " + code, "Accept": "text/event-stream"}
     start = monotonic()
-    with client.stream("POST", STREAM, headers=headers, json=body) as response:
+    with client.stream(
+        "POST", STREAM, headers=headers, json=body, follow_redirects=False
+    ) as response:
         if response.status_code != 200:
             raise CheckFailed(f"Question rejected (HTTP {response.status_code}). No retry.")
         if (
@@ -202,7 +241,9 @@ def ask_once(client, web, revision, case, code):
             or response.headers.get("content-type", "").split(";")[0] != "text/event-stream"
         ):
             raise CheckFailed("Invalid live stream response")
-        result = audit(frames(response), response.headers.get("x-request-id"), scope, pinned, case)
+        result = audit(
+            frames(response), response.headers.get("x-request-id"), scope, pinned, case, evidence
+        )
     return {
         "case": case,
         "revision": revision,
@@ -293,10 +334,11 @@ def save_report(result, *, deployment=None):
     raise OSError("Too many reports for the same timestamp")
 
 
-def live_check(client, web, revision, case, code, *, deployment=None):
+def live_check(client, web, revision, case, code, *, deployment=None, evidence=None):
+    require_allowance(client, web, code)
     start = monotonic()
     try:
-        result = ask_once(client, web, revision, case, code)
+        result = _ask_once(client, web, revision, case, code, evidence)
     except (CheckFailed, ValueError, httpx.HTTPError) as exc:
         # Never serialize provider messages, URLs, validation inputs or HTTP bodies.
         failure = (
@@ -338,6 +380,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live", choices=CASES, help="Send one live question with no retries")
     mode.add_argument("--summary", action="store_true", help="Check paired evidence offline")
+    parser.add_argument(
+        "--inspect",
+        action="store_true",
+        help="Display validated evidence in the private terminal only",
+    )
     args = parser.parse_args()
     if args.summary and (not args.release_commit or args.check_allowance):
         parser.error("Offline summary requires --release-commit and cannot check allowance")
@@ -351,6 +398,8 @@ def main():
             parser.error("Use the full 40-character deployment commit")
     if args.live and not sys.stdin.isatty():
         parser.error("Run live checks in a private interactive terminal")
+    if args.inspect and (not args.live or not sys.stdout.isatty()):
+        parser.error("Inspect a live result only in a private interactive terminal")
     try:
         if args.summary:
             print(check_pair(deployment))
@@ -363,10 +412,19 @@ def main():
             if args.live:
                 print("One question can use today's entire invitation allowance.")
                 code = getpass.getpass("Individual beta code: ").strip()
+                evidence = [] if args.inspect else None
                 path = live_check(
-                    client, args.web_origin, revision, args.live, code, deployment=deployment
+                    client,
+                    args.web_origin,
+                    revision,
+                    args.live,
+                    code,
+                    deployment=deployment,
+                    evidence=evidence,
                 )
                 print(f"Live evidence check passed. {path}")
+                if evidence:
+                    print("\n".join(evidence))
     except CheckFailed as exc:
         parser.exit(1, f"{exc}\n")
     except (httpx.HTTPError, ValueError, OSError, EOFError):
