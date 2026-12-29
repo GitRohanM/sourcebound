@@ -3,7 +3,7 @@ import { benchmark } from "@/split";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { semantic } from "@/lib/benchmark";
-import { recordedScore } from "@/lib/examples";
+import { finalScore, recordedScore } from "@/lib/examples";
 import Dashboard from "./dashboard";
 
 export const metadata = { title: "Benchmarks" };
@@ -17,12 +17,13 @@ function retrieval() {
   });
 }
 
+const final = finalScore();
 const score = recordedScore();
 const total = score.answerable + score.unanswerable;
 const person = score.answers_checked_by === "person";
 
 const population = <table>
-  <caption>Development questions guide changes. Held-out questions stay sealed until the configuration is fixed.</caption>
+  <caption>Development questions guided changes. Held-out questions stayed sealed until the final test.</caption>
   <thead><tr><th scope="col">Type</th><th scope="col">Development</th><th scope="col">Held out</th><th scope="col">Total</th></tr></thead>
   <tbody>{benchmark.rows.map(r => <tr key={r.label}><th scope="row">{r.label}</th>
     <td>{r.development}</td><td>{r.heldout}</td><td>{r.total}</td></tr>)}</tbody>
@@ -33,15 +34,29 @@ const population = <table>
 export default function Page() {
   return <div className="frame work reports">
     <h1>Benchmarks</h1>
-    <p className="intro">What testing showed, and what changed because of it. These are small
-      tests{score.labels_checked_by === "ai" && ", and so far only an AI has checked the expected answers"}. Read them
+    <p className="intro">What testing showed, and what changed because of it. These are small tests, so read them
       as evidence, not proof.</p>
-    <section>
-      <h2>{score.correct.length} of {total} real answers {person ? "were right" : "passed an AI check"}</h2>
-      <p>The {total} questions were fixed before the run, and Gemini was asked each one once. {person
-        ? "I compared every answer with its quotes by hand. Four wrong answers were mixed in to test my attention, and the review only counted once I’d found them all."
+    <section aria-labelledby="final-title">
+      <h2 id="final-title">Final test: {final.right} of {final.asked} handled correctly</h2>
+      <p>These questions stayed sealed while I built the app, so they couldn’t shape it. Once the code was frozen,
+        Gemini was asked each one once. Every reply the app gave was right. The other two questions got no reply,
+        because a request to Gemini failed and the app doesn’t try again. They count as wrong.</p>
+      <dl className="facts mt-4">
+        <div><dt>Answered correctly</dt><dd>{final.answered} of {final.answerable} the docs can answer</dd></div>
+        <div><dt>Declined correctly</dt><dd>{final.declined} of {final.unanswerable} the docs can’t answer</dd></div>
+        <div><dt>Typical time</dt><dd>{(final.median_ms / 1000).toFixed(1)} seconds, in a local test run</dd></div>
+      </dl>
+      <p className="mt-4">I checked the expected answers before the run and the app’s replies after it. Claude, an AI,
+        explained the technical parts in plain words. Each time, four wrong answers were mixed in to test my attention.
+        Among the expected answers I found two, and Claude pointed out the other two. Among the replies I found all four.</p>
+    </section>
+    <section aria-labelledby="recorded-title">
+      <h2 id="recorded-title">Earlier recording: {score.correct.length} of {total} {person ? "handled correctly" : "passed an AI check"}</h2>
+      <p>These questions helped shape the app, and the demo replays the ones it got right. They were chosen before the
+        run, and Gemini was asked each one once. {person
+        ? "I compared every answer with its quotes by hand, with four wrong ones mixed in here too."
         : "Another AI, Claude, compared every answer with its quotes. No person has checked them yet, so this score is provisional."} {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
-        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.</p>
+        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.{score.labels_checked_by === "ai" && " So far only an AI has checked the expected answers for this test and the ones below."}</p>
       <dl className="facts mt-4">
         <div><dt>{person ? "Answered correctly" : "Answers that passed"}</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
         <div><dt>{person ? "Declined correctly" : "Refusals that passed"}</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>

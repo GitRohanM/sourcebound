@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { recorded } from "./benchmark";
+import { finalTest, recorded } from "./benchmark";
 import { releasedTurn, type Example } from "./replay";
 
 // Build-time only. A missing or invalid file must stop the build instead of hiding a result.
@@ -11,3 +11,8 @@ export function recordedExamples(): Example[] {
 }
 
 export const recordedScore = () => recorded.parse(read("public/benchmarks/recorded.json"));
+
+export function finalScore() {
+  const result = finalTest.parse(read("../../evals/final.json"));
+  return { ...result, right: result.answered + result.declined, asked: result.answerable + result.unanswerable };
+}

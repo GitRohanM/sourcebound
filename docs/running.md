@@ -159,7 +159,7 @@ Provider access is off by default. The server refuses to start in live mode with
 
 ## Evaluation
 
-The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stays sealed until the [final test](#final-test). The [review ledger](../evals/reviews.json) names who checked each of the 40 development labels. So far that is Claude, an AI, which compared each label with the saved pages. No person has checked them yet, so scores that use them are provisional. A person's decision replaces the AI check when it is imported.
+The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stayed sealed until the [final test](#final-test). The [review ledger](../evals/reviews.json) names who checked each of the 40 development labels. So far that is Claude, an AI, which compared each label with the saved pages. No person has checked them yet, so scores that use them are provisional. A person's decision replaces the AI check when it is imported.
 
 ### Search scores
 
@@ -194,7 +194,7 @@ Publishing needs a decision on every answer. Failures count in the score, and on
 
 ### Final test
 
-The 20 held-out questions are asked once, when the app is finished. These rules were fixed before the run:
+The 20 held-out questions are asked once, when the app is finished. That happened on 30 December 2026, and [`evals/final.json`](../evals/final.json) holds the result: 18 of 20 handled correctly. These rules were fixed before the run:
 
 - A person checks every expected answer first, with four wrong ones mixed in. Any real ones they turn down are left out, and the result says how many. At least 15 must remain.
 - The test starts only if the app's code, models and settings match the published recording.
@@ -215,10 +215,10 @@ uv run --locked --all-extras python -m evals.final --publish
 
 The first command writes a page for checking the expected answers, and the third writes one for checking the app's answers. Both stay in the private folder. Run `python -m evals.final` without options to see how far the test has got. It never prints a question.
 
-Two private files record the help a reviewer gets with the expected answers:
+Two private files record the help a reviewer gets:
 
-- `plain-words.json` puts each question (`questions`, by ID) and each highlighted text (`quotes`, by its exact words) in everyday language, for someone who doesn't know FastAPI. For this test, Claude wrote both from the questions and the page text alone.
-- `pointed-out.json` lists the planted wrong answers the reviewer was told about. The public result says how many. For this test, the reviewer found two of the four alone, and Claude pointed out the other two.
+- `plain-words.json` puts each question (`questions`, by ID) and each docs text in everyday language, for someone who doesn't know FastAPI. The texts are listed by their exact words, under `quotes` for the expected answers and `cited` for the app's answers. For this test, Claude wrote all of them from the questions and the page text alone.
+- `pointed-out.json` lists the planted wrong answers the reviewer was told about while checking the expected answers. The public result says how many. For this test, the reviewer found two of the four alone, and Claude pointed out the other two.
 
 ### Offline workflow comparison
 

@@ -12,7 +12,7 @@ from apps.api.evidence import Answer, Draft, Grade, Part
 from apps.api.grading import GradeIssue, GradingError
 from apps.api.providers import Fixture, Quota, Settings
 from apps.api.workflow import LOG
-from evals import recording, semantic
+from evals import final, recording, semantic
 from evals.compare import runs
 from evals.compare.runs import PUBLIC
 from evals.dataset import load_development
@@ -36,6 +36,8 @@ def folders(tmp_path, monkeypatch):
     for module in (runs, recording):
         monkeypatch.setattr(module, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(recording, "SUMMARY", tmp_path / "public/recorded.json")
+    # The published final test belongs to the published recording, not to these pretend ones.
+    monkeypatch.setattr(final, "RESULT", tmp_path / "final.json")
     monkeypatch.setattr(recording, "REPLAYS", tmp_path / "replays")
     monkeypatch.setattr(recording, "BOARD", tmp_path / "board.html")
     return tmp_path
@@ -270,6 +272,15 @@ def test_review_page_embeds_answers_without_preselected_judgments(material, fold
     assert [r["id"] for r in rows if not r.get("planted")] != list(RECORDED)
     assert not any({"supported", "correct_refusal", "reviewer"} & r.keys() for r in rows)
     assert all(q["quote"] for r in rows for c in r["claims"] for q in c["quotes"])
+
+
+def test_lines_quoted_one_after_another_are_shown_as_one_text():
+    code = "raise Error(\n    code=404,\n)\n\nOther text"
+    passages = {name: SimpleNamespace(text=code) for name in "ab"}
+    spots = [("a", 0, 12), ("a", 17, 26), ("a", 27, 28), ("a", 36, 40), ("a", 0, 5), ("b", 6, 12)]
+    refs = [SimpleNamespace(passage_id=p, start=start, end=end) for p, start, end in spots]
+    shown = [p.text[start:end] for p, start, end in recording.quoted(passages, refs)]
+    assert shown == ["raise Error(\n    code=404,\n)", "text", "raise", "Error("]
 
 
 @pytest.mark.parametrize("fooled", recording.PLANTED)
