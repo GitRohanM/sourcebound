@@ -21,7 +21,7 @@ apps/api
 apps/web/scripts/walkthrough.mts
 evals/*
 !evals/split.json
-!evals/baseline.json
+!evals/semantic.json
 fixtures/*
 !fixtures/manifest.json
 !fixtures/walkthrough.json

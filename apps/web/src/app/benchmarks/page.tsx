@@ -1,20 +1,24 @@
 import { existsSync, readFileSync } from "node:fs";
 import { benchmark } from "@/split";
-import { baseline } from "@/lib/benchmark";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { semantic } from "@/lib/benchmark";
+import { recordedScore } from "@/lib/examples";
 import Dashboard from "./dashboard";
 
 export const metadata = { title: "Benchmarks" };
 
 function retrieval() {
-  try {
-    const { methods } = baseline.parse(JSON.parse(readFileSync("../../evals/baseline.json", "utf8")));
-    return Object.entries(methods).map(([name, { overall: m }]) => ({
-      name, first: m.section_recall_at_8 * 100, second: m.complete_coverage_at_8 * 100, count: m.complete_count,
-    }));
-  } catch {
-    return [];
-  }
+  // Real Gemini embeddings. The word-hash baseline only guards against regressions in CI.
+  const { methods } = semantic.parse(JSON.parse(readFileSync("../../evals/semantic.json", "utf8")));
+  return (["lexical", "hybrid", "vector"] as const).map(name => {
+    const { overall: m } = methods[name];
+    return { name, first: m.section_recall_at_8 * 100, second: m.complete_coverage_at_8 * 100, count: m.complete_count };
+  });
 }
+
+const score = recordedScore();
+const total = score.answerable + score.unanswerable;
 
 const population = <table>
   <caption>Development questions guide changes. Held-out questions stay sealed until the configuration is fixed.</caption>
@@ -28,8 +32,20 @@ const population = <table>
 export default function Page() {
   return <div className="frame work reports">
     <h1>Benchmarks</h1>
-    <p className="intro">What testing showed, and what I changed because of it. Answer quality with live Gemini
-      isn’t measured yet. It needs recorded answers that a person has checked.</p>
+    <p className="intro">What testing showed, and what I changed because of it. These are small tests, so read them
+      as evidence, not proof.</p>
+    <section>
+      <h2>{score.correct.length} of {total} real answers were right</h2>
+      <p>I picked {total} questions before the run, asked Gemini each one once and checked every answer against its
+        quotes by hand. {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
+        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.</p>
+      <dl className="facts mt-4">
+        <div><dt>Answered correctly</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
+        <div><dt>Declined correctly</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>
+        <div><dt>Typical time</dt><dd>{(score.median_ms / 1000).toFixed(1)} seconds, run on my computer</dd></div>
+      </dl>
+      <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>
+    </section>
     <Dashboard hasFinal={existsSync("public/benchmarks/final.json")} methods={retrieval()} split={population}>
       <section>
         <h2>Search stays inside the pages you pick</h2>

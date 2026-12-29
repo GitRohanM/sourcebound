@@ -1,0 +1,165 @@
+{
+  "case_id": "D11",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "multiple-middleware-execution-order",
+          "attempt": 1,
+          "dense_rank": 1,
+          "heading": "Multiple middleware execution order",
+          "id": "31ade809605d3cdbd5815c0ce7c2198925207775d8235334696f8c7547f94e1e",
+          "lexical_rank": 1,
+          "matched": [],
+          "rank": 1,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.03278688524590164,
+          "source": "middleware",
+          "symbol_rank": null,
+          "text": "Multiple middleware execution order\n\nWhen you add multiple middlewares using either @app.middleware() decorator or app.add_middleware() method, each new middleware wraps the application, forming a stack. The last middleware added is the outermost, and the first is the innermost.\n\nOn the request path, the outermost middleware runs first.\n\nOn the response path, it runs last.\n\nFor example:\n\napp.add_middleware(MiddlewareA)\napp.add_middleware(MiddlewareB)\n\nThis results in the following execution order:\n\nRequest: MiddlewareB → MiddlewareA → route\n\nResponse: route → MiddlewareA → MiddlewareB\n\nThis stacking behavior ensures that middlewares are executed in a predictable and controllable order.",
+          "url": "https://fastapi.tiangolo.com/tutorial/middleware/"
+        }
+      ],
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 279,
+          "id": "c1",
+          "passage_id": "31ade809605d3cdbd5815c0ce7c2198925207775d8235334696f8c7547f94e1e",
+          "quote": "When you add multiple middlewares using either @app.middleware() decorator or app.add_middleware() method, each new middleware wraps the application, forming a stack. The last middleware added is the outermost, and the first is the innermost.",
+          "start": 37
+        },
+        {
+          "end": 338,
+          "id": "c2",
+          "passage_id": "31ade809605d3cdbd5815c0ce7c2198925207775d8235334696f8c7547f94e1e",
+          "quote": "On the request path, the outermost middleware runs first.",
+          "start": 281
+        },
+        {
+          "end": 375,
+          "id": "c3",
+          "passage_id": "31ade809605d3cdbd5815c0ce7c2198925207775d8235334696f8c7547f94e1e",
+          "quote": "On the response path, it runs last.",
+          "start": 340
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "The last middleware added is the outermost layer and sees the incoming request first and the outgoing response last.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "892c3f9663144966b626fceb979cb8c4",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "If I install two middleware layers, which one sees the incoming request first and the outgoing response last?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

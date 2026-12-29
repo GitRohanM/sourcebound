@@ -1,0 +1,153 @@
+{
+  "case_id": "D05",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "request-body-path-query-parameters",
+          "attempt": 1,
+          "dense_rank": 5,
+          "heading": "Request body + path + query parameters",
+          "id": "78bd3b8bd88a77592ebfd2f9ccf2e44b341c6c7d416c16fb2a7f3a1e78d19f35",
+          "lexical_rank": 1,
+          "matched": [
+            "fastapi"
+          ],
+          "rank": 1,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.0317780580075662,
+          "source": "body",
+          "symbol_rank": null,
+          "text": "Request body + path + query parameters\n\nYou can also declare body, path and query parameters, all at the same time.\n\nFastAPI will recognize each of them and take the data from the correct place.\n\nfrom fastapi import FastAPI\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n    description: str | None = None\n    price: float\n    tax: float | None = None\n\n\napp = FastAPI()\n\n\n@app.put(\"/items/{item_id}\")\nasync def update_item(item_id: int, item: Item, q: str | None = None):\n    result = {\"item_id\": item_id, **item.model_dump()}\n    if q:\n        result.update({\"q\": q})\n    return result\n\nThe function parameters will be recognized as follows:\n\nIf the parameter is also declared in the path, it will be used as a path parameter.\n\nIf the parameter is of a singular type (like int, float, str, bool, etc) it will be interpreted as a query parameter.\n\nIf the parameter is declared to be of the type of a Pydantic model, it will be interpreted as a request body.\n\nNote\n\nFastAPI will know that the value of q is not required because of the default value = None.\n\nThe str | None is not used by FastAPI to determine that the value is not required, it will know it's not required because it has a default value of = None.\n\nBut adding the type annotations will allow your editor to give you better support and detect errors.",
+          "url": "https://fastapi.tiangolo.com/tutorial/body/"
+        }
+      ],
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 980,
+          "id": "c1",
+          "passage_id": "78bd3b8bd88a77592ebfd2f9ccf2e44b341c6c7d416c16fb2a7f3a1e78d19f35",
+          "quote": "If the parameter is declared to be of the type of a Pydantic model, it will be interpreted as a request body.",
+          "start": 871
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "Declaring a parameter to be of the type of a Pydantic model tells FastAPI to interpret it as a request body.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "04e4089c69c845f6bfafed9e8d43a7be",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "When an endpoint accepts several arguments, which declaration tells FastAPI to read an argument from the request body?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

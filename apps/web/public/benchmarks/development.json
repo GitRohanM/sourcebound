@@ -1,5 +1,5 @@
 {
-  "approved_labels": 0,
+  "approved_labels": 40,
   "cases": 40,
   "comparisons": {
     "A_to_B": {
@@ -29,19 +29,19 @@
       "changed": 0,
       "extra_calls": 0,
       "extra_tokens": null,
-      "lost": null,
-      "newly_unsupported_answers": null,
-      "newly_unsupported_claims": null,
-      "overturned_refusals": null,
-      "prevented_unsupported_answers": null,
-      "recovered": null
+      "lost": 0,
+      "newly_unsupported_answers": 0,
+      "newly_unsupported_claims": 0,
+      "overturned_refusals": 0,
+      "prevented_unsupported_answers": 0,
+      "recovered": 0
     }
   },
   "decision": {
     "reasons": [
       "fixture_only",
-      "labels_pending",
       "audits_pending",
+      "no_net_recovery",
       "no_budget",
       "missing_usage"
     ],
@@ -95,7 +95,25 @@
       "grades": 0,
       "provider_calls": 0,
       "retries": 0,
-      "scores": null,
+      "scores": {
+        "complete_coverage_at_8": {
+          "count": 27,
+          "total": 30
+        },
+        "correct_refusals": null,
+        "false_refusals": {
+          "count": 0,
+          "total": 30
+        },
+        "required_facts": null,
+        "retrieval_n": 30,
+        "section_recall_at_8": 0.916667,
+        "supported_claims": null,
+        "valid_citations": {
+          "count": 40,
+          "total": 40
+        }
+      },
       "searches": 40,
       "service_errors": 0,
       "terminal_ms": {
@@ -120,7 +138,25 @@
       "grades": 40,
       "provider_calls": 0,
       "retries": 0,
-      "scores": null,
+      "scores": {
+        "complete_coverage_at_8": {
+          "count": 27,
+          "total": 30
+        },
+        "correct_refusals": null,
+        "false_refusals": {
+          "count": 19,
+          "total": 30
+        },
+        "required_facts": null,
+        "retrieval_n": 30,
+        "section_recall_at_8": 0.916667,
+        "supported_claims": null,
+        "valid_citations": {
+          "count": 13,
+          "total": 13
+        }
+      },
       "searches": 40,
       "service_errors": 0,
       "terminal_ms": {
@@ -145,7 +181,25 @@
       "grades": 69,
       "provider_calls": 0,
       "retries": 29,
-      "scores": null,
+      "scores": {
+        "complete_coverage_at_8": {
+          "count": 27,
+          "total": 30
+        },
+        "correct_refusals": null,
+        "false_refusals": {
+          "count": 19,
+          "total": 30
+        },
+        "required_facts": null,
+        "retrieval_n": 30,
+        "section_recall_at_8": 0.916667,
+        "supported_claims": null,
+        "valid_citations": {
+          "count": 13,
+          "total": 13
+        }
+      },
       "searches": 69,
       "service_errors": 0,
       "terminal_ms": {

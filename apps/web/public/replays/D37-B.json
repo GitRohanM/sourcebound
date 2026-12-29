@@ -1,0 +1,67 @@
+{
+  "case_id": "D37",
+  "document_ids": [
+    "bigger-applications"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "1b3e227e1c99432eae0dc8e91b6f359b",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "1b3e227e1c99432eae0dc8e91b6f359b",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "1b3e227e1c99432eae0dc8e91b6f359b",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications"
+      ],
+      "passages": [],
+      "request_id": "1b3e227e1c99432eae0dc8e91b6f359b",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "The selected pages do not establish How many production workers does the router tutorial recommend per CPU core.",
+      "outcome": "abstained",
+      "request_id": "1b3e227e1c99432eae0dc8e91b6f359b",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "How many production workers does the router tutorial recommend per CPU core?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

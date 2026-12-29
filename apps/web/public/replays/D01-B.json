@@ -1,0 +1,151 @@
+{
+  "case_id": "D01",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "order-matters",
+          "attempt": 1,
+          "dense_rank": 1,
+          "heading": "Order matters",
+          "id": "a4ce10379ca9c0276cb1f119beb9947acf56ed2b4afe2e5e76b842646db17e06",
+          "lexical_rank": 1,
+          "matched": [],
+          "rank": 1,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.03278688524590164,
+          "source": "path-params",
+          "symbol_rank": null,
+          "text": "Order matters\n\nWhen creating path operations, you can find situations where you have a fixed path.\n\nLike /users/me, let's say that it's to get data about the current user.\n\nAnd then you can also have a path /users/{user_id} to get data about a specific user by some user ID.\n\nBecause path operations are evaluated in order, you need to make sure that the path for /users/me is declared before the one for /users/{user_id}:\n\nfrom fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/users/me\")\nasync def read_user_me():\n    return {\"user_id\": \"the current user\"}\n\n\n@app.get(\"/users/{user_id}\")\nasync def read_user(user_id: str):\n    return {\"user_id\": user_id}\n\nOtherwise, the path for /users/{user_id} would match also for /users/me, \"thinking\" that it's receiving a parameter user_id with a value of \"me\".\n\nSimilarly, you cannot redefine a path operation:\n\nfrom fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/users\")\nasync def read_users():\n    return [\"Rick\", \"Morty\"]\n\n\n@app.get(\"/users\")\nasync def read_users2():\n    return [\"Bean\", \"Elfo\"]\n\nThe first one will always be used since the path matches first.",
+          "url": "https://fastapi.tiangolo.com/tutorial/path-params/"
+        }
+      ],
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 422,
+          "id": "c1",
+          "passage_id": "a4ce10379ca9c0276cb1f119beb9947acf56ed2b4afe2e5e76b842646db17e06",
+          "quote": "Because path operations are evaluated in order, you need to make sure that the path for /users/me is declared before the one for /users/{user_id}:",
+          "start": 276
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "Because path operations are evaluated in order, you need to make sure that the path for /users/me is declared before the one for /users/{user_id}.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "2685477d6d294895a8480be66fe6503f",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "My current-user URL is being interpreted as an ID. How should I order the two routes?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

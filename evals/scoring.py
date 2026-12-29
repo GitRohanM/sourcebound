@@ -11,9 +11,9 @@ class ScopeLeak(ValueError):
     pass
 
 
-def check_scope(case: Case, rows):
+def check_scope(case: Case, rows, revision=REVISION):
     for row in rows:
-        if row["revision"] != REVISION or (
+        if row["revision"] != revision or (
             case.scope is not None and row["source"] not in case.scope
         ):
             raise ScopeLeak(f"Scope or revision leak in {case.id}")
@@ -27,9 +27,9 @@ def supports(fact, row):
     )
 
 
-def trace(case, method, rows, hits):
-    check_scope(case, rows)
-    check_scope(case, hits)
+def trace(case, method, rows, hits, revision=REVISION):
+    check_scope(case, rows, revision)
+    check_scope(case, hits, revision)
     if len(hits) > 8:
         raise ValueError("Expected at most eight selected hits")
     required = {f.section for f in case.facts}

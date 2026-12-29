@@ -66,6 +66,7 @@ try {
     await at(19);
     await page.keyboard.press("Escape");
     await tab("Replay");
+    await button("See what changes when you remove a page");
     await page.evaluate(() => window.scrollTo(0, 0));
     await note("Recorded example  ·  One question needs evidence from two different pages.");
     await at(27);

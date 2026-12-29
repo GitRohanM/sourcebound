@@ -15,6 +15,11 @@ export function pageTitle(id: string) {
   return manifest.documents.find(doc => doc.id === id)?.title ?? id;
 }
 
+export function pageScope(ids: string[]) {
+  return ids.length === manifest.documents.length
+    ? "All " + ids.length + " FastAPI pages" : ids.map(pageTitle).join(" · ");
+}
+
 function restore(question: string, pages: string[], events: StreamEvent[], revision = manifest.revision) {
   const first = events[0];
   if (!first || first.type !== "status" || manifest.revision !== split.revision ||

@@ -42,6 +42,7 @@ supabase/.temp/
 supabase/.branches/
 /data/
 sourcebound-decisions*.json
+sourcebound-recorded*.json
 sourcebound-audits*.json
 /evals/heldout/
 /evals/held-out/

@@ -1,0 +1,293 @@
+{
+  "approved_answerable": 30,
+  "approved_count": 40,
+  "approved_ids": [
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D05",
+    "D06",
+    "D07",
+    "D08",
+    "D09",
+    "D10",
+    "D11",
+    "D12",
+    "D13",
+    "D14",
+    "D15",
+    "D16",
+    "D17",
+    "D18",
+    "D19",
+    "D20",
+    "D21",
+    "D22",
+    "D23",
+    "D24",
+    "D25",
+    "D26",
+    "D27",
+    "D28",
+    "D29",
+    "D30",
+    "D31",
+    "D32",
+    "D33",
+    "D34",
+    "D35",
+    "D36",
+    "D37",
+    "D38",
+    "D39",
+    "D40"
+  ],
+  "development_count": 40,
+  "encoder": "gemini-embedding-2",
+  "encoder_code": "289a9a681ff666c58ace4339a8ff332d3ae63d05ab17f103871ba5bda201734c",
+  "methods": {
+    "hybrid": {
+      "by_kind": {
+        "conceptual": {
+          "all_facts_found": 13,
+          "complete_count": 13,
+          "complete_coverage_at_8": 1.0,
+          "missing_fact_count": 0,
+          "missing_section_count": 0,
+          "n": 13,
+          "section_recall_at_8": 1.0
+        },
+        "exact": {
+          "all_facts_found": 10,
+          "complete_count": 10,
+          "complete_coverage_at_8": 1.0,
+          "missing_fact_count": 0,
+          "missing_section_count": 0,
+          "n": 10,
+          "section_recall_at_8": 1.0
+        },
+        "multi": {
+          "all_facts_found": 5,
+          "complete_count": 5,
+          "complete_coverage_at_8": 0.714286,
+          "missing_fact_count": 2,
+          "missing_section_count": 2,
+          "n": 7,
+          "section_recall_at_8": 0.857143
+        }
+      },
+      "missing_sections": {
+        "D24": [
+          [
+            "first-steps",
+            "interactive-api-docs"
+          ]
+        ],
+        "D30": [
+          [
+            "path-params-numeric-validations",
+            "number-validations-greater-than-or-equal"
+          ]
+        ]
+      },
+      "overall": {
+        "all_facts_found": 28,
+        "complete_count": 28,
+        "complete_coverage_at_8": 0.933333,
+        "missing_fact_count": 2,
+        "missing_section_count": 2,
+        "n": 30,
+        "section_recall_at_8": 0.966667
+      }
+    },
+    "lexical": {
+      "by_kind": {
+        "conceptual": {
+          "all_facts_found": 9,
+          "complete_count": 9,
+          "complete_coverage_at_8": 0.692308,
+          "missing_fact_count": 4,
+          "missing_section_count": 4,
+          "n": 13,
+          "section_recall_at_8": 0.692308
+        },
+        "exact": {
+          "all_facts_found": 9,
+          "complete_count": 9,
+          "complete_coverage_at_8": 0.9,
+          "missing_fact_count": 1,
+          "missing_section_count": 1,
+          "n": 10,
+          "section_recall_at_8": 0.9
+        },
+        "multi": {
+          "all_facts_found": 4,
+          "complete_count": 4,
+          "complete_coverage_at_8": 0.571429,
+          "missing_fact_count": 4,
+          "missing_section_count": 4,
+          "n": 7,
+          "section_recall_at_8": 0.714286
+        }
+      },
+      "missing_sections": {
+        "D02": [
+          [
+            "path-params",
+            "data-conversion"
+          ]
+        ],
+        "D04": [
+          [
+            "query-params",
+            "query-parameter-type-conversion"
+          ]
+        ],
+        "D08": [
+          [
+            "response-model",
+            "response-model-priority"
+          ]
+        ],
+        "D10": [
+          [
+            "body-updates",
+            "partial-updates-with-patch"
+          ]
+        ],
+        "D17": [
+          [
+            "path-params-numeric-validations",
+            "number-validations-greater-than-and-less-than-or-equal"
+          ]
+        ],
+        "D24": [
+          [
+            "first-steps",
+            "interactive-api-docs"
+          ]
+        ],
+        "D29": [
+          [
+            "server-sent-events",
+            "serversentevent"
+          ]
+        ],
+        "D30": [
+          [
+            "path-params-numeric-validations",
+            "number-validations-greater-than-or-equal"
+          ],
+          [
+            "query-params-str-validations",
+            "add-regular-expressions"
+          ]
+        ]
+      },
+      "overall": {
+        "all_facts_found": 22,
+        "complete_count": 22,
+        "complete_coverage_at_8": 0.733333,
+        "missing_fact_count": 9,
+        "missing_section_count": 9,
+        "n": 30,
+        "section_recall_at_8": 0.766667
+      }
+    },
+    "vector": {
+      "by_kind": {
+        "conceptual": {
+          "all_facts_found": 13,
+          "complete_count": 13,
+          "complete_coverage_at_8": 1.0,
+          "missing_fact_count": 0,
+          "missing_section_count": 0,
+          "n": 13,
+          "section_recall_at_8": 1.0
+        },
+        "exact": {
+          "all_facts_found": 10,
+          "complete_count": 10,
+          "complete_coverage_at_8": 1.0,
+          "missing_fact_count": 0,
+          "missing_section_count": 0,
+          "n": 10,
+          "section_recall_at_8": 1.0
+        },
+        "multi": {
+          "all_facts_found": 6,
+          "complete_count": 6,
+          "complete_coverage_at_8": 0.857143,
+          "missing_fact_count": 1,
+          "missing_section_count": 1,
+          "n": 7,
+          "section_recall_at_8": 0.928571
+        }
+      },
+      "missing_sections": {
+        "D30": [
+          [
+            "path-params-numeric-validations",
+            "number-validations-greater-than-or-equal"
+          ]
+        ]
+      },
+      "overall": {
+        "all_facts_found": 29,
+        "complete_count": 29,
+        "complete_coverage_at_8": 0.966667,
+        "missing_fact_count": 1,
+        "missing_section_count": 1,
+        "n": 30,
+        "section_recall_at_8": 0.983333
+      }
+    }
+  },
+  "ranking": {
+    "branch_limit": 16,
+    "lexical": "English plus symbols",
+    "reserve_literal": true,
+    "rrf_constant": 60,
+    "top_k": 8
+  },
+  "retriever_hash": "4e5927b757a72d5b52bdaedf3edc4b6cf7a1e7d1280d2a105b1b2e91e89d1731",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "schema": 1,
+  "scored_ids": [
+    "D01",
+    "D02",
+    "D03",
+    "D04",
+    "D05",
+    "D06",
+    "D07",
+    "D08",
+    "D09",
+    "D10",
+    "D11",
+    "D12",
+    "D13",
+    "D14",
+    "D15",
+    "D16",
+    "D17",
+    "D18",
+    "D19",
+    "D20",
+    "D21",
+    "D22",
+    "D23",
+    "D24",
+    "D25",
+    "D26",
+    "D27",
+    "D28",
+    "D29",
+    "D30"
+  ],
+  "source_commit": "a2041abbd9a840b67d3e0567852ac548303bbdde",
+  "split_id": "7b5d25e9fa9c1183f53c7626336a62203279017dc9305c84bb254b01df7b4772",
+  "tokenizer": "words-punctuation-v1",
+  "vectors": "a79d404570928449a8a468fed9bb52a8d338f8014423289f7ecdb3cbf6112e28"
+}

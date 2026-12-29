@@ -1,0 +1,158 @@
+{
+  "case_id": "D22",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "early-exit-and-scope",
+          "attempt": 1,
+          "dense_rank": 1,
+          "heading": "Early exit and scope",
+          "id": "1670f70157f2a5ef996d894d2d822039992352c1438626f860c35a671478262e",
+          "lexical_rank": 4,
+          "matched": [],
+          "rank": 2,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.03201844262295082,
+          "source": "dependencies-with-yield",
+          "symbol_rank": null,
+          "text": "Early exit and scope\n\nNormally the exit code of dependencies with yield is executed after the response is sent to the client.\n\nBut if you know that you won't need to use the dependency after returning from the path operation function, you can use Depends(scope=\"function\") to tell FastAPI that it should close the dependency after the path operation function returns, but before the response is sent.\n\nfrom typing import Annotated\n\nfrom fastapi import Depends, FastAPI\n\napp = FastAPI()\n\n\ndef get_username():\n    try:\n        yield \"Rick\"\n    finally:\n        print(\"Cleanup up before response is sent\")\n\n\n@app.get(\"/users/me\")\ndef get_user_me(username: Annotated[str, Depends(get_username, scope=\"function\")]):\n    return username\n\n🤓 Other versions and variants\n\nTip\n\nPrefer to use the Annotated version if possible.\n\nfrom fastapi import Depends, FastAPI\n\napp = FastAPI()\n\n\ndef get_username():\n    try:\n        yield \"Rick\"\n    finally:\n        print(\"Cleanup up before response is sent\")\n\n\n@app.get(\"/users/me\")\ndef get_user_me(username: str = Depends(get_username, scope=\"function\")):\n    return username\n\nDepends() receives a scope parameter that can be:\n\n\"function\": start the dependency before the path operation function that handles the request, end the dependency after the path operation function ends, but before the response is sent back to the client. So, the dependency function will be executed around the path operation function.\n\n\"request\": start the dependency before the path operation function that handles the request (similar to when using \"function\"), but end after the response is sent back to the client. So, the dependency function will be executed around the request and response cycle.\n\n\"lifespan\" lets requests share a value from startup until shutdown, as in the section about Lifespan dependencies.\n\nIf not specified and the dependency has yield, it will have a scope of \"request\" by default.",
+          "url": "https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/"
+        }
+      ],
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 400,
+          "id": "c1",
+          "passage_id": "1670f70157f2a5ef996d894d2d822039992352c1438626f860c35a671478262e",
+          "quote": "But if you know that you won't need to use the dependency after returning from the path operation function, you can use Depends(scope=\"function\") to tell FastAPI that it should close the dependency after the path operation function returns, but before the response is sent.",
+          "start": 127
+        },
+        {
+          "end": 1444,
+          "id": "c2",
+          "passage_id": "1670f70157f2a5ef996d894d2d822039992352c1438626f860c35a671478262e",
+          "quote": "\"function\": start the dependency before the path operation function that handles the request, end the dependency after the path operation function ends, but before the response is sent back to the client. So, the dependency function will be executed around the path operation function.",
+          "start": 1159
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "The Depends scope that runs cleanup before sending the response is the function scope.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "dd76bfc0bd3f4dfcb2e72874e7750998",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "Which Depends scope runs cleanup before sending the response?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

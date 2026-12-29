@@ -107,8 +107,11 @@ def validate():
             or sealed.split != "heldout"
         ):
             raise ValueError("Held-out report does not match the frozen configuration")
-    if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", final}:
+    if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", final, PUBLIC / "recorded.json"}:
         raise ValueError("Unexpected public benchmark file")
+    from evals.recording import validate_public
+
+    validate_public()
     print("Validated benchmark reports", digest(public.model_dump())[:12])
 
 

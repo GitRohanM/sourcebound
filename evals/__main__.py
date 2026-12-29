@@ -11,6 +11,7 @@ from ingestion.corpus import COMMIT, ROOT, SETTINGS, digest
 from ingestion.encoders import FIXTURE
 from ingestion.pilot import check_literals
 from ingestion.store import candidates, connect, prepare, select_hits, stage
+from retrieval.indexes import INDEXES
 
 from .dataset import HERE, REVISION, approved, load_development, verify_manifest
 from .frozen import load_encoder, metadata, read_pages, refresh
@@ -19,13 +20,13 @@ from .scoring import METHODS, ScopeLeak, enforce, summarize, trace, validate_bas
 BASELINE = HERE / "baseline.json"
 
 
-def run(db, dev, pages, encoder):
+def run(db, dev, pages, encoder, *, expected=REVISION):
     if dev.split != "development":
         raise ValueError("Development only")
     if check_literals(db) != 16:
         raise ValueError("Literal checks failed")
     revision = stage(db, pages, encoder)
-    if revision != REVISION:
+    if revision != expected:
         raise ValueError("Unexpected staged revision")
     # On a warm database verify that cached passage vectors really match the frozen inputs.
     index = prepare(pages, encoder)
@@ -57,18 +58,18 @@ def run(db, dev, pages, encoder):
                     row["body"],
                 ) != (pinned.source, pinned.anchor, pinned.start, pinned.end, pinned.body):
                     raise ScopeLeak(f"Unexpected passage for {case.id} in {method}")
-            traces.append(trace(case, method, rows, select_hits(rows)))
+            traces.append(trace(case, method, rows, select_hits(rows), revision))
     return traces
 
 
-def report(dev, split, reviewed, traces):
+def report(dev, split, reviewed, traces, *, encoder=FIXTURE):
     scored = sorted(c.id for c in dev.cases if c.expected == "answer" and c.id in reviewed)
     return {
         "schema": 1,
         "source_commit": COMMIT,
-        "revision": dev.revision,
+        "revision": INDEXES[encoder],
         "split_id": split["split_id"],
-        "encoder": FIXTURE,
+        "encoder": encoder,
         "encoder_code": metadata()["encoder_code"],
         "tokenizer": SETTINGS["tokenizer"],
         "ranking": {
