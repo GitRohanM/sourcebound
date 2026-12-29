@@ -23,7 +23,7 @@ from evals.scoring import ScopeLeak, trace
 from ingestion.corpus import ROOT
 from retrieval.encoders import PREFERRED, fixture
 from retrieval.indexes import INDEXES
-from scripts.live_session import KEY
+from scripts.key_window import KEY
 
 
 @pytest.fixture(scope="module")

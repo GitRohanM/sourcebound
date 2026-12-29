@@ -1,0 +1,271 @@
+"""The final test, rehearsed on twenty stand-in questions. Tests never read the sealed set."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+from test_recording import Model, Search
+
+from apps.api.grading import GradeIssue, GradingError
+from apps.api.providers import Quota, Settings
+from evals import final, recording
+from evals.compare.runs import new_run
+from evals.dataset import COUNTS, KINDS, Dataset, load_development, split_record
+from evals.frozen import read_pages
+from evals.recording import PLANTED, RECORDED
+from evals.review import AI_REVIEWER
+
+OUTAGE = GradingError(GradeIssue.PROVIDER)
+
+
+@pytest.fixture(scope="module")
+def material():
+    return load_development(), read_pages()
+
+
+def stand_in(dev):
+    picked = []
+    for kind, count in zip(KINDS, COUNTS["heldout"], strict=True):
+        picked += [c for c in dev.cases if c.kind == kind][:count]
+    cases = [
+        c.model_copy(
+            update={
+                "id": f"H{i:02}",
+                "family": "pretend-" + c.family,
+                "question": "In the tutorial, " + c.question,
+            }
+        )
+        for i, c in enumerate(picked, 1)
+    ]
+    return Dataset(version=1, revision=dev.revision, split="heldout", cases=cases)
+
+
+@pytest.fixture
+def sealed(material, tmp_path, monkeypatch):
+    dev, pages = material
+    held = stand_in(dev)
+    home = tmp_path / "private"
+    home.mkdir()
+    (home / "heldout.json").write_text(held.model_dump_json(), encoding="utf8")
+    manifest = split_record(dev, held)
+    recorded = new_run("recording", recording.configuration(dev))
+    monkeypatch.setattr(final, "verify_manifest", lambda dev: manifest)
+    monkeypatch.setattr(final, "RESULT", tmp_path / "final.json")
+    monkeypatch.setattr(final, "recorded_run", lambda: recorded)
+    monkeypatch.setattr(final, "git", lambda *args: "")
+    return final.open_sealed(dev, pages, home / "heldout.json")
+
+
+def embedded(page):
+    text = page.read_text(encoding="utf8")
+    return json.loads(text.split('type="application/json">', 1)[1].split("</script>", 1)[0])
+
+
+def label_file(sealed, material, *, turned_down=(), fooled=()):
+    data = embedded(final.label_board(sealed, *material))
+    decisions, planted = [], []
+    for row in data["rows"]:
+        good = row["id"] in fooled if row.get("planted") else row["id"] not in turned_down
+        gap = bool(row["missing"])
+        item = {
+            "id": row["id"],
+            "fingerprint": row["fingerprint"],
+            "facts": [True] * len(row["facts"]),
+            "complete": None if gap else good,
+            "gaps": [good] * len(row["missing"]),
+        }
+        (planted if row.get("planted") else decisions).append(item)
+    path = sealed.home / "labels.json"
+    path.write_text(json.dumps({**data["head"], "decisions": decisions, "planted": planted}))
+    return path
+
+
+def answer_file(sealed, material, *, turned_down=(), fooled=()):
+    data = embedded(final.answer_board(sealed, *material))
+    decisions, planted = [], []
+    for row in (r for r in data["rows"] if r["outcome"] != "error"):
+        good = row["id"] in fooled if row.get("planted") else row["id"] not in turned_down
+        answered = row["outcome"] == "answered"
+        item = {
+            "id": row["id"],
+            "fingerprint": row["fingerprint"],
+            "supported": [good] * len(row["claims"]),
+            "facts": [answered] * len(row["facts"]),
+            "correct_refusal": None if answered else good,
+        }
+        (planted if row.get("planted") else decisions).append(item)
+    path = sealed.home / "answers.json"
+    path.write_text(json.dumps({**data["head"], "decisions": decisions, "planted": planted}))
+    return path
+
+
+def approve(sealed, material, **options):
+    source = label_file(sealed, material, **options)
+    return final.import_labels(sealed, *material, source, "tester")
+
+
+def run(sealed, material, monkeypatch, *, failing=(), asked=None, max_calls=60, **options):
+    search = Search(sealed.data, material[1])
+    monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
+
+    class Watched(Model):
+        async def grade(self, question, rows, gaps):
+            if asked is not None:
+                asked.append(self.cases[question].id)
+            return await super().grade(question, rows, gaps)
+
+    cfg = Settings(database_url="postgresql://unused", timeout=5)
+    model = lambda: Watched(search.cases, failing)
+    work = final.ask(cfg, sealed, *material, max_calls=max_calls, pause=0, model=model, **options)
+    return asyncio.run(work)
+
+
+def test_planted_items_are_new_to_the_reviewer_and_wrong(material):
+    dev, pages = material
+    assert not set(final.WRONG_LABELS) & set(final.WRONG_ANSWERS)
+    assert not (set(final.WRONG_LABELS) | set(final.WRONG_ANSWERS)) & {*RECORDED, *PLANTED}
+    # The one false gap can be found with words from its own question.
+    row = next(r for r in final.planted_labels(dev, pages) if r["missing"])
+    assert "custom exception" in row["question"]
+    assert "custom exception handler with @app.exception_handler()" in row["pages"][0]["text"]
+
+
+def test_label_page_mixes_planted_rows_in_and_shows_no_verdict(sealed, material):
+    page = final.label_board(sealed, *material)
+    rows = embedded(page)["rows"]
+    ids = [r["id"] for r in rows]
+    assert page.parent == sealed.home and "/*DATA*/" not in page.read_text(encoding="utf8")
+    assert sorted(ids) == sorted([c.id for c in sealed.data.cases] + list(final.WRONG_LABELS))
+    spots = [i for i, r in enumerate(rows) if r.get("planted")]
+    assert spots != list(range(4)) and spots != list(range(20, 24))
+    real, planted = (
+        {frozenset(r) - {"planted"} for r in rows if bool(r.get("planted")) == p}
+        for p in (False, True)
+    )
+    assert real == planted  # Same fields, so nothing on the page gives a planted row away.
+    assert all(bool(r["pages"]) == bool(r["missing"]) for r in rows)
+    assert not any({"expected", "decision", "reviewer", "family"} & r.keys() for r in rows)
+
+
+@pytest.mark.parametrize("fooled", final.WRONG_LABELS)
+def test_labels_are_refused_if_any_planted_one_was_approved(fooled, sealed, material):
+    with pytest.raises(ValueError, match="1 planted wrong answers were accepted"):
+        approve(sealed, material, fooled=[fooled])
+    assert not sealed.reviews()
+
+
+def test_labels_need_a_person_and_the_right_questions(sealed, material):
+    source = label_file(sealed, material)
+    for name in ("", "  ", AI_REVIEWER):
+        with pytest.raises(ValueError, match="A person has to check"):
+            final.import_labels(sealed, *material, source, name)
+    data = json.loads(source.read_text())
+    first = data["decisions"][0]
+    for change, reason in (
+        ({"split": "0" * 64}, "different set of questions"),
+        ({"decisions": [{**first, "id": "H99"}, *data["decisions"][1:]]}, "different set"),
+        ({"decisions": [{**first, "fingerprint": "0" * 64}, *data["decisions"][1:]]}, "Stale"),
+        ({"decisions": [{**first, "facts": []}, *data["decisions"][1:]]}, "Stale or incomplete"),
+    ):
+        source.write_text(json.dumps({**data, **change}))
+        with pytest.raises(ValueError, match=reason):
+            final.import_labels(sealed, *material, source, "tester")
+    assert not sealed.reviews()
+
+
+def test_nothing_runs_until_the_labels_the_app_and_the_code_are_settled(
+    sealed, material, monkeypatch
+):
+    with pytest.raises(ValueError, match="all twenty expected answers first"):
+        run(sealed, material, monkeypatch)
+    turned_down = [f"H{i:02}" for i in range(1, 7)]
+    assert approve(sealed, material, turned_down=turned_down) == 14
+    with pytest.raises(ValueError, match="Only 14 expected answers were approved"):
+        run(sealed, material, monkeypatch)
+    assert approve(sealed, material) == 20
+    with monkeypatch.context() as patch:
+        patch.setattr(final, "git", lambda *args: " M README.md")
+        with pytest.raises(ValueError, match="Commit your changes"):
+            run(sealed, material, monkeypatch)
+    recorded = final.recorded_run()
+    other = recorded.model_copy(
+        update={"config": recorded.config.model_copy(update={"code": "0" * 64})}
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(final, "recorded_run", lambda: other)
+        with pytest.raises(ValueError, match="app changed since its answers were recorded"):
+            run(sealed, material, monkeypatch)
+    assert not sealed.started
+
+
+def test_every_question_is_asked_once_and_an_outage_spares_the_rest(sealed, material, monkeypatch):
+    assert approve(sealed, material, turned_down=["H03"]) == 19
+    asked = []
+    outage = {"H05": OUTAGE, "H06": OUTAGE}
+    assert run(sealed, material, monkeypatch, failing=outage, asked=asked) == "failures"
+    assert asked == ["H01", "H02", "H04", "H05", "H06"]
+    with pytest.raises(ValueError, match="expected answers are fixed"):
+        approve(sealed, material)
+    with pytest.raises(ValueError, match="14 questions have not been asked yet"):
+        final.answer_board(sealed, *material)
+    # A quota stop is not an outcome, so that question waits. Failed ones are never repeated.
+    assert run(sealed, material, monkeypatch, failing={"H09": Quota()}, asked=asked) == "quota"
+    assert run(sealed, material, monkeypatch, stopped=lambda: True, asked=asked) == "stopped"
+    steps = []
+    tell = lambda *step: steps.append(step)
+    assert run(sealed, material, monkeypatch, asked=asked, tell=tell) == "complete"
+    assert [i for i in asked if asked.count(i) > 1] == ["H09", "H09"]
+    assert steps[0] == (7, 19) and steps[-1] == (19, 19)
+    assert run(sealed, material, monkeypatch, asked=asked) == "complete" and len(asked) == 20
+
+
+def test_the_public_result_counts_everything_and_names_nothing(sealed, material, monkeypatch):
+    approve(sealed, material, turned_down=["H03"])
+    run(sealed, material, monkeypatch, failing={"H05": OUTAGE, "H20": RuntimeError("private")})
+    with pytest.raises(ValueError, match="17 answers still need a person's check"):
+        final.publish(sealed, material[1])
+    with pytest.raises(ValueError, match="A person has to check"):
+        final.import_answers(sealed, *material, answer_file(sealed, material), AI_REVIEWER)
+    source = answer_file(sealed, material, turned_down=["H01", "H16"])
+    final.import_answers(sealed, *material, source, "tester")
+    result = final.publish(sealed, material[1])
+    assert (result.answerable, result.answered) == (14, 12)
+    assert (result.unanswerable, result.declined) == (5, 3)
+    assert (result.left_out, result.errors) == (1, 2)
+    assert result.reasons == {"provider_error": 1, "unexpected": 1}
+    text = final.RESULT.read_text(encoding="utf8")
+    assert "tester" not in text and "private" not in text and '"H' not in text
+    assert not any(c.question in text or c.family in text for c in sealed.data.cases)
+    audits = json.loads((sealed.folder / "audits.json").read_text(encoding="utf8"))
+    assert not any(a["release_replay"] for a in audits.values())
+    final.validate_final(SimpleNamespace(run_id=result.recording))
+    with pytest.raises(ValueError, match="earlier version of the app"):
+        final.validate_final(SimpleNamespace(run_id="0" * 32))
+    data = json.loads(text)
+    for change in ({"answered": 15}, {"errors": 0}, {"left_out": 0}, {"reasons": {}}):
+        with pytest.raises(ValidationError, match="do not add up"):
+            final.Final.model_validate({**data, **change})
+    with pytest.raises(ValidationError):
+        final.Final.model_validate({**data, "answers_checked_by": "ai"})
+
+
+@pytest.mark.parametrize("fooled", final.WRONG_ANSWERS)
+def test_the_final_review_is_refused_if_a_planted_answer_was_accepted(
+    fooled, sealed, material, monkeypatch
+):
+    approve(sealed, material)
+    run(sealed, material, monkeypatch)
+    source = answer_file(sealed, material, fooled=[fooled])
+    with pytest.raises(ValueError, match="1 planted wrong answers were accepted"):
+        final.import_answers(sealed, *material, source, "tester")
+    assert not (sealed.folder / "audits.json").exists()
+
+
+def test_the_command_reports_counts_only(sealed, material, capsys):
+    assert final.status(sealed) == "Expected answers checked: 0 of 20"
+    approve(sealed, material, turned_down=["H03"])
+    text = final.status(sealed)
+    assert text.splitlines()[1:] == ["Approved: 19", "Questions asked: 0 of 19"]
+    assert not any(c.id in text or c.question in text for c in sealed.data.cases)

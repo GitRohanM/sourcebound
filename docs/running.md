@@ -159,7 +159,7 @@ Provider access is off by default. The server refuses to start in live mode with
 
 ## Evaluation
 
-The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stays sealed. The [review ledger](../evals/reviews.json) names who checked each of the 40 development labels. So far that is Claude, an AI, which compared each label with the saved pages. No person has checked them yet, so scores that use them are provisional. A person's decision replaces the AI check when it is imported.
+The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stays sealed until the [final test](#final-test). The [review ledger](../evals/reviews.json) names who checked each of the 40 development labels. So far that is Claude, an AI, which compared each label with the saved pages. No person has checked them yet, so scores that use them are provisional. A person's decision replaces the AI check when it is imported.
 
 ### Search scores
 
@@ -173,13 +173,13 @@ uv run --locked --all-extras python -m evals.semantic --check
 
 ### Recorded answers
 
-[Twelve preselected questions](../evals/compare/runs.py) are asked once each. Start Docker Desktop, then run the command and paste a Gemini key into the window that opens. The key is used for that run only and is never saved.
+[Twelve preselected questions](../evals/compare/runs.py) are asked once each. Start Docker Desktop, then run the command and paste a Gemini key into the window that opens. The window shows progress and closes by itself. The key is used for that run only and is never saved.
 
 ```powershell
 uv run --locked --all-extras python -m scripts.live_session
 ```
 
-It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and the next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
+It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and so do two failures in a row. The next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
 
 Review the answers in `data/answer-review.html`, save the file, then import and publish it. Add `--board` to write that page again. It mixes in four answers that are wrong on purpose, and the import is refused unless the reviewer rejects all of them. A person reviewed the published recording this way on 29 December 2026. Replace `RUN_ID`, `FILE` and the handle.
 
@@ -191,6 +191,29 @@ uv run --locked --all-extras python -m evals.recording RUN_ID --publish
 If a question fails, `failures.json` in the folder for that run says why. It holds categories and timings, never questions or replies.
 
 Publishing needs a decision on every answer. Failures count in the score, and only correct answers reach the site. The published record says whether an AI or a person did the checking, and the site takes its wording from that. Back up `data/comparisons`, because release checks compare the public answers with those private records.
+
+### Final test
+
+The 20 held-out questions are asked once, when the app is finished. These rules were fixed before the run:
+
+- A person checks every expected answer first. Any they turn down are left out, and the result says how many. At least 15 must remain.
+- The test starts only if the app's code, models and settings match the published recording.
+- Each question is asked once. A question that fails counts as wrong, and the reason is saved.
+- Two failures in a row end the session, so an outage can't use up the questions that are left.
+- A person checks every answer, with four wrong ones mixed in.
+- The result is published whatever it shows. Only counts leave the private folder.
+
+The questions live in `../sourcebound-private/heldout.json`, outside this repository. Work through the steps in order. Each one refuses to run until the step before it is done.
+
+```powershell
+uv run --locked --all-extras python -m evals.final --labels
+uv run --locked --all-extras python -m evals.final --import-labels FILE --reviewer YOUR_HANDLE
+uv run --locked --all-extras python -m scripts.live_session --final
+uv run --locked --all-extras python -m evals.final --import-answers FILE --reviewer YOUR_HANDLE
+uv run --locked --all-extras python -m evals.final --publish
+```
+
+The first command writes a page for checking the expected answers, and the third writes one for checking the app's answers. Both stay in the private folder. Run `python -m evals.final` without options to see how far the test has got. It never prints a question.
 
 ### Offline workflow comparison
 

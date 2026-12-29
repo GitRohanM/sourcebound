@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sourcebound review</title>
+<style>
+:root{--ink:#102e34;--brand:#006552;--rule:#c8d3cd;--muted:#496063;--tint:#e3f0e9;--rust:#aa3819}
+*{box-sizing:border-box}
+body{margin:0;background:#faf9f3;color:var(--ink);font:1.05rem/1.6 system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:1.5rem 1.2rem 8rem}
+h1{font:600 1.35rem Georgia,serif;margin:0}
+h2{font:600 1.5rem/1.35 Georgia,serif;margin:.2rem 0 1rem;text-wrap:balance}
+h3{font-size:.95rem;color:var(--brand);margin:1.5rem 0 .4rem}
+p{margin:.3rem 0}
+.top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:baseline}
+progress{width:100%;height:.6rem;accent-color:var(--brand);margin:.7rem 0 1.4rem}
+.card{background:#fffefa;border:1px solid var(--rule);border-radius:1rem;padding:1.5rem}
+.item{border-top:1px solid var(--rule);padding:1rem 0}
+.said{font-size:1.1rem;font-weight:600}
+.small{font-size:.9rem;color:var(--muted)}
+.tip{background:var(--tint);border-radius:.6rem;padding:.7rem 1rem;margin-bottom:1rem}
+.notice{background:#fdf0df;color:#704126;border-radius:.6rem;padding:.8rem 1rem}
+blockquote{margin:.6rem 0;padding:.8rem 1rem;background:#faf9f3;border:1px solid var(--rule);border-radius:.6rem;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;color:var(--muted)}
+mark{background:#ffdc90;color:var(--ink)}
+a{color:var(--brand)}
+fieldset{border:0;padding:0;margin:.6rem 0 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+legend{float:left;margin-right:.6rem;font-weight:600}
+button{font:600 1rem system-ui;padding:.6rem 1.1rem;border-radius:.6rem;border:1px solid var(--rule);background:#fff;color:var(--ink);cursor:pointer}
+button:hover{background:var(--tint)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,a:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
+button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
+button.no[aria-pressed=true]{background:var(--rust);border-color:var(--rust)}
+.bar{position:fixed;inset:auto 0 0;background:#fffefa;border-top:1px solid var(--rule);padding:.9rem 1.2rem}
+.bar div{max-width:46rem;margin:0 auto;display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+input{font:inherit;width:100%;padding:.6rem .8rem;border:1px solid var(--muted);border-radius:.6rem;background:#fff;color:var(--ink);margin:.3rem 0}
+input:focus-visible,summary:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
+summary{cursor:pointer;color:var(--brand);font-size:.9rem}
+.page{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem;max-height:24rem;overflow:auto;background:#faf9f3;border:1px solid var(--rule);border-radius:.6rem;padding:.8rem 1rem}
+.go{background:var(--brand);color:#fff;border-color:var(--brand)}
+.go:hover:not(:disabled){background:var(--ink)}
+</style></head>
+<body><main id="app"></main><div class="bar"><div id="bar"></div></div>
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const rows = D.rows.filter(r => r.outcome !== "error");
+const app = document.getElementById("app"), bar = document.getElementById("bar");
+const searches = {};
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(D.key)) || {}; } catch {}
+const store = () => { try { localStorage.setItem(D.key, JSON.stringify(saved)); } catch {} };
+const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+
+const el = (tag, text, name) => {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (name) e.className = name;
+  return e;
+};
+const button = (text, click, name) => { const b = el("button", text, name); b.type = "button"; b.onclick = click; return b; };
+function ask(question, value, set) {
+  const f = el("fieldset"); f.append(el("legend", question));
+  for (const [text, v] of [["Yes", true], ["No", false]]) {
+    const b = button(text, () => { set(v); store(); draw(false); }, v ? "" : "no");
+    b.setAttribute("aria-pressed", value === v);
+    f.append(b);
+  }
+  return f;
+}
+const squeeze = text => text.replace(/\n\s*\n+/g, "\n");
+function quote(q) {
+  const text = el("blockquote"), link = el("a", "Open “" + q.title + "”"), line = el("p", null, "small");
+  text.append("…" + squeeze(q.before), el("mark", q.quote), squeeze(q.after) + "…");
+  link.href = q.url; link.target = "_blank"; link.rel = "noreferrer"; line.append(link);
+  return [text, line];
+}
+function item(card, text, ...more) { const box = el("div", null, "item"); box.append(el("p", text, "said"), ...more); card.append(box); return box; }
+
+// Checking what the app said. Only ask what a person must judge.
+const ANSWERS = {
+  noun: "Answer",
+  tip: "Some of these answers are wrong on purpose. Read each one before you choose. If you’re not sure, choose No.",
+  again: "Go through the answers again and compare each sentence with its highlighted text.",
+  blank: r => ({
+    supported: r.claims.map(() => null),
+    facts: r.facts.map(() => r.outcome === "answered" ? null : false),
+    correct_refusal: r.outcome !== "abstained" ? null : r.answerable ? false : undefined,
+  }),
+  // A refusal still waiting for a choice is undefined, because null means the question doesn’t apply.
+  open(r, a) { if (r.outcome === "abstained" && !r.answerable && a.correct_refusal === null) a.correct_refusal = undefined; },
+  ready: (r, a) => !a.supported.includes(null) && !a.facts.includes(null) &&
+    (r.outcome !== "abstained" || typeof a.correct_refusal === "boolean"),
+  right: (r, a) => r.answerable ? r.outcome === "answered" && a.supported.every(Boolean) && a.facts.every(Boolean) : a.correct_refusal === true,
+  entry: a => a,
+  body(card, r, a) {
+    if (r.outcome === "abstained") {
+      card.append(el("h3", "What the app said"), el("p", r.message, "said"));
+      if (r.answerable) card.append(el("p", "The docs do answer this one, so it counts as wrong. There’s nothing for you to decide.", "notice"));
+      else card.append(el("p", "It was right to decline. The page doesn’t say: " + r.missing.join(" "), "small"),
+        ask("Does it name the right missing thing?", a.correct_refusal, v => { a.correct_refusal = v; }));
+      return;
+    }
+    if (!r.answerable) card.append(el("p", "The app should have declined this one, so it counts as wrong whatever you choose below.", "notice"));
+    card.append(el("h3", "What the app said"));
+    r.claims.forEach((claim, i) => item(card, claim.text, ...claim.quotes.flatMap(quote),
+      ask("Does the highlighted text prove this sentence?", a.supported[i], v => { a.supported[i] = v; })));
+    if (r.facts.length) card.append(el("h3", "What a complete answer must include"));
+    r.facts.forEach((fact, i) => item(card, fact, ask("Does the app’s answer say this?", a.facts[i], v => { a.facts[i] = v; })));
+  },
+  result(real, right) {
+    const errors = D.rows.length - rows.length;
+    return [el("p", "By your check, " + right + " of the " + (real.length + errors) + " real answers are right."),
+      ...errors ? [el("p", errors === 1 ? "One more failed before giving an answer, so it counts as wrong."
+        : errors + " more failed before giving an answer, so they count as wrong.", "small")] : []];
+  },
+};
+
+// Checking the marking key before the app is tested against it.
+const LABELS = {
+  noun: "Question",
+  tip: "Some of these expected answers are wrong on purpose. Read each one before you choose. If you’re not sure, choose No.",
+  again: "Go through the questions again and compare each expected answer with the page.",
+  blank: r => ({ facts: r.facts.map(() => null), complete: r.missing.length ? undefined : null, gaps: r.missing.map(() => null), looked: false }),
+  open() {},
+  ready: (r, a) => !a.facts.includes(null) && a.complete !== null && !a.gaps.includes(null),
+  right: (r, a) => a.facts.every(Boolean) && a.complete !== false && a.gaps.every(Boolean),
+  entry: a => ({ facts: a.facts, complete: a.complete ?? null, gaps: a.gaps }),
+  body(card, r, a) {
+    const gap = r.missing.length > 0;
+    if (r.facts.length) card.append(el("h3", gap ? "What the page does say" : "The expected answer"));
+    r.facts.forEach((fact, i) => item(card, fact.text, ...fact.quotes.flatMap(quote),
+      ask("Does the highlighted text prove this?", a.facts[i], v => { a.facts[i] = v; })));
+    if (!gap) {
+      card.append(el("h3", "Is it complete?"));
+      card.append(ask("Does this answer the whole question?", a.complete, v => { a.complete = v; }));
+      return;
+    }
+    card.append(el("h3", "What the page leaves out"));
+    r.missing.forEach((text, i) => {
+      const choice = ask("Does the page really leave this out?", a.gaps[i], v => { a.gaps[i] = v; });
+      const hint = el("p", "Search first, then choose.", "small");
+      const allow = () => { choice.querySelectorAll("button").forEach(b => { b.disabled = !a.looked; }); hint.hidden = a.looked; };
+      item(card, text, ...search(r, a, allow), choice, hint);
+      allow();
+    });
+  },
+  result: (real, right) => [el("p", "You approved " + right + " of the " + real.length + " expected answers."),
+    ...right < real.length ? [el("p", "The others will be left out of the test.", "small")] : []],
+};
+
+// Let the reviewer look for the missing thing instead of taking the label’s word for it.
+function search(r, a, allow) {
+  const names = r.pages.map(p => "“" + p.title + "”").join(", ");
+  const field = el("input"), label = el("label", "Search " + names + " for words from the question", "small"), out = el("div");
+  field.type = "search"; field.id = label.htmlFor = "search-" + r.id; field.value = searches[r.id] || ""; field.autocomplete = "off";
+  out.setAttribute("aria-live", "polite");
+  const show = () => {
+    searches[r.id] = field.value; out.replaceChildren();
+    const words = field.value.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    if (words.join("").length < 3) return;
+    const lines = r.pages.flatMap(p => p.text.split("\n")).filter(t => words.every(w => t.toLowerCase().includes(w)));
+    const said = "“" + field.value.trim() + "”";
+    out.append(el("p", lines.length ? count(lines.length, "line mentions ", "lines mention ") + said + (lines.length > 12 ? ". Here are the first 12:" : ":") : "Nothing there mentions " + said + ".", "small"));
+    const pattern = new RegExp("(" + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+    for (const line of lines.slice(0, 12)) {
+      const box = el("blockquote");
+      line.trim().split(pattern).forEach((part, i) => box.append(i % 2 ? el("mark", part) : part));
+      out.append(box);
+    }
+    if (!a.looked) { a.looked = true; store(); allow(); }
+  };
+  field.oninput = show;
+  const whole = el("details"); whole.append(el("summary", "Read all of it"));
+  whole.ontoggle = () => { if (whole.open && whole.children.length === 1) for (const p of r.pages) whole.append(el("div", p.text, "page")); };
+  show();
+  return [label, field, out, whole];
+}
+
+const mode = D.mode === "labels" ? LABELS : ANSWERS;
+const answer = r => { const a = saved[r.id] ||= mode.blank(r); mode.open(r, a); return a; };
+const ready = r => mode.ready(r, answer(r)), right = r => mode.right(r, answer(r));
+let at = rows.findIndex(r => !ready(r));
+if (at < 0) at = rows.length;
+
+function draw(top = true) {
+  app.replaceChildren(); bar.replaceChildren();
+  document.title = D.title + " · Sourcebound";
+  const head = el("div", null, "top"), meter = el("progress");
+  head.append(el("h1", D.title), el("span", at < rows.length ? mode.noun + " " + (at + 1) + " of " + rows.length : "Finished", "small"));
+  meter.max = rows.length; meter.value = rows.filter(ready).length; meter.setAttribute("aria-label", "Checked so far");
+  app.append(head, meter);
+  if (at >= rows.length) return finish();
+  const r = rows[at], card = el("section", null, "card");
+  app.append(el("p", mode.tip, "tip"));
+  card.append(el("span", "Question", "small"), el("h2", r.question));
+  mode.body(card, r, answer(r));
+  app.append(card);
+  const next = button("Next", () => { at++; draw(); }, "go"); next.disabled = !ready(r); bar.append(next);
+  if (at) bar.append(button("Back", () => { at--; draw(); }));
+  if (!ready(r)) bar.append(el("span", "Answer each Yes or No to continue.", "small"));
+  if (top) scrollTo(0, 0);
+}
+function finish() {
+  const real = rows.filter(r => !r.planted), planted = rows.filter(r => r.planted);
+  const missed = planted.filter(right).length, card = el("section", null, "card");
+  if (missed) {
+    // Say how many, not which, so the way forward is to read them again.
+    card.append(el("h2", missed === 1 ? "One wrong answer got past you" : missed + " wrong answers got past you"),
+      el("p", (missed === 1 ? "It was wrong on purpose, but it’s marked as right. " : "They were wrong on purpose, but they’re marked as right. ") + mode.again),
+      el("p", "Your choices are kept, so you only need to change the ones you spot.", "small"));
+    app.append(card);
+    bar.append(button("Check them again", () => { at = 0; draw(); }, "go"));
+    return;
+  }
+  card.append(el("h2", "You caught all " + planted.length + " wrong answers"), ...mode.result(real, real.filter(right).length),
+    el("p", "Save the file, then tell Claude you’re done."));
+  app.append(card);
+  const note = el("span", "", "small"); note.setAttribute("role", "status");
+  const save = button("Save my decisions", () => {
+    const entry = r => ({ id: r.id, fingerprint: r.fingerprint, ...mode.entry(answer(r)) });
+    const file = { ...D.head, decisions: real.map(entry), planted: planted.map(entry) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+    const link = el("a"); link.href = url; link.download = D.file; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); note.textContent = "Saved.";
+  }, "go");
+  save.disabled = !rows.every(ready);
+  bar.append(save, button("Back", () => { at = rows.length - 1; draw(); }), note);
+}
+draw();
+</script></body></html>
