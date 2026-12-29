@@ -4,6 +4,7 @@ import { CodeXml, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
+import { NewTab } from "./new-tab";
 import { Button } from "./ui/button";
 import { repository } from "@/lib/site";
 
@@ -34,10 +35,10 @@ export function Header() {
       <nav id="site-nav" aria-label="Primary" data-open={open}>
         {pages.map(([name, href]) => <Link key={href} href={href} onClick={close}
           aria-current={path.replace(/\/$/, "") === href.slice(0,-1) ? "page" : undefined}>{name}</Link>)}
-        <a className="menu-code" href={repository} target="_blank" rel="noreferrer">View code on GitHub</a>
+        <a className="menu-code" href={repository} target="_blank" rel="noreferrer">View code on GitHub<NewTab /></a>
       </nav>
       <Button className="header-action" asChild size="sm" variant="outline">
-        <a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code</a>
+        <a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code<NewTab /></a>
       </Button>
     </div>
   </header>;

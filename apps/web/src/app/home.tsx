@@ -5,6 +5,7 @@ import { ArrowRight, AudioLines, CirclePlay, CodeXml } from "lucide-react";
 import { useState } from "react";
 import { Answer } from "@/components/answer";
 import { useMode, origin } from "@/components/live";
+import { NewTab } from "@/components/new-tab";
 import { Button } from "@/components/ui/button";
 import { Switcher } from "@/components/ui/tabs";
 import type { TurnState } from "@/lib/events";
@@ -31,7 +32,7 @@ export default function Home({ turns, correct }: { turns: Record<Outcome, TurnSt
           {origin ? <Button asChild variant="outline"><Link href="/chat/" onClick={() => select(true)}>
             <AudioLines /> Ask live
           </Link></Button> : <Button asChild variant="outline"><a href={repository} target="_blank" rel="noreferrer">
-            <CodeXml /> View code
+            <CodeXml /> View code<NewTab />
           </a></Button>}
         </div>
       </div>

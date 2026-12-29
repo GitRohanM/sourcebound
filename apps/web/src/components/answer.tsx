@@ -7,6 +7,7 @@ import Markdown from "react-markdown";
 import { evidenceFor, type Citation, type Passage, type TurnState } from "@/lib/events";
 import { pageTitle } from "@/lib/replay";
 import type { Entry } from "@/lib/conversation";
+import { NewTab } from "./new-tab";
 import { Sheet } from "./ui/sheet";
 
 const Python = dynamic(() => import("./code"));
@@ -21,7 +22,7 @@ function StoredText({ passage, citation }: { passage: Passage; citation: Citatio
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
       <strong>Saved passage</strong>
       <a className="link" href={span.url} target="_blank" rel="noopener noreferrer">
-        Open FastAPI docs <ExternalLink size={14} />
+        Open FastAPI docs<NewTab /> <ExternalLink size={14} />
       </a>
     </div>
     <pre className="passage" tabIndex={0}>{span.before}<mark ref={mark}>{span.quote}</mark>{span.after}</pre>
@@ -61,7 +62,7 @@ export function ClaimText({ text }: { text: string }) {
     urlTransform={url => /^https:\/\/fastapi\.tiangolo\.com\/tutorial\//.test(url) ? url : ""}
     components={{
       a: ({ href, children }) => href
-        ? <a className="link" href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>,
+        ? <a className="link" href={href} target="_blank" rel="noopener noreferrer">{children}<NewTab /></a> : <>{children}</>,
       code: ({ className, children }) => /^language-(python|py)$/.test(className ?? "")
         ? <Python key={String(children)} code={String(children)} /> : <code>{children}</code>,
     }}>{text}</Markdown>;
