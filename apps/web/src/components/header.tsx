@@ -1,11 +1,14 @@
 "use client";
 
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { CodeXml, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "./ui/button";
-import { useMode } from "./live";
+import { repository } from "@/lib/site";
+
+const pages = [["Home", "/"], ["Demo", "/chat/"], ["Sources", "/sources/"], ["Benchmarks", "/benchmarks/"],
+  ["Architecture", "/architecture/"], ["About", "/about/"]] as const;
 
 export function Mark() {
   return <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
@@ -18,7 +21,6 @@ export function Header() {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  const { select } = useMode();
   const close = () => setOpen(false);
   return <header className="mast" onKeyDown={event => {
     if (open && event.key === "Escape") { close(); toggle.current?.focus(); }
@@ -30,14 +32,12 @@ export function Header() {
         {open ? <X /> : <Menu />}
       </Button>
       <nav id="site-nav" aria-label="Primary" data-open={open}>
-        {["Home", "Chat", "Sources", "Benchmarks", "Architecture", "About"].map(name => {
-          const href = name === "Home" ? "/" : "/" + name.toLowerCase() + "/";
-          return <Link key={href} href={href} onClick={close}
-            aria-current={path.replace(/\/$/, "") === href.slice(0,-1) ? "page" : undefined}>{name}</Link>;
-        })}
+        {pages.map(([name, href]) => <Link key={href} href={href} onClick={close}
+          aria-current={path.replace(/\/$/, "") === href.slice(0,-1) ? "page" : undefined}>{name}</Link>)}
+        <a className="menu-code" href={repository} target="_blank" rel="noreferrer">View code on GitHub</a>
       </nav>
       <Button className="header-action" asChild size="sm" variant="outline">
-        <Link href="/chat/" onClick={() => { close(); select(false); }}>Try replay <ArrowUpRight /></Link>
+        <a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code</a>
       </Button>
     </div>
   </header>;

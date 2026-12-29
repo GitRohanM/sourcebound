@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { ExternalLink, Search } from "lucide-react";
 import { Switcher } from "@/components/ui/tabs";
-import { useDocuments } from "@/components/live";
+import { origin, useDocuments } from "@/components/live";
 import { manifest } from "@/lib/replay";
+
+const views = [["snapshot", "Bundled snapshot"], ["live", "Live"]] as const;
 
 export default function SourceBrowser() {
   const [mode, setMode] = useState<"snapshot" | "live">("snapshot");
@@ -17,7 +19,7 @@ export default function SourceBrowser() {
     return { ...page, headings };
   }).filter(p => matches(p.title) || matches(p.id) || p.headings?.some(h => matches(h.title)));
 
-  return <Switcher options={[[ "snapshot", "Bundled snapshot" ], [ "live", "Live" ]]} label="Source list"
+  return <Switcher options={origin ? views : views.slice(0, 1)} label="Source list"
       heading={<h1>Sources</h1>} value={mode} onChange={setMode}>
     {message && <p role="status">{message} {retry && <button className="link" onClick={retry}>Try again</button>}</p>}
     {data && results && <>

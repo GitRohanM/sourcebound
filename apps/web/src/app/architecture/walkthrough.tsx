@@ -34,7 +34,7 @@ export default function Walkthrough() {
   const event = events[index]!;
   const pages = turn.query.document_ids!.map(pageTitle);
   return <Switcher label="Walkthrough pages" options={scopeOptions} value={scope} bar="heading mt-8"
-      heading={<strong>Recorded fixture · {pages.length === 2 ? "Two cited claims" : "Missing evidence"}</strong>}
+      heading={<strong>Scripted example · {pages.length === 2 ? "Two cited claims" : "Missing evidence"}</strong>}
       onChange={value => { setScope(value); go(0); }}>
     <p className="question mb-6">{turn.query.question}</p>
     <div className="steps">

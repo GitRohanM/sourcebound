@@ -7,11 +7,15 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "./style.css";
 import { Header } from "@/components/header";
 import { Providers } from "@/components/live";
+import { author, repository, site } from "@/lib/site";
 import { revision } from "@/split";
 
 export const metadata: Metadata = {
   title: { default: "Sourcebound · FastAPI documentation assistant", template: "%s · Sourcebound" },
-  description: "Select FastAPI pages, inspect cited answers and see what happens when evidence is missing.",
+  description: "Ask about the FastAPI docs, open the exact passage behind each claim, and see what happens when the evidence is missing.",
+  metadataBase: new URL(site),
+  openGraph: { type: "website", siteName: "Sourcebound" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -21,8 +25,11 @@ export default function Layout({ children }: { children: ReactNode }) {
       <Header />
       <main id="content" tabIndex={-1}>{children}</main>
       <footer className="frame flex flex-wrap items-center justify-between gap-3">
-        <span>Sourcebound · English FastAPI documentation</span>
-        <Link className="link" href="/sources/">Snapshot <code>{revision}</code></Link>
+        <span>Built by <a className="link" href={author.url} target="_blank" rel="noreferrer">{author.name}</a></span>
+        <span className="flex flex-wrap gap-x-6 gap-y-2">
+          <a className="link" href={repository} target="_blank" rel="noreferrer">Source code</a>
+          <Link className="link" href="/sources/">FastAPI docs snapshot <code>{revision}</code></Link>
+        </span>
       </footer>
     </Providers>
   </body></html>;

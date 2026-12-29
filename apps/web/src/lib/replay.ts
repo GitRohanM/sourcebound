@@ -3,7 +3,7 @@ import fixture from "../../../../fixtures/walkthrough.json";
 import split from "../../../../evals/split.json";
 import indexes from "../../../../retrieval/indexes.json";
 import { z } from "zod";
-import { eventSchema, reduceTurn, startTurn, type StreamEvent } from "./events";
+import { eventSchema, reduceTurn, startTurn, type StreamEvent, type TurnState } from "./events";
 
 export const manifest = snapshot;
 export const prompt = fixture.question;
@@ -57,4 +57,24 @@ export function releasedTurn(raw: unknown, file: string) {
   const data = bundle.parse(raw);
   if (file !== data.case_id + "-" + data.variant + ".json") throw new Error("Replay ID mismatch");
   return restore(data.question, data.document_ids, data.events, data.revision).turn;
+}
+
+export type Example = { name: string; turn: TurnState };
+
+export function declined(turn: TurnState) {
+  return typeof turn.terminal === "object" && turn.terminal.type === "done" && turn.terminal.outcome !== "answered";
+}
+
+// Say who wrote the words. A real quote does not make a scripted reply a model answer.
+export function origins(turn: TurnState, scripted: boolean) {
+  if (scripted) return "Scripted example";
+  if (turn.mode !== "live") return "Recorded offline test";
+  return declined(turn) ? "Recorded Gemini refusal" : "Recorded Gemini answer";
+}
+
+export function groupExamples(examples: Example[]) {
+  return [
+    { title: "Answered", items: examples.filter(item => !declined(item.turn)) },
+    { title: "Declined", items: examples.filter(item => declined(item.turn)) },
+  ].filter(group => group.items.length);
 }

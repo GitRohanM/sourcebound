@@ -91,12 +91,11 @@ try {
     await note("A corrective search can look again, but it cannot add the removed page.");
     await at(65);
     await page.getByRole("link", { name: "Benchmarks", exact: true }).click();
-    const regression = page.getByText(/Regression example/);
-    await regression.click();
+    const regression = page.getByRole("heading", { name: "Search stays inside the pages you pick" });
     await regression.evaluate(el => el.scrollIntoView({ block: "center" }));
     await note("Regression check  ·  Removing the page filter failed D31. Restoring it gave zero leaks in 120 searches.");
     await at(75);
-    await page.locator(".chart").first().evaluate(el => el.scrollIntoView({ block: "center" }));
+    await page.locator(".outcome-bars").evaluate(el => el.scrollIntoView({ block: "center" }));
     await note("Offline comparison  ·  29 retries changed no outputs and added 15 ms in the median paired run.");
     await at(83);
     await note("Retry stays off by default. Human review and live provider measurements are still pending.");
