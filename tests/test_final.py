@@ -68,14 +68,7 @@ def label_file(sealed, material, *, turned_down=(), fooled=()):
     decisions, planted = [], []
     for row in data["rows"]:
         good = row["id"] in fooled if row.get("planted") else row["id"] not in turned_down
-        gap = bool(row["missing"])
-        item = {
-            "id": row["id"],
-            "fingerprint": row["fingerprint"],
-            "facts": [True] * len(row["facts"]),
-            "complete": None if gap else good,
-            "gaps": [good] * len(row["missing"]),
-        }
+        item = {"id": row["id"], "fingerprint": row["fingerprint"], "accepted": good}
         (planted if row.get("planted") else decisions).append(item)
     path = sealed.home / "labels.json"
     path.write_text(json.dumps({**data["head"], "decisions": decisions, "planted": planted}))
@@ -149,6 +142,27 @@ def test_label_page_mixes_planted_rows_in_and_shows_no_verdict(sealed, material)
     assert not any({"expected", "decision", "reviewer", "family"} & r.keys() for r in rows)
 
 
+def test_plain_explanations_cover_every_text_or_none(sealed, material):
+    before = embedded(final.label_board(sealed, *material))
+    assert before["words"] == {}
+    quoted = {q["quote"].strip() for r in before["rows"] for f in r["facts"] for q in f["quotes"]}
+    words = {
+        "questions": {r["id"]: "Asks about " + r["id"] for r in before["rows"]},
+        "quotes": dict.fromkeys(quoted, "Says something"),
+    }
+    path = sealed.home / "plain-words.json"
+    path.write_text(json.dumps(words))
+    after = embedded(final.label_board(sealed, *material))
+    # The rows are the same, so choices saved in the browser still belong to them.
+    assert after["rows"] == before["rows"]
+    assert after["words"] == words["questions"] | words["quotes"]
+    for part, key in (("questions", next(iter(final.WRONG_LABELS))), ("quotes", min(quoted))):
+        for value in ("", "  "):
+            path.write_text(json.dumps({**words, part: {**words[part], key: value}}))
+            with pytest.raises(ValueError, match=f"1 {part} have no explanation"):
+                final.label_board(sealed, *material)
+
+
 @pytest.mark.parametrize("fooled", final.WRONG_LABELS)
 def test_labels_are_refused_if_any_planted_one_was_approved(fooled, sealed, material):
     with pytest.raises(ValueError, match="1 planted wrong answers were accepted"):
@@ -167,7 +181,7 @@ def test_labels_need_a_person_and_the_right_questions(sealed, material):
         ({"split": "0" * 64}, "different set of questions"),
         ({"decisions": [{**first, "id": "H99"}, *data["decisions"][1:]]}, "different set"),
         ({"decisions": [{**first, "fingerprint": "0" * 64}, *data["decisions"][1:]]}, "Stale"),
-        ({"decisions": [{**first, "facts": []}, *data["decisions"][1:]]}, "Stale or incomplete"),
+        ({"decisions": [{**first, "accepted": None}, *data["decisions"][1:]]}, "valid boolean"),
     ):
         source.write_text(json.dumps({**data, **change}))
         with pytest.raises(ValueError, match=reason):
@@ -234,6 +248,7 @@ def test_the_public_result_counts_everything_and_names_nothing(sealed, material,
     assert (result.answerable, result.answered) == (14, 12)
     assert (result.unanswerable, result.declined) == (5, 3)
     assert (result.left_out, result.errors) == (1, 2)
+    assert (result.labels_planted, result.labels_pointed_out) == (4, 0)
     assert result.reasons == {"provider_error": 1, "unexpected": 1}
     text = final.RESULT.read_text(encoding="utf8")
     assert "tester" not in text and "private" not in text and '"H' not in text
@@ -249,6 +264,19 @@ def test_the_public_result_counts_everything_and_names_nothing(sealed, material,
             final.Final.model_validate({**data, **change})
     with pytest.raises(ValidationError):
         final.Final.model_validate({**data, "answers_checked_by": "ai"})
+
+
+def test_the_result_admits_which_planted_answers_were_pointed_out(sealed, material, monkeypatch):
+    approve(sealed, material)
+    run(sealed, material, monkeypatch)
+    final.import_answers(sealed, *material, answer_file(sealed, material), "tester")
+    path = sealed.home / "pointed-out.json"
+    path.write_text(json.dumps(["D16", "D28", "D16"]))
+    assert final.publish(sealed, material[1]).labels_pointed_out == 2
+    assert '"D' not in final.RESULT.read_text(encoding="utf8")
+    path.write_text(json.dumps(["D16", "H01"]))
+    with pytest.raises(ValueError, match="1 IDs in pointed-out.json are not planted"):
+        final.publish(sealed, material[1])
 
 
 @pytest.mark.parametrize("fooled", final.WRONG_ANSWERS)
