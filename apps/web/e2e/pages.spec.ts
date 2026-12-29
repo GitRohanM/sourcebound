@@ -3,9 +3,15 @@ import sample from "../../../fixtures/walkthrough.json" with { type: "json" };
 import manifest from "../../../fixtures/manifest.json" with { type: "json" };
 import report from "../public/benchmarks/development.json" with { type: "json" };
 import indexes from "../../../retrieval/indexes.json" with { type: "json" };
+import recorded from "../public/benchmarks/recorded.json" with { type: "json" };
 
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
+
+// The page-removal example sits below the recorded answers.
+async function openScripted(page: Page) {
+  await page.getByRole("button", { name: "See what changes when you remove a page" }).click();
+}
 
 async function snapshot(page: Page, name: string) {
   if (process.env.SOURCEBOUND_SCREENSHOTS) {
@@ -54,10 +60,11 @@ test("all six static routes work without external traffic", async ({ page, baseU
       const stats = page.locator(".pair-stats");
       const quality = page.getByRole("region", { name: "Answer quality" });
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
-      if (!report.variants.A.audited) {
-        await expect(quality).toHaveCount(0);
-        await expect(stats.getByText("Answers recovered")).toHaveCount(0);
-        await expect(page.getByText(/isn’t measured yet/)).toBeVisible();
+      if (!report.variants.A.audited) await expect(quality).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: recorded.correct.length + " of 12 real answers were right" })).toBeVisible();
+      await expect(page.getByText("Answered correctly").locator("..")).toContainText(recorded.answered + " of 8");
+      for (const name of ["Gemini only", "Keywords only", "Both combined"]) {
+        await expect(page.getByRole("rowheader", { name, exact: true })).toBeVisible();
       }
       await expect(page.getByText(/^(—|Pending)$/)).toHaveCount(0);
       await page.getByRole("tab", { name: "Add grading" }).click();
@@ -77,6 +84,7 @@ test("keyboard citations open exact quotes and preserve the original scope after
   const traffic: string[] = [];
   await page.route(api + "/**", route => { traffic.push(route.request().url()); return route.abort(); });
   await page.goto("/chat/");
+  await openScripted(page);
   for (const [i, term] of ["EventSourceResponse", "RequestValidationError"].entries()) {
     const trigger = page.getByRole("button", { name: "Open citation " + (i+1) });
     await trigger.focus();
@@ -104,6 +112,34 @@ test("keyboard citations open exact quotes and preserve the original scope after
   expect(traffic).toEqual([]);
 });
 
+test("every recorded answer opens its exact quotes and every refusal names the gap", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText(recorded.correct.length + " of 12 recorded questions")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Open citation/ }).first()).toBeVisible();
+  await page.getByRole("tab", { name: "Declined" }).click();
+  await expect(page.getByText(/do not establish/)).toBeVisible();
+  await page.goto("/chat/");
+  const answered = page.getByRole("region", { name: "Answered" }).getByRole("button");
+  const refused = page.getByRole("region", { name: "Declined" }).getByRole("button");
+  await expect(answered).toHaveCount(recorded.answered);
+  await expect(refused).toHaveCount(recorded.declined);
+  for (const item of await answered.all()) {
+    await item.click();
+    await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
+    for (const citation of await page.getByRole("button", { name: /Open citation/ }).all()) {
+      await citation.click();
+      await expect(page.getByRole("dialog").locator("mark")).toBeInViewport();
+      await page.keyboard.press("Escape");
+    }
+  }
+  for (const item of await refused.all()) {
+    await item.click();
+    await expect(page.getByText("Recorded Gemini refusal")).toBeVisible();
+    await expect(page.getByText(/do not establish/)).toBeVisible();
+    await expect(page.getByText("Check your selection")).toHaveCount(0);
+  }
+});
+
 test("cold starts use one readiness request and keep replay available", { tag: "@live" }, async ({ page }) => {
   const calls: string[] = [];
   let release!: () => void;
@@ -121,7 +157,7 @@ test("cold starts use one readiness request and keep replay available", { tag: "
     await page.clock.fastForward(8500);
     await expect(page.getByText(/free host may be waking up/)).toBeVisible();
     await page.getByRole("button", { name: "Back to replay" }).click();
-    await expect(page.getByRole("button", { name: "Replay question" })).toBeVisible();
+    await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
     expect(calls).toEqual(["GET /ready"]);
   } finally {
     release();
@@ -405,7 +441,7 @@ test("beta timeout opens verified source quotes without generating an answer", {
   await page.keyboard.press("Escape");
   await expect(button("Helpful")).toHaveCount(0);
   await button("Clear chat and switch to Replay").click();
-  await expect(button("Replay question")).toBeVisible();
+  await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
   await expect(page.getByText("Source quotes only")).toHaveCount(0);
   expect(questions).toHaveLength(1);
   expect(votes).toHaveLength(0);
@@ -503,7 +539,7 @@ if (process.env.SOURCEBOUND_E2E_REPLAY === "1") {
     await expect(page.getByRole("link", { name: "Ask live" })).toHaveCount(0);
     await page.getByRole("link", { name: "Try the demo" }).click();
     await expect(page.locator("h1")).toHaveText("Demo");
-    await expect(page.getByText("Scripted example")).toBeVisible();
+    await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
     await expect(page.getByRole("tab", { name: "Live" })).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await page.goto("/sources/");
@@ -518,7 +554,7 @@ test("unavailable API leaves the recorded example usable", { tag: "@live" }, asy
   await page.getByRole("tab", { name: "Live" }).click();
   await expect(page.getByRole("status")).toContainText("unavailable");
   await page.getByRole("tab", { name: "Replay" }).click();
-  await expect(page.getByRole("button", { name: /Open citation 2/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Open citation 1/ })).toBeVisible();
 });
 
 if (process.env.SOURCEBOUND_E2E_LOCAL === "1") {

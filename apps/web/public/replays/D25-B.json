@@ -1,0 +1,186 @@
+{
+  "case_id": "D25",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "what-is-form-data",
+          "attempt": 1,
+          "dense_rank": 2,
+          "heading": "What is \"Form Data\"",
+          "id": "d6ce4b40a650c1eca9eef6b7be763cdc74b161c45511090c764678fcf0985a3a",
+          "lexical_rank": 4,
+          "matched": [],
+          "rank": 1,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.031754032258064516,
+          "source": "request-files",
+          "symbol_rank": null,
+          "text": "What is \"Form Data\"\n\nThe way HTML forms (<form></form>) send the data to the server normally uses a \"special\" encoding for that data, it's different from JSON.\n\nFastAPI will make sure to read that data from the right place instead of JSON.\n\nTechnical Details\n\nData from forms is normally encoded using the \"media type\" application/x-www-form-urlencoded when it doesn't include files.\n\nBut when the form includes files, it is encoded as multipart/form-data. If you use File, FastAPI will know it has to get the files from the correct part of the body.\n\nIf you want to read more about these encodings and form fields, head to the MDN web docs for POST.\n\nWarning\n\nYou can declare multiple File and Form parameters in a path operation, but you can't also declare Body fields that you expect to receive as JSON, as the request will have the body encoded using multipart/form-data instead of application/json.\n\nThis is not a limitation of FastAPI, it's part of the HTTP protocol.",
+          "url": "https://fastapi.tiangolo.com/tutorial/request-files/"
+        },
+        {
+          "anchor": "request-files",
+          "attempt": 1,
+          "dense_rank": 1,
+          "heading": "Request Files",
+          "id": "50df62dd66e87db185e50a75daee811d83c91b89489f39f013a8abd8fc74c562",
+          "lexical_rank": 6,
+          "matched": [],
+          "rank": 2,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.03154495777446597,
+          "source": "request-files",
+          "symbol_rank": null,
+          "text": "Request Files\n\nYou can define files to be uploaded by the client using File.\n\nNote\n\nTo receive uploaded files, first install python-multipart.\n\nAdd it to your project:\n\n$ uv add python-multipart\n\nThis is because uploaded files are sent as \"form data\".",
+          "url": "https://fastapi.tiangolo.com/tutorial/request-files/"
+        }
+      ],
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 142,
+          "id": "c1",
+          "passage_id": "50df62dd66e87db185e50a75daee811d83c91b89489f39f013a8abd8fc74c562",
+          "quote": "To receive uploaded files, first install python-multipart.",
+          "start": 84
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "The python-multipart package is required to enable file uploads.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 550,
+          "id": "c2",
+          "passage_id": "d6ce4b40a650c1eca9eef6b7be763cdc74b161c45511090c764678fcf0985a3a",
+          "quote": "But when the form includes files, it is encoded as multipart/form-data. If you use File, FastAPI will know it has to get the files from the correct part of the body.",
+          "start": 385
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "text": "Files are carried in the form using multipart/form-data encoding.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "333d7aa59e2f4ff491acdbd3a859e5da",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 8,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "Which package enables file uploads and which form encoding carries the files?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

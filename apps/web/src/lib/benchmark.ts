@@ -169,11 +169,23 @@ const overall = z.object({ overall: z.object({
 const caseIds = z.array(z.string().regex(/^D(?:0[1-9]|[1-3][0-9]|40)$/)).max(40);
 
 // Verify the approved population, then pass only numeric aggregates to the page.
-export const baseline = z.object({
-  schema: z.literal(1), revision: z.literal(split.revision), split_id: z.literal(split.split_id),
-  approved_answerable: z.literal(30), encoder: z.literal("fixture-words-v3"),
+export const semantic = z.object({
+  schema: z.literal(1), revision: z.literal(indexes["gemini-embedding-2"]), split_id: z.literal(split.split_id),
+  approved_answerable: z.literal(30), encoder: z.literal("gemini-embedding-2"),
   development_count: z.literal(40), approved_count: count.min(30).max(40),
   approved_ids: caseIds, scored_ids: caseIds.length(30),
   methods: z.object({ vector: overall, lexical: overall, hybrid: overall }),
 }).refine(b => b.approved_ids.length === b.approved_count && new Set(b.approved_ids).size === b.approved_count &&
   new Set(b.scored_ids).size === 30 && b.scored_ids.every(id => b.approved_ids.includes(id)));
+
+// One attempt per preselected question. Errors and rejected answers stay in the denominator.
+export const recorded = z.strictObject({
+  schema_version: z.literal(1), run_id: z.string().regex(/^[a-f0-9]{32}$/),
+  writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
+  encoder: z.literal("gemini-embedding-2"), corpus: z.literal(indexes["gemini-embedding-2"]),
+  answered: count.max(8), declined: count.max(4), answerable: z.literal(8), unanswerable: z.literal(4),
+  errors: count.max(12), median_ms: z.number().nonnegative(), correct: caseIds.max(12),
+}).refine(r => new Set(r.correct).size === r.correct.length && r.answered + r.declined === r.correct.length &&
+  r.correct.length + r.errors <= 12);
+
+export type Recorded = z.infer<typeof recorded>;

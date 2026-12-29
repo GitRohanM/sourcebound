@@ -1,0 +1,153 @@
+{
+  "case_id": "D14",
+  "document_ids": [
+    "bigger-applications",
+    "body",
+    "body-nested-models",
+    "body-updates",
+    "cors",
+    "dependencies-with-yield",
+    "encoder",
+    "first-steps",
+    "handling-errors",
+    "header-params",
+    "middleware",
+    "path-params",
+    "path-params-numeric-validations",
+    "query-params",
+    "query-params-str-validations",
+    "request-files",
+    "response-model",
+    "response-status-code",
+    "server-sent-events",
+    "sub-dependencies"
+  ],
+  "events": [
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 1,
+      "stage": "prepare",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 2,
+      "stage": "retrieve",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 3,
+      "stage": "grade",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "document_ids": [
+        "bigger-applications",
+        "body",
+        "body-nested-models",
+        "body-updates",
+        "cors",
+        "dependencies-with-yield",
+        "encoder",
+        "first-steps",
+        "handling-errors",
+        "header-params",
+        "middleware",
+        "path-params",
+        "path-params-numeric-validations",
+        "query-params",
+        "query-params-str-validations",
+        "request-files",
+        "response-model",
+        "response-status-code",
+        "server-sent-events",
+        "sub-dependencies"
+      ],
+      "passages": [
+        {
+          "anchor": "path-convertor",
+          "attempt": 1,
+          "dense_rank": 1,
+          "heading": "Path convertor",
+          "id": "fee35a0e575e24e6516aaac863838d9177ccb0439d66beb957c770ebf293c7fa",
+          "lexical_rank": 1,
+          "matched": [
+            "file_path"
+          ],
+          "rank": 1,
+          "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+          "score": 0.04891591750396616,
+          "source": "path-params",
+          "symbol_rank": 2,
+          "text": "Path convertor\n\nUsing an option directly from Starlette you can declare a path parameter containing a path using a URL like:\n\n/files/{file_path:path}\n\nIn this case, the name of the parameter is file_path, and the last part, :path, tells it that the parameter should match any path.\n\nSo, you can use it with:\n\nfrom fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/files/{file_path:path}\")\nasync def read_file(file_path: str):\n    return {\"file_path\": file_path}\n\nTip\n\nYou might need the parameter to contain /home/johndoe/myfile.txt, with a leading slash (/).\n\nIn that case, the URL would be: /files//home/johndoe/myfile.txt, with a double slash (//) between files and home.",
+          "url": "https://fastapi.tiangolo.com/tutorial/path-params/"
+        }
+      ],
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "search": "hybrid",
+      "seq": 4,
+      "type": "retrieval",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "mode": "live",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 5,
+      "stage": "generate",
+      "type": "status",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "citations": [
+        {
+          "end": 149,
+          "id": "c1",
+          "passage_id": "fee35a0e575e24e6516aaac863838d9177ccb0439d66beb957c770ebf293c7fa",
+          "quote": "/files/{file_path:path}",
+          "start": 126
+        }
+      ],
+      "provider": "gemini",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 6,
+      "text": "The path template that makes file_path match the remaining path, including slashes, under /files is /files/{file_path:path}.",
+      "type": "claim",
+      "version": 1
+    },
+    {
+      "attempt": 1,
+      "message": "",
+      "outcome": "answered",
+      "request_id": "2e2740d15e874f2b895b913b41639ebf",
+      "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+      "seq": 7,
+      "type": "done",
+      "version": 1
+    }
+  ],
+  "mode": "replay",
+  "question": "What path template makes file_path match the remaining path, including slashes, under /files?",
+  "revision": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+  "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+  "variant": "B",
+  "version": 1
+}

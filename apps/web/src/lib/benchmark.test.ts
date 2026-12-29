@@ -2,7 +2,9 @@ import { expect, test } from "vitest";
 import report from "../../public/benchmarks/development.json";
 import indexes from "../../../../retrieval/indexes.json";
 import split from "../../../../evals/split.json";
-import { baseline, developmentReport, recovery, reviewProgress } from "./benchmark";
+import recordedRun from "../../public/benchmarks/recorded.json";
+import scores from "../../../../evals/semantic.json";
+import { developmentReport, recorded, recovery, reviewProgress, semantic } from "./benchmark";
 
 test("review progress distinguishes approved labels from the three audit populations", () => {
   const run = developmentReport.parse(report);
@@ -41,18 +43,18 @@ test("a pilot cannot authorize corrective search", () => {
   }).success).toBe(false);
 });
 
-test("a reviewed baseline must match its denominator and complete count", () => {
+test("reviewed search scores must match their denominator and complete count", () => {
   const row = { overall: { n: 30, section_recall_at_8: 0.8, complete_coverage_at_8: 0.666667, complete_count: 20 } };
   const ids = Array.from({ length: 30 }, (_, i) => "D" + String(i + 1).padStart(2, "0"));
-  const snapshot = { schema: 1, revision: split.revision, split_id: split.split_id, approved_answerable: 30,
+  const snapshot = { schema: 1, revision: indexes["gemini-embedding-2"], split_id: split.split_id, approved_answerable: 30,
     development_count: 40, approved_count: 30, approved_ids: ids, scored_ids: ids,
-    encoder: "fixture-words-v3", methods: { vector: row, lexical: row, hybrid: row } };
-  expect(baseline.safeParse(snapshot).success).toBe(true);
+    encoder: "gemini-embedding-2", methods: { vector: row, lexical: row, hybrid: row } };
+  expect(semantic.safeParse(snapshot).success).toBe(true);
   for (const id of ["D32", "D01", "H01"]) {
-    expect(baseline.safeParse({ ...snapshot, scored_ids: [...ids.slice(0, 29), id] }).success).toBe(false);
+    expect(semantic.safeParse({ ...snapshot, scored_ids: [...ids.slice(0, 29), id] }).success).toBe(false);
   }
   row.overall.complete_count = 19;
-  expect(baseline.safeParse(snapshot).success).toBe(false);
+  expect(semantic.safeParse(snapshot).success).toBe(false);
 });
 
 test("recovery uses false refusals and requires a reviewed pair", () => {
@@ -98,4 +100,14 @@ test("provider reports bind each live encoder to its own index", () => {
   expect(accepts(indexes["gemini-embedding-2"])).toBe(true);
   expect(accepts(indexes["gemini-embedding-001"])).toBe(false);
   expect(accepts(indexes["fixture-words-v3"])).toBe(false);
+});
+
+test("published search scores and recorded answers match their review rules", () => {
+  expect(semantic.safeParse(scores).success).toBe(true);
+  const run = recorded.parse(recordedRun);
+  expect(run.answered + run.declined).toBe(run.correct.length);
+  for (const change of [
+    { answered: run.answered + 1 }, { errors: 12 }, { correct: [...run.correct.slice(1), run.correct[1]] },
+    { answerable: 7 }, { corpus: indexes["fixture-words-v3"] }, { reviewer: "private" },
+  ]) expect(recorded.safeParse({ ...recordedRun, ...change }).success).toBe(false);
 });

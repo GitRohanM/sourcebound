@@ -11,7 +11,7 @@ import { Switcher } from "@/components/ui/tabs";
 import { ask, StreamUnavailable } from "@/lib/client";
 import { conversation, history, type Entry } from "@/lib/conversation";
 import { startTurn, type TurnState } from "@/lib/events";
-import { groupExamples, origins, pageTitle, prompt, replay, twoPages, type Example } from "@/lib/replay";
+import { groupExamples, origins, pageScope, prompt, replay, twoPages, type Example } from "@/lib/replay";
 
 const initial: Entry = { key: 0, turn: replay("both").turn };
 const modes = [["replay", "Replay"], ["live", "Live"]] as const;
@@ -46,7 +46,7 @@ function Response({ entry, live, scripted = false, readCode }: {
         origins(turn, scripted)}
     </div>
     <h2>{turn.query.question}</h2>
-    <p className="scope">{turn.query.document_ids?.map(pageTitle).join(" · ")} · {turn.query.expected_revision.slice(0, 12)}</p>
+    <p className="scope">{pageScope(turn.query.document_ids ?? [])} · {turn.query.expected_revision.slice(0, 12)}</p>
     <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} recorded={!live} />
     {readCode && turn.mode === "live" && typeof turn.terminal === "object" && turn.terminal.type === "done" &&
       <Feedback id={turn.id} cited={turn.claims.length > 0} readCode={readCode} />}

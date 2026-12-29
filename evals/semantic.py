@@ -119,7 +119,8 @@ def main():
     with connect() as db, db.transaction(force_rollback=True):
         current = score(db, dev, pages, encoder)
     if args.check:
-        if json.loads(SCORES.read_text(encoding="utf8")) != current:
+        # JSON has no tuples, so compare what would be written.
+        if json.loads(SCORES.read_text(encoding="utf8")) != json.loads(json.dumps(current)):
             parser.error("The published search scores differ from this run")
     else:
         save(SCORES, current)

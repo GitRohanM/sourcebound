@@ -55,6 +55,8 @@ jobs:
         run: uv run --locked --all-extras pytest -q
       - name: Check scoped retrieval and literal fixtures after rollback
         run: uv run --locked --all-extras python -m evals run
+      - name: Recompute the published Gemini search scores from saved vectors
+        run: uv run --locked --all-extras python -m evals.semantic --check
       - name: Verify effective database grants and report indexed storage
         run: psql "$SOURCEBOUND_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/release.sql
       - name: Validate public benchmark reports and review counts

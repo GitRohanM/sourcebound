@@ -13,7 +13,7 @@ type Methods = { name: string; first: number; second: number; count: number }[];
 const ms = (value: number | null) => value === null ? "—" : value.toFixed(1) + " ms";
 const ratio = (f?: { count: number; total: number } | null) => f?.total
   ? (100 * f.count / f.total).toFixed(1) + "% (" + f.count + "/" + f.total + ")" : "—";
-const methodsByName = { vector: "Vector", lexical: "Keyword", hybrid: "Hybrid" };
+const methodsByName = { vector: "Gemini only", lexical: "Keywords only", hybrid: "Both combined" };
 const reasons = {
   pilot_only: "Pilot sample only", fixture_only: "Offline test only", labels_pending: "Labels pending",
   audits_pending: "Answer audits pending", missing_usage: "Token usage unavailable",
@@ -165,13 +165,17 @@ function Quality({ report }: { report: Development | Final }) {
 }
 
 function Retrieval({ methods }: { methods: Methods }) {
+  const found = (name: string) => methods.find(m => m.name === name)!.count;
   return <section>
-    <h2>Which search finds the right passages</h2>
-    <p>Recall averages the fraction of required sections found per question. Coverage counts questions where the first eight passages include every required section.</p>
+    <h2>Gemini search beat keywords</h2>
+    <p>I checked whether the first eight results held everything needed to answer each of 30 questions. Gemini search did
+      for {found("vector")}, keywords for {found("lexical")}. The app combines both and managed {found("hybrid")}.</p>
+    <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so I kept both: keywords still catch exact names."
+      : "Combining them did at least as well as either one alone."}</p>
     <Chart rows={methods.map(row => ({ ...row, name: methodsByName[row.name as keyof typeof methodsByName] }))}
-      labels={["Section recall", "Complete coverage"]} percent />
-    <table><caption>Offline retrieval · 30 answerable development questions</caption>
-      <thead><tr><th scope="col">Method</th><th scope="col">Recall@8</th><th scope="col">Coverage@8</th></tr></thead>
+      labels={["Average share found", "Questions with everything found"]} percent />
+    <table><caption>Top eight results · 30 answerable development questions</caption>
+      <thead><tr><th scope="col">Search</th><th scope="col">Recall@8</th><th scope="col">Everything found</th></tr></thead>
       <tbody>{methods.map(row => <tr key={row.name}>
         <th scope="row">{methodsByName[row.name as keyof typeof methodsByName]}</th>
         <td>{row.first.toFixed(1)}%</td><td>{ratio({ count: row.count, total: 30 })}</td></tr>)}</tbody>
@@ -191,17 +195,19 @@ function Results({ report, methods, population, children }: {
   const rows = keys.map(key => ({
     name: key, first: measures[key]!.terminal_ms.p50, second: measures[key]!.terminal_ms.p95,
   }));
+  const rescued = report.split === "development" ? recovery(report, "B_to_C") : null;
   return <>
     {report.split === "development" && methods.length > 0 && <Retrieval methods={methods} />}
     {report.split === "development" && <section>
       <h2>{report.decision.retry ? "When a second search helps" : "A second search didn’t help"}</h2>
       <p>If the first search missed part of a question, the app could search once more for just that part.
         It did so on {report.variants.C.retries} of {cases} questions and
-        changed {report.comparisons.B_to_C.changed || "none"} of the results. The median cost
+        changed {report.comparisons.B_to_C.changed || "none"} of the results.{rescued && <> It
+        rescued {rescued.count || "none"} of the {rescued.total} questions the app had wrongly declined.</>} The median cost
         was {ms(report.comparisons.B_to_C.added_terminal_ms.p50)} per question
         {report.decision.retry ? "." : ", so I left it off."}</p>
-      {offline && <p className="mt-3">This was an offline test. Simple text matching stood in for Gemini, so it
-        shows how the steps behave, not how good the answers are.</p>}
+      {offline && <p className="mt-3">This one was an offline test. Simple text matching stood in for Gemini, so it
+        shows how the step behaves, not how good Gemini’s answers are.</p>}
       <Comparison report={report} />
     </section>}
     {children}
