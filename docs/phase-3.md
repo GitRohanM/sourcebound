@@ -81,7 +81,7 @@ For the invite-only HTTP service, use the [Launch 2 setup](launch-2.md). Enablin
 
 Default operation uses no provider keys. Keep the verification flags in [.env.example](../.env.example) off until the relevant account and models are confirmed eligible. The optional live configuration requires the corresponding keys and explicit daily call and token caps. PostgreSQL reserves budget before each SDK call using input size plus an output allowance. The reservation is conservative and separate from reported token usage. Missing budget or an unavailable counter stops further calls.
 
-The configured adapters use Flash-Lite for grading and ambiguous follow-ups, Helium for generation and optionally Groq for one timeout or rate-limit fallback before any visible claim. The fallback receives the same validated evidence. Provider credentials stay on the server. The service logs request IDs, timings, outcome and usage without raw questions or answers.
+The configured adapters use Flash-Lite for grading and ambiguous follow-ups, Helium for generation (Flash-Lite in the private beta) and optionally Groq for one timeout or rate-limit fallback before any visible claim. The fallback receives the same validated evidence. Provider credentials stay on the server. The service logs request IDs, timings, outcome and usage without raw questions or answers.
 
 ## Checks
 
