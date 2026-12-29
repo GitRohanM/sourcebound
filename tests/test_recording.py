@@ -9,7 +9,9 @@ from pydantic import ValidationError
 
 from apps.api.contracts import Passage
 from apps.api.evidence import Answer, Draft, Grade, Part
+from apps.api.grading import GradeIssue, GradingError
 from apps.api.providers import Fixture, Quota, Settings
+from apps.api.workflow import LOG
 from evals import recording, semantic
 from evals.compare import runs
 from evals.compare.runs import PUBLIC
@@ -199,6 +201,25 @@ def test_limits_and_quota_pause_without_repeating_finished_questions(
     # A finished recording is never run again to look for a better score.
     outcome, same, _ = session(material, monkeypatch, failing={i: Quota() for i in RECORDED})
     assert outcome == "complete" and same.id == run.id
+
+
+def test_a_failed_question_saves_its_reason_but_no_private_text(material, folders, monkeypatch):
+    before = (LOG.level, list(LOG.handlers))
+    failing = {"D22": RuntimeError("private"), "D29": GradingError(GradeIssue.PROVIDER)}
+    _, _, folder = session(material, monkeypatch, failing=failing)
+    text = (folder / "failures.json").read_text(encoding="utf8")
+    saved = json.loads(text)
+    assert set(saved) == {"D22", "D29"}
+    assert [saved[i]["grade_failure"] for i in ("D22", "D29")] == ["unexpected", "provider_error"]
+    assert saved["D22"]["error_types"] == ["RuntimeError"]
+    assert all(s["code"] == "grader" and "1.grade" in s["timings_ms"] for s in saved.values())
+    assert "private" not in text and not any(c.question in text for c in material[0].cases)
+    assert (LOG.level, list(LOG.handlers)) == before
+
+
+def test_a_clean_recording_has_no_failures_file(material, folders, monkeypatch):
+    _, _, folder = session(material, monkeypatch)
+    assert not (folder / "failures.json").exists()
 
 
 def test_failures_and_rejected_answers_count_against_the_public_score(

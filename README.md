@@ -20,7 +20,7 @@ Twelve questions were fixed in advance, and Gemini was asked each one once. I th
 | Answered, when the docs have the answer | 7 of 8 |
 | Declined, when they don't | 4 of 4 |
 
-One question failed at the evidence check and counts as wrong.
+One question failed at the evidence check and counts as wrong. Asked again later, it passed that check all eight times, so a brief problem at Google is the likely cause.
 
 A second test looks at how often the first eight search results hold everything needed to answer. It covers 30 questions.
 

@@ -188,6 +188,8 @@ uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews F
 uv run --locked --all-extras python -m evals.recording RUN_ID --publish
 ```
 
+If a question fails, `failures.json` in the folder for that run says why. It holds categories and timings, never questions or replies.
+
 Publishing needs a decision on every answer. Failures count in the score, and only correct answers reach the site. The published record says whether an AI or a person did the checking, and the site takes its wording from that. Back up `data/comparisons`, because release checks compare the public answers with those private records.
 
 ### Offline workflow comparison

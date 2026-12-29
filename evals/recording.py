@@ -3,7 +3,9 @@
 import argparse
 import asyncio
 import json
+import logging
 import random
+from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 from time import monotonic
@@ -14,6 +16,7 @@ from pydantic import Field
 from apps.api.contracts import Error, Strict
 from apps.api.database import Store
 from apps.api.providers import FAST, Live
+from apps.api.workflow import LOG
 from ingestion.corpus import ROOT, digest
 from retrieval.encoders import PREFERRED
 from retrieval.indexes import INDEXES
@@ -92,6 +95,41 @@ def pending(run, folder, dev):
     return [c for c in choose(dev, run.stage) if not (folder / (c.id + ".json")).exists()]
 
 
+class Summaries(logging.Handler):
+    """Keep the workflow's latest summary. It has categories and timings, never questions or replies."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.last = {}
+
+    def emit(self, record):
+        message = record.getMessage()
+        if message.startswith("{"):
+            self.last = json.loads(message)
+
+    def reason(self, error):
+        keep = ("failed_stage", "grade_failure", "error_types", "timings_ms")
+        found = self.last if self.last.get("request_id") == error.request_id else {}
+        return {"code": error.code, **{key: found[key] for key in keep if key in found}}
+
+
+@contextmanager
+def summaries():
+    handler, level = Summaries(), LOG.level
+    LOG.addHandler(handler)
+    LOG.setLevel(logging.INFO)
+    try:
+        yield handler
+    finally:
+        LOG.removeHandler(handler)
+        LOG.setLevel(level)
+
+
+def save_reason(folder, case_id, reason):
+    path = folder / "failures.json"
+    write(path, {**(load(path) if path.exists() else {}), case_id: reason})
+
+
 async def record(cfg, run, folder, dev, pages, *, max_calls, pause=20.0, model=None):
     """Save each finished question, including failures. Only a quota stop leaves one to try again."""
     if run.stage != "recording" or run.config != configuration(dev):
@@ -113,7 +151,8 @@ async def record(cfg, run, folder, dev, pages, *, max_calls, pause=20.0, model=N
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
-            result, _ = await Trial(store, live, "B", cfg.timeout).run(query, scope)
+            with summaries() as seen:
+                result, _ = await Trial(store, live, "B", cfg.timeout).run(query, scope)
             used += result.costs.calls
             last = result.events[-1]
             if isinstance(last, Error) and last.code == "quota":
@@ -121,10 +160,13 @@ async def record(cfg, run, folder, dev, pages, *, max_calls, pause=20.0, model=N
             checkpoint(
                 folder / (case.id + ".json"), run, case, scope, result.model_dump(mode="json")
             )
+            outcome = result.outcome
+            if isinstance(last, Error):
+                reason = seen.reason(last)
+                save_reason(folder, case.id, reason)
+                outcome = f"{last.code} ({reason.get('grade_failure', 'no details')})"
             done = len(RECORDED) - len(pending(run, folder, dev))
-            print(
-                f"{done}/12  {case.id}  {getattr(last, 'code', None) or result.outcome}", flush=True
-            )
+            print(f"{done}/12  {case.id}  {outcome}", flush=True)
         return "complete"
     finally:
         await store.pool.close()
