@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -11,10 +12,17 @@ import pytest
 from google.genai import types
 from google.genai.errors import APIError
 
-from apps.api.contracts import Passage, Query
+from apps.api.contracts import Passage, Query, Span
 from apps.api.database import Scope
 from apps.api.evidence import validate_span
-from apps.api.grading import GradeIssue, GradingError, LineAssessment, numbered_lines
+from apps.api.grading import (
+    GradeIssue,
+    GradeRepair,
+    GradingError,
+    LineAssessment,
+    find_topic,
+    numbered_lines,
+)
 from apps.api.providers import RULES, STREAM, VALIDATION, Assessment, Live, Settings
 from apps.api.starters import STARTERS
 from apps.api.workflow import Workflow
@@ -95,13 +103,101 @@ def decision(topic=TOPICS[0], ids=None):
     return {"topic": topic, "evidence": [1] if ids is None else ids}
 
 
+CHOICES = {
+    key: Span(passage_id="a" * 64, start=key, end=key + 4, quote=f"q{key:03}")
+    for key in range(1, 21)
+}
+
+
+def resolve(*parts):
+    repairs = Counter()
+    raw = json.dumps({"parts": [{"topic": topic, "evidence": ids} for topic, ids in parts]})
+    grade = LineAssessment.model_validate_json(raw).resolve(QUESTION, CHOICES, repairs)
+    return [(p.topic, [span.start for span in p.evidence]) for p in grade.parts], dict(+repairs)
+
+
+@pytest.mark.parametrize(
+    ("topic", "expected"),
+    [
+        ("Which response class streams events", TOPICS[0]),
+        ("which response class streams events.", TOPICS[0]),
+        ("which  response class\nstreams events", TOPICS[0]),
+        (
+            "FastAPI's POST chat stream example, which response class",
+            "FastAPI\u2019s POST chat stream example, which response class",
+        ),
+    ],
+)
+def test_harmless_topic_differences_keep_the_wording_of_the_question(topic, expected):
+    assert expected in QUESTION
+    parts, repairs = resolve((topic, [1]), (TOPICS[1], [2]))
+    assert parts == [(expected, [1]), (TOPICS[1], [2])]
+    assert repairs == {GradeRepair.TOPIC: 1}
+
+
+@pytest.mark.parametrize(
+    ("ids", "kept", "repairs"),
+    [
+        ([1], [1], {}),
+        ([3, 3, 1, 3], [3, 1], {GradeRepair.REPEATED: 2}),
+        ([7, 1, 2, 3, 4, 5, 6], [7, 1, 2, 3, 4], {GradeRepair.EXTRA: 2}),
+        ([1, 99, 0, -1], [1], {GradeRepair.UNKNOWN: 3}),
+        ([99], [], {GradeRepair.UNKNOWN: 1, GradeRepair.UNSUPPORTED: 1}),
+        ([], [], {}),
+    ],
+)
+def test_small_line_mistakes_keep_only_verified_lines(ids, kept, repairs):
+    assert resolve((TOPICS[0], ids), (TOPICS[1], [8])) == (
+        [(TOPICS[0], kept), (TOPICS[1], [8])],
+        repairs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "reason"),
+    [
+        ([("the class that streams events", [1]), (TOPICS[1], [2])], GradeIssue.TOPIC),
+        ([(TOPICS[0] + " and secrets", [1]), (TOPICS[1], [2])], GradeIssue.TOPIC),
+        ([("?!", [1]), (TOPICS[1], [2])], GradeIssue.TOPIC),
+        ([(TOPICS[0], [1]), (TOPICS[0].upper(), [2])], GradeIssue.DUPLICATE_TOPIC),
+        ([(TOPICS[0], [1])], GradeIssue.OMITTED),
+        ([(TOPICS[0], [1]), ("Which", [2])], GradeIssue.OMITTED),
+    ],
+)
+def test_reworded_repeated_or_omitted_topics_still_stop_the_grade(parts, reason):
+    with pytest.raises(GradingError) as err:
+        resolve(*parts)
+    assert err.value.reason == reason
+
+
+def test_shared_words_cannot_cover_a_clause_through_capitalization():
+    question = "Which package do I install, and which encoding carries files?"
+    assessment = LineAssessment.model_validate(
+        {"parts": [{"topic": "package", "evidence": [1]}, {"topic": "which", "evidence": [2]}]}
+    )
+    with pytest.raises(GradingError, match="omitted_topic"):
+        assessment.resolve(question, CHOICES, Counter())
+
+
+def test_topic_offsets_survive_characters_that_grow_when_folded():
+    question = "Does stra\u00dfe work, and how is \u201cQuery\u201d declared?"
+    assert find_topic('HOW IS "QUERY" DECLARED', question) == "how is \u201cQuery\u201d declared"
+    assert find_topic("STRASSE WORK", question) == "stra\u00dfe work"
+    assert find_topic("query declared", question) is None
+
+
+def test_schema_still_asks_for_at_most_five_positive_lines():
+    evidence = LineAssessment.model_json_schema()["$defs"]["Selection"]["properties"]["evidence"]
+    assert evidence["maxItems"] == 5 and evidence["items"]["minimum"] == 1
+
+
 def sdk_reply(value, finish=types.FinishReason.STOP):
     return SimpleNamespace(
         text=value, usage_metadata=None, candidates=[SimpleNamespace(finish_reason=finish)]
     )
 
 
-def simulate(rows, reply, caplog):
+def simulate(rows, reply, caplog, *, beta=True):
     caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
     scope = Scope(SCOPE.revision, tuple(row.source for row in rows), PREFERRED)
     query = Query(
@@ -118,7 +214,11 @@ def simulate(rows, reply, caplog):
         await model.embed(PREFERRED, Encoder(PREFERRED).query(text))
         return rows, "hybrid"
 
+    async def reserve_shared(calls, tokens, cost):
+        return await reserve(None, calls, tokens, cost)
+
     store.reserve_beta.side_effect = reserve
+    store.reserve.side_effect = reserve_shared
     store.retrieve.side_effect = retrieve
     sdk = MagicMock()
     sdk.__aenter__.return_value = sdk
@@ -130,7 +230,7 @@ def simulate(rows, reply, caplog):
     sdk.models.generate_content = AsyncMock(side_effect=reply)
     model = Live(
         Settings(
-            beta=True,
+            beta=beta,
             gemini_free_verified=True,
             gemini_key=PRIVATE,
             daily_calls=12,
@@ -138,7 +238,8 @@ def simulate(rows, reply, caplog):
             groq_free_verified=False,
         ),
         store,
-        tester="tester",
+        tester="tester" if beta else None,
+        guided=True,
     )
     model.google = MagicMock(return_value=sdk)
     flow = Workflow(store, model, corrective=False)
@@ -147,7 +248,7 @@ def simulate(rows, reply, caplog):
         return [
             event
             async for event in flow.events(
-                query, scope, RID, tester="tester", timeout_evidence=True
+                query, scope, RID, tester="tester" if beta else None, timeout_evidence=beta
             )
         ]
 
@@ -156,7 +257,8 @@ def simulate(rows, reply, caplog):
     assert all(v not in caplog.text for v in (PRIVATE, QUESTION, TOPICS[0], RULES[STREAM][0]))
     assert all(PRIVATE not in event.model_dump_json() for event in events)
     store.retrieve.assert_awaited_once()
-    store.record.assert_awaited_once()
+    assert store.record.await_count == beta
+    assert (store.reserve if beta else store.reserve_beta).await_count == 0
     assert log["attempts"] == 1
     assert sum(costs) == log["usage"]["reserved"] <= 37500
     assert len(costs) == log["usage"]["calls"] == sdk.models.generate_content.await_count + 1
@@ -200,7 +302,8 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
         )
 
     events, log, scope = simulate(rows, model_reply, caplog)
-    assert "grade_failure" not in log and log["failed_stage"] is None
+    assert log["failed_stage"] is None
+    assert not {"grade_failure", "grade_repairs", "error_types"} & log.keys()
     result = audit(events, RID, scope, pinned, case)
     if case == "both":
         assert result == {"outcome": "answered", "claims": 2, "citations": 2}
@@ -227,15 +330,12 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
         (sdk_reply('{"parts":[],"unexpected":"private test payload"}'), "invalid_schema"),
         ([decision(ids=["1"])], "invalid_schema"),
         ([decision(ids=[True])], "invalid_schema"),
-        ([decision(ids=[0])], "invalid_schema"),
         ([decision(ids=[{"passage": 0, "quote": "invented"}])], "invalid_schema"),
         ([decision(topic=PRIVATE)], "invalid_topic"),
         ([decision(topic="streaming response class")], "invalid_topic"),
         ([decision(), decision()], "duplicate_topic"),
         ([decision()], "omitted_topic"),
         ([decision(), decision("which")], "omitted_topic"),
-        ([decision(ids=[9999])], "invalid_reference"),
-        ([decision(ids=[1, 1])], "duplicate_reference"),
         (APIError(503, {"message": PRIVATE}), "provider_error"),
         (httpx.ConnectError(PRIVATE), "provider_error"),
         (RuntimeError(PRIVATE), "unexpected"),
@@ -253,8 +353,61 @@ def test_bad_grades_are_private_single_attempt_errors(reply, reason, passages, c
     assert log["usage"]["calls"] == 2 and log["claims"] == 0
     assert events[-2].type == "retrieval" and events[-2].passages == passages
     assert events[-1].code == code and not events[-1].incomplete and not events[-1].excerpts
-    assert "grade_failure" not in events[-1].model_dump()
+    assert not {"grade_failure", "error_types"} & events[-1].model_dump().keys()
+    assert (
+        log["error_types"][0]
+        in {
+            "grader": ("GradingError", "RuntimeError"),
+            "quota": ("ProviderLimit",),
+            "timeout": ("Retryable",),
+        }[code]
+    )
     assert all(e.type != "claim" and getattr(e, "stage", None) != "generate" for e in events)
+
+
+@pytest.mark.parametrize("beta", [True, False])
+def test_imperfect_selection_still_streams_a_cited_answer(beta, passages, caplog):
+    """The guided grader also works outside the beta, for recordings without an invitation."""
+
+    def model_reply(*, model, contents, config):
+        payload = json.loads(contents)
+        if model == "gemini-3.5-flash-lite":
+            assert config.response_json_schema == LineAssessment.model_json_schema()
+            ids = [
+                next(key for key, line in payload["passages"][i] if line == RULES[k][0])
+                for i, k in enumerate((STREAM, VALIDATION))
+            ]
+            return sdk_reply(
+                json.dumps(
+                    {
+                        "parts": [
+                            decision("Which response class streams events.", [ids[0], ids[0]]),
+                            decision(TOPICS[1], [9999, ids[1]]),
+                        ]
+                    }
+                )
+            )
+        assert config.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+        claims = [
+            {"text": RULES[k][1], "references": [i]} for i, k in enumerate((STREAM, VALIDATION))
+        ]
+        return sdk_reply(json.dumps({"claims": claims}))
+
+    events, log, _ = simulate(passages, model_reply, caplog, beta=beta)
+    assert events[-1].type == "done" and events[-1].outcome == "answered"
+    quotes = [c.quote for e in events if e.type == "claim" for c in e.citations]
+    assert quotes == [RULES[STREAM][0], RULES[VALIDATION][0]]
+    assert log["grade_repairs"] == {"topic_text": 1, "repeated_line": 1, "unknown_line": 1}
+    assert "error_types" not in log
+
+
+def test_failures_after_grading_log_error_types_without_their_messages(passages, caplog):
+    grade = {"parts": [decision(TOPICS[0], [1]), decision(TOPICS[1], [1])]}
+    replies = [sdk_reply(json.dumps(grade)), APIError(503, {"message": PRIVATE})]
+    events, log, _ = simulate(passages, replies, caplog)
+    assert events[-1].code == log["outcome"] == "generation"
+    assert log["failed_stage"] == "1.generate"
+    assert log["error_types"] == ["RuntimeError", "APIError"]
 
 
 @pytest.mark.parametrize(

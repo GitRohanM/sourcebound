@@ -1,6 +1,7 @@
 """Request-local evidence choices for the beta and safe server-side failure categories."""
 
 import re
+from collections import Counter
 from enum import StrEnum
 from typing import Annotated
 
@@ -20,12 +21,21 @@ class GradeIssue(StrEnum):
     OMITTED = "omitted_topic"
     DUPLICATE_TOPIC = "duplicate_topic"
     REFERENCE = "invalid_reference"
-    DUPLICATE_REFERENCE = "duplicate_reference"
     MISSING = "missing_quote"
     AMBIGUOUS = "ambiguous_quote"
     EVIDENCE = "invalid_evidence"
     PROVIDER = "provider_error"
     OTHER = "unexpected"
+
+
+class GradeRepair(StrEnum):
+    """Harmless slips the server corrects. Only counts are logged."""
+
+    TOPIC = "topic_text"
+    REPEATED = "repeated_line"
+    UNKNOWN = "unknown_line"
+    EXTRA = "extra_lines"
+    UNSUPPORTED = "no_valid_line"
 
 
 class GradingError(ValueError):
@@ -34,37 +44,85 @@ class GradingError(ValueError):
         super().__init__(self.reason.value)
 
 
+MAX_LINES = 5
+END = ".,;:!?\u2026 "
+QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def fold(text: str) -> tuple[str, list[int]]:
+    """Ignore case, quote style and spacing. Keep the original index of each character."""
+    folded, positions = [], []
+    for i, char in enumerate(text):
+        if char.isspace():
+            if folded and folded[-1] == " ":
+                continue
+            char = " "
+        for c in char.translate(QUOTES).casefold():
+            folded.append(c)
+            positions.append(i)
+    return "".join(folded), positions
+
+
+def find_topic(topic: str, question: str) -> str | None:
+    """Return the question's own wording, never the model's. Any other difference is a mismatch."""
+    topic = topic.strip().rstrip(END)
+    if not topic or topic in question:
+        return topic or None
+    needle, _ = fold(topic)
+    text, positions = fold(question)
+    start = text.find(needle)
+    if start < 0:
+        return None
+    return question[positions[start] : positions[start + len(needle) - 1] + 1]
+
+
 class Selection(Strict):
     topic: str = Field(min_length=1, max_length=220)
-    evidence: list[Annotated[int, Field(ge=1)]] = Field(max_length=5)
+    # The schema asks for one to five valid lines. The server trims a longer list itself.
+    evidence: list[Annotated[int, Field(json_schema_extra={"minimum": 1})]] = Field(
+        json_schema_extra={"maxItems": MAX_LINES}
+    )
 
 
 class LineAssessment(Strict):
     parts: list[Selection] = Field(min_length=1, max_length=8)
 
-    def resolve(self, question: str, choices: dict[int, Span]) -> Grade:
+    def resolve(self, question: str, choices: dict[int, Span], repairs: Counter) -> Grade:
         parts = []
         seen = set()
         for part in self.parts:
-            topic = part.topic.strip()
-            if not topic or topic not in question:
+            topic = find_topic(part.topic, question)
+            if topic is None:
                 raise GradingError(GradeIssue.TOPIC)
-            if topic in seen:
+            key = fold(topic)[0]
+            if key in seen:
                 raise GradingError(GradeIssue.DUPLICATE_TOPIC)
-            seen.add(topic)
-            if len(set(part.evidence)) != len(part.evidence):
-                raise GradingError(GradeIssue.DUPLICATE_REFERENCE)
-            if any(key not in choices for key in part.evidence):
-                raise GradingError(GradeIssue.REFERENCE)
-            parts.append(Part(topic=topic, evidence=[choices[key] for key in part.evidence]))
+            seen.add(key)
+            distinct = list(dict.fromkeys(part.evidence))
+            known = [line for line in distinct if line in choices]
+            repairs.update(
+                {
+                    GradeRepair.TOPIC: part.topic.strip() not in question,
+                    GradeRepair.REPEATED: len(part.evidence) - len(distinct),
+                    GradeRepair.UNKNOWN: len(distinct) - len(known),
+                    GradeRepair.EXTRA: max(0, len(known) - MAX_LINES),
+                    GradeRepair.UNSUPPORTED: bool(distinct) and not known,
+                }
+            )
+            parts.append(Part(topic=topic, evidence=[choices[k] for k in known[:MAX_LINES]]))
         # In explicit compound questions a shared word like "which" cannot stand
         # in for an omitted clause. Unsupported topics still need an empty list.
-        clauses = re.split(
-            r",\s+and\s+(?=(?:which|what|when|where|who|why|how)\b)", question, flags=re.IGNORECASE
-        )
+        clauses = [
+            fold(clause)[0]
+            for clause in re.split(
+                r",\s+and\s+(?=(?:which|what|when|where|who|why|how)\b)",
+                question,
+                flags=re.IGNORECASE,
+            )
+        ]
         if len(clauses) > 1:
-            distinct = [topic for topic in seen if sum(topic in c for c in clauses) == 1]
-            if any(not any(topic in clause for topic in distinct) for clause in clauses):
+            specific = [topic for topic in seen if sum(topic in c for c in clauses) == 1]
+            if any(not any(topic in clause for topic in specific) for clause in clauses):
                 raise GradingError(GradeIssue.OMITTED)
         return Grade(parts=parts)
 

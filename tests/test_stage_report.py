@@ -67,6 +67,10 @@ def test_timing_summary_separates_attempts_and_counts_failures():
         [record(outcome="grader", failed_stage="1.grade", grade_failure="private")],
         [record(outcome="grader", failed_stage="1.retrieve", grade_failure="invalid_json")],
         [record(outcome="timeout", failed_stage="1.grade", grade_failure="invalid_topic")],
+        [record(grade_repairs={"private": 1})],
+        [record(grade_repairs={"repeated_line": 0})],
+        [record(error_types=["RuntimeError"])],
+        [record(outcome="unavailable", error_types=["private message"])],
         [record(), record(2, encoder="gemini-embedding-2", revision=INDEXES["gemini-embedding-2"])],
     ],
 )
@@ -87,6 +91,19 @@ def test_grading_failures_are_aggregated_without_exposing_input_or_guessing_lega
         "Grading failures\nempty_response  1\ninvalid_reference  2\nunclassified  1"
     )
     assert "private" not in output
+
+
+def test_recoveries_and_error_types_are_aggregated():
+    rows = [
+        record(1, grade_repairs={"topic_text": 1, "repeated_line": 2}),
+        record(2, grade_repairs={"topic_text": 1}),
+        record(3, outcome="generation", error_types=["RuntimeError", "ServerError"]),
+        record(4, outcome="generation", error_types=["RuntimeError", "ServerError"]),
+    ]
+    assert summarize(rows).endswith(
+        "Grading recoveries\nrepeated_line  2\ntopic_text  2\n"
+        "Error types\nRuntimeError < ServerError  2"
+    )
 
 
 def test_pilot_targets_compare_unrounded_counts_and_ignore_missing_data():
