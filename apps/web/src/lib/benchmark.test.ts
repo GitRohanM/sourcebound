@@ -4,7 +4,8 @@ import indexes from "../../../../retrieval/indexes.json";
 import split from "../../../../evals/split.json";
 import recordedRun from "../../public/benchmarks/recorded.json";
 import scores from "../../../../evals/semantic.json";
-import { developmentReport, recorded, recovery, reviewProgress, semantic } from "./benchmark";
+import finalRun from "../../../../evals/final.json";
+import { developmentReport, finalTest, recorded, recovery, reviewProgress, semantic } from "./benchmark";
 
 test("review progress distinguishes approved labels from the three audit populations", () => {
   const run = developmentReport.parse(report);
@@ -100,6 +101,18 @@ test("provider reports bind each live encoder to its own index", () => {
   expect(accepts(indexes["gemini-embedding-2"])).toBe(true);
   expect(accepts(indexes["gemini-embedding-001"])).toBe(false);
   expect(accepts(indexes["fixture-words-v3"])).toBe(false);
+});
+
+test("what the pages say in words about the final test is true of its record", () => {
+  const run = finalTest.parse(finalRun);
+  // Every reply was right. Both misses were failed Gemini requests. Two of the four planted answers were pointed out.
+  expect(run.answered + run.declined + run.errors).toBe(run.answerable + run.unanswerable);
+  expect(run.reasons).toEqual({ provider_error: 2 });
+  expect(run).toMatchObject({ labels_planted: 4, labels_pointed_out: 2 });
+  for (const change of [
+    { answered: run.answered + 2 }, { errors: 0 }, { reasons: {} }, { left_out: 1 }, { split_id: "0".repeat(64) },
+    { answers_checked_by: "ai" }, { labels_checked_by: "ai" }, { labels_pointed_out: undefined }, { question: "private" },
+  ]) expect(finalTest.safeParse({ ...finalRun, ...change }).success).toBe(false);
 });
 
 test("published search scores and recorded answers match their review rules", () => {

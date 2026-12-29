@@ -2,12 +2,12 @@ import Link from "next/link";
 import { CodeXml, ExternalLink } from "lucide-react";
 import { NewTab } from "@/components/new-tab";
 import { Button } from "@/components/ui/button";
-import { recordedScore } from "@/lib/examples";
+import { finalScore, recordedScore } from "@/lib/examples";
 import { repository } from "@/lib/site";
 
 export const metadata = { title: "About" };
+const final = finalScore();
 const score = recordedScore();
-const person = score.answers_checked_by === "person";
 // True of this recording only, so a new one drops the explanation instead of inheriting it.
 const explained = score.run_id === "b2bcacef8dc34534a4f188c375b519ea";
 
@@ -41,14 +41,13 @@ export default function Page() {
       half. You can <Link href="/chat/">see this in the demo</Link> under “Declined”.</p>
 
     <h2>How it did</h2>
-    <p>Twelve questions were fixed in advance, and Gemini was asked each one once. {person
-      ? "I checked every answer by hand, and " : "Another AI, Claude, compared the answers with their quotes, and "}
-      {score.correct.length} {person ? "were right" : "passed"}: {score.answered} of {score.answerable} answers to questions
-      the docs cover, and {score.declined} of {score.unanswerable} refusals where they don’t. {!person && "No person has checked the answers yet, so the score is provisional. "}You can <Link href="/chat/">read the answers</Link> or see
-      the <Link href="/benchmarks/">full results</Link>.</p>
-    <p>The other question failed at the evidence check and counts as wrong.{explained && <> Asked again later, it passed
-      that check all eight times. It had failed in a minute when Gemini took more than twice as long as usual, so a brief
-      problem at Google is the likely cause.</>}</p>
+    <p>The final test used {final.asked} questions that stayed sealed while I built the app. Once the code was frozen,
+      Gemini was asked each one once. The app handled {final.right} correctly: {final.answered} of {final.answerable} answers
+      to questions the docs cover, and {final.declined} of {final.unanswerable} refusals where they don’t.</p>
+    <p>I checked every reply by hand, and all of them were right. The other two questions got no reply. A request to
+      Gemini failed during the evidence check, and the app doesn’t try again. See
+      the <Link href="/benchmarks/">full results</Link>, or <Link href="/chat/">read the answers</Link> from an earlier set
+      of twelve questions.</p>
 
     <h2>What didn’t work</h2>
     <h3>Searching a second time</h3>
@@ -64,8 +63,9 @@ export default function Page() {
       The next live answer was written in about three seconds.</p>
 
     <h2>What’s next</h2>
-    <p>{person ? "The next step is" : "First, a person needs to check the recorded answers. Then comes"} a final test on the 20
-      questions kept sealed, which haven’t influenced any decision so far. Twelve answers are a good sign, not proof.</p>
+    <p>Trying a failed Gemini request once more. Both misses in the final test came from a single failed
+      request.{explained && <> The earlier set had one miss, at the same step, and that question passed all eight times when
+      it was asked again.</>} The sealed questions have been used now, so measuring the change fairly needs new ones.</p>
 
     <h2>Limits</h2>
     <p>This site replays saved responses and never calls an AI model. The live version is private. The docs are a

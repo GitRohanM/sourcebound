@@ -14,28 +14,24 @@ ul{margin:.3rem 0;padding-left:1.3rem}
 .top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:baseline}
 progress{width:100%;height:.6rem;accent-color:var(--brand);margin:.7rem 0 1.4rem}
 .card{background:#fffefa;border:1px solid var(--rule);border-radius:1rem;padding:1.5rem}
-.item{border-top:1px solid var(--rule);padding:1rem 0}
 .pair{border:1px solid var(--muted);border-radius:.8rem;overflow:hidden;margin:1rem 0}
 .pair>div{padding:1rem 1.1rem}
 .pair>div+div{border-top:1px solid var(--muted);background:#faf9f3}
 .pair h3{margin:0 0 .3rem}
 .pair blockquote{background:#fffefa}
 .said{font-size:1.1rem;font-weight:600}
+.quote+.said{margin-top:1.4rem}
 .small{font-size:.9rem;color:var(--muted)}
 .plain{background:#faf9f3;border:1px solid var(--rule);border-radius:.6rem;padding:.7rem 1rem;margin:0 0 1rem}
 .gloss{color:var(--ink);margin:.5rem 0 0;white-space:normal}
 .tip{background:var(--tint);border-radius:.6rem;padding:.7rem 1rem;margin-bottom:1rem}
-.notice{background:#fdf0df;color:#704126;border-radius:.6rem;padding:.8rem 1rem}
 blockquote{margin:.6rem 0;padding:.8rem 1rem;background:#faf9f3;border:1px solid var(--rule);border-radius:.6rem;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;color:var(--muted)}
 mark{background:#ffdc90;color:var(--ink)}
 a{color:var(--brand)}
-fieldset{border:0;padding:0;margin:.6rem 0 0;display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
-legend{float:left;margin-right:.6rem;font-weight:600}
 button{font:600 1rem system-ui;padding:.6rem 1.1rem;border-radius:.6rem;border:1px solid var(--rule);background:#fff;color:var(--ink);cursor:pointer}
 button:hover{background:var(--tint)}
 button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--rust);outline-offset:2px}
-button[aria-pressed=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
 .decide{border:2px solid var(--ink)}
 .bar{position:fixed;inset:auto 0 0;background:#fffefa;border-top:1px solid var(--rule);padding:.9rem 1.2rem}
 .bar div{max-width:46rem;margin:0 auto;display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
@@ -53,7 +49,6 @@ textarea{font:.9rem/1.5 ui-monospace,monospace;width:100%;height:9rem;padding:.6
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
-const rows = D.rows.filter(r => r.outcome !== "error"), planted = rows.filter(r => r.planted);
 const app = document.getElementById("app"), bar = document.getElementById("bar");
 const kept = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
 const keep = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch {} };
@@ -68,15 +63,6 @@ const el = (tag, text, name) => {
   return e;
 };
 const button = (text, click, name) => { const b = el("button", text, name); b.type = "button"; b.onclick = click; return b; };
-function ask(question, value, set) {
-  const f = el("fieldset"); f.append(el("legend", question));
-  for (const [text, v] of [["Yes", true], ["No", false]]) {
-    const b = button(text, () => { set(v); store(); draw(false); });
-    b.setAttribute("aria-pressed", value === v);
-    f.append(b);
-  }
-  return f;
-}
 // Everyday words for a question, by its ID, or for a text from the docs, by its exact words.
 const words = new Map(Object.entries(D.words || {}));
 function plainly(key, name = "gloss") {
@@ -92,75 +78,67 @@ function quote(q) {
   full.append("…" + squeeze(q.before), el("mark", q.quote), squeeze(q.after) + "…");
   around.append(el("summary", "Show the text around it"), full);
   link.href = q.url; link.target = "_blank"; link.rel = "noreferrer"; line.append(link);
-  return [...plainly(q.quote.trim()), text, around, line];
+  const box = el("div", null, "quote"); box.append(...plainly(q.quote.trim()), text, around, line);
+  return box;
 }
 
-// Checking what the app said. Only ask what a person must judge.
-function item(card, text, ...more) { const box = el("div", null, "item"); box.append(el("p", text, "said"), ...more); card.append(box); }
+// Two texts to compare, one above the other. One choice settles a screen.
+function pair(card, ...parts) {
+  const box = el("div", null, "pair");
+  for (const [title, ...inside] of parts) { const part = el("div"); part.append(el("h3", title), ...inside); box.append(part); }
+  card.append(box);
+}
+const said = text => el("p", text, "said");
+function rules(card, title, list, otherwise) {
+  const box = el("ul"); box.append(...list.map(text => el("li", text)));
+  card.append(el("h3", title), box, el("p", otherwise, "small"));
+}
+
+// Checking what the app said against the expected answers, which a person has approved by now.
 const ANSWERS = {
-  noun: "Answer",
-  marked: "You marked these as wrong",
-  tip: r => again && right(r) ? "You marked this one right. If the docs don’t say it, change it to No."
-    : planted.length + " of these answers are fakes, wrong on purpose. Read each one before you choose. If you’re not sure, choose No.",
-  blank: r => ({
-    supported: r.claims.map(() => null),
-    facts: r.facts.map(() => r.outcome === "answered" ? null : false),
-    correct_refusal: r.outcome !== "abstained" ? null : r.answerable ? false : undefined,
-  }),
-  // A refusal still waiting for a choice is undefined, because null means the question doesn’t apply.
-  open(r, a) { if (r.outcome === "abstained" && !r.answerable && a.correct_refusal === null) a.correct_refusal = undefined; },
-  ready: (r, a) => !a.supported.includes(null) && !a.facts.includes(null) &&
-    (r.outcome !== "abstained" || typeof a.correct_refusal === "boolean"),
-  right: (r, a) => r.answerable ? r.outcome === "answered" && a.supported.every(Boolean) && a.facts.every(Boolean) : a.correct_refusal === true,
+  noun: "Answer", yes: "Matches", no: "Doesn’t match", stay: "Keep it as it is", undo: "It matches after all",
+  marked: "You said these don’t match",
+  caught: "You said this one doesn’t match. There’s nothing to fix here.",
+  goal: " of these answers are fakes, and the app may have made mistakes of its own. Press Doesn’t match for both.",
+  // Failing, or answering when it should decline or the other way round, is wrong whatever a person thinks.
+  asks: r => r.outcome !== "error" && (r.outcome === "answered") === r.answerable,
+  entry(r, ok) {
+    const declined = r.outcome === "abstained";
+    return { supported: r.claims.map(() => ok), facts: r.facts.map(() => ok && !declined), correct_refusal: declined ? ok : null };
+  },
   evidence: r => r.claims.flatMap(c => c.quotes).map(q => q.quote),
-  body(card, r, a) {
+  body(card, r) {
     if (r.outcome === "abstained") {
-      card.append(el("h3", "What the app said"), el("p", r.message, "said"));
-      if (r.answerable) card.append(el("p", "The docs do answer this one, so it counts as wrong. There’s nothing for you to decide.", "notice"));
-      else card.append(el("p", "It was right to decline. The page doesn’t say: " + r.missing.join(" "), "small"),
-        ask("Does it name the right missing thing?", a.correct_refusal, v => { a.correct_refusal = v; }));
-      return;
+      pair(card, ["The right answer", said("The docs don’t say this: " + r.missing.join(" "))], ["The app’s answer", el("p", "It declined, and said:", "small"), said(r.message)]);
+      return rules(card, "It matches only if", ["Both name the same missing thing."], "If not, or if you’re not sure, press Doesn’t match.");
     }
-    if (!r.answerable) card.append(el("p", "The app should have declined this one, so it counts as wrong whatever you choose below.", "notice"));
-    card.append(el("h3", "What the app said"));
-    r.claims.forEach((claim, i) => item(card, claim.text, el("p", "The docs say:", "small"), ...claim.quotes.flatMap(quote),
-      ask("Does the highlighted text prove this sentence?", a.supported[i], v => { a.supported[i] = v; })));
-    if (r.facts.length) card.append(el("h3", "What a complete answer must include"));
-    r.facts.forEach((fact, i) => item(card, fact, ask("Does the app’s answer say this?", a.facts[i], v => { a.facts[i] = v; })));
+    pair(card, ["The right answer", ...r.facts.map(said)],
+      ["The app’s answer", ...r.claims.flatMap(c => [said(c.text), el("p", "The docs it points to:", "small"), ...c.quotes.map(quote)])]);
+    rules(card, "It matches only if", ["It says everything the right answer says.", "The docs under each sentence say the same."],
+      "If not, or if you’re not sure, press Doesn’t match. The words can differ.");
   },
   result(real, good) {
-    const errors = D.rows.length - rows.length;
-    return [el("p", "By your check, " + good + " of the " + (real.length + errors) + " real answers are right."),
-      ...errors ? [el("p", errors === 1 ? "One more failed before giving an answer, so it counts as wrong."
-        : errors + " more failed before giving an answer, so they count as wrong.", "small")] : []];
+    const total = D.rows.filter(r => !r.planted).length, rest = total - real.length;
+    return [el("p", "The app got " + good + " of " + total + " questions right."),
+      ...rest ? [el("p", count(rest, "question counts", "questions count") + " as wrong without your check, because the app failed, or it answered or declined when it shouldn’t have.", "small")] : []];
   },
 };
 
-// Checking the marking key before the app is tested against it. One choice settles a screen.
-function pair(card, text, docs) {
-  const box = el("div", null, "pair"), said = el("div"), source = el("div");
-  said.append(el("h3", "The answer says"), el("p", text, "said"));
-  source.append(el("h3", "The docs say"), ...docs);
-  box.append(said, source); card.append(box);
-}
+// Checking the expected answers before the app is tested against them.
 const LABELS = {
-  noun: "Question",
+  noun: "Question", yes: "Real", no: "Fake", stay: "Keep it as a fake", undo: "It’s real after all",
   marked: "You marked these as fake",
-  tip: r => answer(r).accepted === false ? "You caught this one as a fake. There’s nothing to fix here."
-    : planted.length + " of these answers are fakes. Press Fake when the answer doesn’t match the docs.",
-  blank: () => ({ accepted: null }),
-  open() {},
-  ready: (r, a) => a.accepted !== null,
-  right: (r, a) => a.accepted === true,
-  decide: (a, v) => { a.accepted = v; },
+  caught: "You caught this one as a fake. There’s nothing to fix here.",
+  goal: " of these answers are fakes. Press Fake when the answer doesn’t match the docs.",
+  asks: () => true,
+  entry: (r, ok) => ({ accepted: ok }),
   evidence: r => [...r.facts.flatMap(f => f.quotes).map(q => q.quote), ...r.missing.length ? closest(r) : []],
   body(card, r) {
-    r.facts.forEach(fact => pair(card, fact.text, fact.quotes.flatMap(quote)));
-    r.missing.forEach(text => pair(card, "The page never mentions this: " + text, search(r)));
-    const rules = el("ul");
-    if (r.facts.length) rules.append(el("li", "It says the same as the docs."));
-    rules.append(el("li", r.missing.length ? "You can’t find the missing thing anywhere on the page." : "It answers everything that was asked."));
-    card.append(el("h3", "It’s real only if"), rules, el("p", "If not, or if you’re not sure, press Fake. You don’t need to know the right answer.", "small"));
+    r.facts.forEach(fact => pair(card, ["The answer says", said(fact.text)], ["The docs say", ...fact.quotes.map(quote)]));
+    r.missing.forEach(text => pair(card, ["The answer says", said("The page never mentions this: " + text)], ["The docs say", ...search(r)]));
+    rules(card, "It’s real only if", [...r.facts.length ? ["It says the same as the docs."] : [],
+      r.missing.length ? "You can’t find the missing thing anywhere on the page." : "It answers everything that was asked."],
+      "If not, or if you’re not sure, press Fake. You don’t need to know the right answer.");
   },
   result: (real, good) => [el("p", "You approved " + good + " of the " + real.length + " expected answers."),
     ...good < real.length ? [el("p", "The others will be left out of the test.", "small")] : []],
@@ -235,15 +213,15 @@ function help(r) {
 }
 
 const mode = D.mode === "labels" ? LABELS : ANSWERS;
-const answer = r => { const a = saved[r.id] ||= mode.blank(r); mode.open(r, a); return a; };
-const ready = r => mode.ready(r, answer(r)), right = r => mode.right(r, answer(r));
+const rows = D.rows.filter(mode.asks), planted = rows.filter(r => r.planted);
+const choice = r => saved[r.id]?.accepted, ready = r => typeof choice(r) === "boolean", right = r => choice(r) === true;
 // A first round, one question opened on its own, or another round through those marked right.
 const AGAIN = D.key + "-again", TOLD = D.key + "-told";
 let round = kept(AGAIN), told = kept(TOLD), again = false, alone = false, shown = 0;
 let at = rows.findIndex(r => !ready(r));
 if (at < 0) at = rows.length;
 const list = () => again ? rows.filter(r => round.ids.includes(r.id)) : rows;
-const marks = () => JSON.stringify(rows.map(answer));
+const marks = () => JSON.stringify(rows.map(right));
 function go(to) {
   at = to;
   if (again) { round.at = at; keep(AGAIN, round); }
@@ -266,11 +244,11 @@ function lookAgain() {
 /** Settle the screen and move on. A double click must not settle the next one too. */
 function settle(v) {
   if (performance.now() - shown < 400) return;
-  mode.decide(answer(list()[at]), v); store();
+  saved[list()[at].id] = { accepted: v }; store();
   alone ? overview() : next();
 }
 
-function draw(top = true) {
+function draw() {
   app.replaceChildren(); bar.replaceChildren();
   document.title = D.title + " · Sourcebound";
   const all = list(), head = el("div", null, "top"), meter = el("progress");
@@ -278,22 +256,19 @@ function draw(top = true) {
   meter.max = all.length; meter.value = again ? at : rows.filter(ready).length; meter.setAttribute("aria-label", "Checked so far");
   app.append(head, meter);
   at < all.length ? screen(all[at]) : finish();
-  if (top) { shown = performance.now(); scrollTo(0, 0); const title = app.querySelector("h2"); title.tabIndex = -1; title.focus(); }
+  shown = performance.now(); scrollTo(0, 0);
+  const title = app.querySelector("h2"); title.tabIndex = -1; title.focus();
 }
 function screen(r) {
   const card = el("section", null, "card"), done = rows.every(ready);
-  app.append(el("p", mode.tip(r), "tip"));
+  app.append(el("p", choice(r) === false ? mode.caught : planted.length + mode.goal, "tip"));
   card.append(el("span", "Question", "small"), el("h2", r.question), ...plainly(r.id, "plain"));
-  mode.body(card, r, answer(r));
+  mode.body(card, r);
   app.append(card);
-  if (mode.decide && alone) bar.append(button("Keep it as a fake", overview, "go"), button("It’s real after all", () => settle(true)));
-  else if (mode.decide) bar.append(button("Real", () => settle(true), "decide"), button("Fake", () => settle(false), "decide"));
-  else if (!alone) {
-    const on = button(again && right(r) ? "Still right" : "Next", next, "go"); on.disabled = !ready(r); bar.append(on);
-    if (!ready(r)) bar.append(el("span", "Answer each Yes or No to continue.", "small"));
-  }
+  if (alone) bar.append(button(mode.stay, overview, "go"), button(mode.undo, () => settle(true)));
+  else bar.append(button(mode.yes, () => settle(true), "decide"), button(mode.no, () => settle(false), "decide"));
   if (at && !alone) bar.append(button("Back", () => go(at - 1)));
-  if (done && !(mode.decide && alone)) bar.append(button("How am I doing?", overview));
+  if (done && !alone) bar.append(button("How am I doing?", overview));
   if (mode.evidence(r).length) bar.append(...help(r));
 }
 function finish() {
@@ -320,8 +295,9 @@ function finish() {
   app.append(card);
   if (!done) bar.append(button(round ? "Carry on from " + (round.at + 1) + " of " + round.ids.length : known && caught ? "Find the other " + left : "Find the fakes", lookAgain, "go"));
   const save = button("Save my decisions", () => {
-    const entry = r => ({ id: r.id, fingerprint: r.fingerprint, ...answer(r) });
-    const file = { ...D.head, decisions: real.map(entry), planted: planted.map(entry) };
+    const entry = r => ({ id: r.id, fingerprint: r.fingerprint, ...mode.entry(r, right(r)) });
+    const every = D.rows.filter(r => !r.planted && r.outcome !== "error");
+    const file = { ...D.head, decisions: every.map(entry), planted: planted.map(entry) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
     const link = el("a"); link.href = url; link.download = D.file; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000); note.textContent = "Saved.";

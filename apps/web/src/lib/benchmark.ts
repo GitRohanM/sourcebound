@@ -191,3 +191,17 @@ export const recorded = z.strictObject({
   r.correct.length + r.errors <= 12);
 
 export type Recorded = z.infer<typeof recorded>;
+
+// The sealed questions, asked once after the code was frozen. Failed ones stay in the count.
+export const finalTest = z.strictObject({
+  schema_version: z.literal(1), run_id: z.string().regex(/^[a-f0-9]{32}$/), recording: z.string().regex(/^[a-f0-9]{32}$/),
+  commit: z.string().regex(/^[a-f0-9]{40}$/), split_id: z.literal(split.split_id),
+  writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
+  encoder: z.literal("gemini-embedding-2"),
+  answerable: count, answered: count, unanswerable: count, declined: count, left_out: count,
+  errors: count, reasons: z.record(z.string(), count), median_ms: ms,
+  answers_checked_by: z.literal("person"), labels_checked_by: z.literal("person"),
+  labels_planted: z.literal(4), labels_pointed_out: count.max(4),
+}).refine(r => r.answerable + r.unanswerable + r.left_out === 20 && r.answered <= r.answerable &&
+  r.declined <= r.unanswerable && r.answered + r.declined + r.errors <= r.answerable + r.unanswerable &&
+  Object.values(r.reasons).reduce((sum, n) => sum + n, 0) === r.errors);

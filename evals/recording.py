@@ -413,6 +413,18 @@ def planted_rows(dev, pages, planted=PLANTED):
     return rows
 
 
+def quoted(passages, citations):
+    """The texts a claim quotes. Lines quoted one after another are joined, so they read as one."""
+    spans = []
+    for ref in citations:
+        p, start = passages[ref.passage_id], ref.start
+        last = spans[-1] if spans else (None, 0, 0)
+        if last[0] is p and last[2] <= start and not p.text[last[2] : start].strip():
+            start = spans.pop()[1]
+        spans.append((p, start, ref.end))
+    return spans
+
+
 def answer_rows(cases, found, pages):
     """What the app said, without any earlier verdict, so the reviewer has to form their own."""
     titles = {p.source: p.title for p in pages}
@@ -421,12 +433,10 @@ def answer_rows(cases, found, pages):
         passages = {p.id: p for e in result.events if e.type == "retrieval" for p in e.passages}
         claims = []
         for claim in result.claims:
-            quotes = []
-            for ref in claim.citations:
-                p = passages[ref.passage_id]
-                quotes.append(
-                    excerpt(titles[p.source], p.url + "#" + p.anchor, p.text, ref.start, ref.end)
-                )
+            quotes = [
+                excerpt(titles[p.source], p.url + "#" + p.anchor, p.text, start, end)
+                for p, start, end in quoted(passages, claim.citations)
+            ]
             claims.append({"text": claim.text, "quotes": quotes})
         rows.append(
             {

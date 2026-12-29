@@ -16,8 +16,8 @@ import Book from "./book";
 const outcomes = [["answered", "Answered"], ["declined", "Declined"]] as const;
 type Outcome = (typeof outcomes)[number][0];
 
-export default function Home({ turns, correct, person }: {
-  turns: Record<Outcome, TurnState>; correct: number; person: boolean;
+export default function Home({ turns, right, asked }: {
+  turns: Record<Outcome, TurnState>; right: number; asked: number;
 }) {
   const [outcome, choose] = useState<Outcome>("answered");
   const turn = turns[outcome];
@@ -54,7 +54,7 @@ export default function Home({ turns, correct, person }: {
         </div>
       </div>
       <div className="example-foot">
-        <span>{correct} of 12 recorded questions {person ? "were handled correctly" : "passed an AI check"}</span>
+        <span>{right} of {asked} final test questions were handled correctly</span>
         <Link className="link" href="/benchmarks/">See how it was tested <ArrowRight size={16} /></Link>
       </div>
       </Switcher>

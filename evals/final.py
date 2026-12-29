@@ -285,16 +285,17 @@ def results(sealed, pages):
 def answer_board(sealed, dev, pages):
     run, cases, found = results(sealed, pages)
     rows = answer_rows(cases, found, pages) + planted_rows(dev, pages, WRONG_ANSWERS)
+    cited = [q["quote"].strip() for r in rows for claim in r["claims"] for q in claim["quotes"]]
     return write_page(
         sealed.home / "final-answers.html",
         rows,
         run.id,
         mode="answers",
-        title="Check the final answers",
+        title="Check the app’s answers",
         key="sourcebound-final-" + run.id,
         file="sourcebound-final-answers.json",
         head={"format": "sourcebound-final-v1", "run": run.id},
-        words=sealed.explain("questions", [r["id"] for r in rows]),
+        words=sealed.explain("questions", [r["id"] for r in rows]) | sealed.explain("cited", cited),
     )
 
 

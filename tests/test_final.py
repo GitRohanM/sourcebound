@@ -266,6 +266,20 @@ def test_the_public_result_counts_everything_and_names_nothing(sealed, material,
         final.Final.model_validate({**data, "answers_checked_by": "ai"})
 
 
+def test_the_docs_the_app_quoted_can_be_explained_too(sealed, material, monkeypatch):
+    approve(sealed, material)
+    run(sealed, material, monkeypatch)
+    before = embedded(final.answer_board(sealed, *material))
+    cited = {q["quote"].strip() for r in before["rows"] for c in r["claims"] for q in c["quotes"]}
+    assert before["words"] == {} and len(cited) > 1
+    path = sealed.home / "plain-words.json"
+    path.write_text(json.dumps({"cited": dict.fromkeys(cited, "Says something")}))
+    assert embedded(final.answer_board(sealed, *material))["words"].keys() == cited
+    path.write_text(json.dumps({"cited": dict.fromkeys(cited - {min(cited)}, "Says something")}))
+    with pytest.raises(ValueError, match="1 cited have no explanation"):
+        final.answer_board(sealed, *material)
+
+
 def test_the_result_admits_which_planted_answers_were_pointed_out(sealed, material, monkeypatch):
     approve(sealed, material)
     run(sealed, material, monkeypatch)

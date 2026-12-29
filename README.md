@@ -12,17 +12,19 @@ The public site replays recorded Gemini answers, so it needs no account and make
 
 ## Results
 
-Twelve questions were fixed in advance, and Gemini was asked each one once. I then compared every answer with its quotes by hand. Four wrong answers were mixed in to test my attention, and the review only counted once I'd found them all.
+The final test used 20 questions that stayed sealed while I built the app. Once the code was frozen, Gemini was asked each one once.
 
-| Recorded answers | Result |
+| Final test | Result |
 | --- | ---: |
-| **Handled correctly** | **11 of 12** |
-| Answered, when the docs have the answer | 7 of 8 |
-| Declined, when they don't | 4 of 4 |
+| **Handled correctly** | **18 of 20** |
+| Answered, when the docs have the answer | 14 of 15 |
+| Declined, when they don't | 4 of 5 |
 
-One question failed at the evidence check and counts as wrong. Asked again later, it passed that check all eight times, so a brief problem at Google is the likely cause.
+Every reply the app gave was right. The other two questions got no reply, because a request to Gemini failed and the app doesn't try again. They count as wrong.
 
-A second test looks at how often the first eight search results hold everything needed to answer. It covers 30 questions.
+I checked the expected answers before the run and the app's replies after it. Claude, an AI, explained the technical parts in plain words. Each time, four wrong answers were mixed in to test my attention. Among the expected answers I found two, and Claude pointed out the other two. Among the replies I found all four.
+
+Two earlier tests helped shape the app. In a recording of twelve questions it handled 11 correctly. I checked those by hand too, and the demo replays them. A search test looks at how often the first eight results hold everything needed to answer. It covers 30 questions.
 
 | Search | Everything found |
 | --- | ---: |
@@ -30,10 +32,11 @@ A second test looks at how often the first eight search results hold everything 
 | Keywords and Gemini vectors combined, used by the app | 28 of 30 |
 | Gemini vectors only | 29 of 30 |
 
-These samples are small, and so far only an AI has checked the expected answers. Read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) has the details.
+All of these samples are small, and only an AI has checked the expected answers for the two earlier tests. Read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) has the details.
 
 ## Lessons learned
 
+- **One failed request shouldn't cost an answer.** Both misses in the final test came from a single failed request to Gemini. The recording had one miss, at the same step, and that question passed all eight times when it was asked again. Trying once more is the next thing to add.
 - **A second search didn't help.** Searching again was meant to fill gaps. In an offline test it ran on 29 of 40 questions and rescued none of the 19 that had been wrongly refused, so it stays off.
 - **Combining searches isn't automatically better.** Gemini vectors alone edged out the combined search by one question. That could be chance, so the app still uses both: keywords catch exact names.
 - **Don't ask a model to copy text.** Requiring word-for-word quotes rejected good evidence whenever a phrase appeared twice in a passage. Now Gemini picks numbered lines and the server looks up the text.
@@ -92,7 +95,7 @@ Then open <http://127.0.0.1:4173>. To run the API, the database checks or your o
 
 - It covers 20 tutorial pages from one saved version of the FastAPI docs, so today's docs may differ.
 - An exact quote proves where the text came from, not that it supports the claim. That still needs a person.
-- The test questions helped shape the project. Twenty more are kept sealed for a final test that hasn't run yet.
+- The final test is small, and its questions have been used now. Measuring a changed version fairly needs new ones.
 
 ## License
 
