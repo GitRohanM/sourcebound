@@ -1,7 +1,7 @@
 {
   "answerable": 8,
   "answered": 7,
-  "answers_checked_by": "ai",
+  "answers_checked_by": "person",
   "corpus": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
   "correct": [
     "D01",

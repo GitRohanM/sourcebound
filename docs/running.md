@@ -181,7 +181,7 @@ uv run --locked --all-extras python -m scripts.live_session
 
 It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and the next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
 
-Review the answers in `data/answer-review.html`, save the file, then import and publish it. Add `--board` to write that page again. It mixes in four answers that are wrong on purpose, and the import is refused unless the reviewer rejects all of them. Replace `RUN_ID`, `FILE` and the handle.
+Review the answers in `data/answer-review.html`, save the file, then import and publish it. Add `--board` to write that page again. It mixes in four answers that are wrong on purpose, and the import is refused unless the reviewer rejects all of them. A person reviewed the published recording this way on 29 December 2026. Replace `RUN_ID`, `FILE` and the handle.
 
 ```powershell
 uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews FILE --reviewer YOUR_HANDLE
