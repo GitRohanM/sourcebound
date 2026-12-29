@@ -7,6 +7,7 @@ import { repository } from "@/lib/site";
 
 export const metadata = { title: "About" };
 const score = recordedScore();
+const person = score.answers_checked_by === "person";
 
 export default function Page() {
   return <article className="frame work prose">
@@ -21,9 +22,9 @@ export default function Page() {
 
     <h2>The problem</h2>
     <p>An AI answer can sound certain while leaving out the part it couldn’t find. A citation can look right and
-      still point at text that says something else. I wanted a reader to be able to catch both.</p>
+      still point at text that says something else. Sourcebound is built so a reader can catch both.</p>
 
-    <h2>What I decided</h2>
+    <h2>Key decisions</h2>
     <h3>The server checks every quote</h3>
     <p>Gemini chooses which lines support an answer, but it never supplies the quote. The server looks up the saved
       text and checks its page, version and exact position. If anything doesn’t match, no answer is sent.</p>
@@ -38,28 +39,30 @@ export default function Page() {
       half. You can <Link href="/chat/">see this in the demo</Link> under “Declined”.</p>
 
     <h2>How it did</h2>
-    <p>I picked 12 questions in advance, asked Gemini each one once and checked every answer by
-      hand. {score.correct.length} were right: it answered {score.answered} of {score.answerable} questions the docs cover
-      and declined {score.declined} of {score.unanswerable} they don’t. The other one failed at the evidence check, and I
-      count it as wrong. You can <Link href="/chat/">read the answers</Link> or see
+    <p>Twelve questions were fixed in advance, and Gemini was asked each one once. {person
+      ? "I checked every answer by hand, and " : "Another AI, Claude, compared the answers with their quotes, and "}
+      {score.correct.length} {person ? "were right" : "passed"}: {score.answered} of {score.answerable} answers to questions
+      the docs cover, and {score.declined} of {score.unanswerable} refusals where they don’t. The other question failed at
+      the evidence check and counts as wrong. {!person && "No person has checked the answers yet, so the score is provisional. "}You can <Link href="/chat/">read the answers</Link> or see
       the <Link href="/benchmarks/">full results</Link>.</p>
 
     <h2>What didn’t work</h2>
     <h3>Searching a second time</h3>
-    <p>I expected a second search to fill gaps left by the first. In an offline test it ran on 29 of 40 questions,
-      rescued none of the 19 the app had wrongly declined and added about 15 milliseconds. I left it off.</p>
+    <p>A second search was meant to fill gaps left by the first. In an offline test it ran on 29 of 40 questions,
+      rescued none of the 19 the app had wrongly declined and added about 15 milliseconds. It stays off.</p>
     <h3>Asking the model to copy quotes</h3>
     <p>At first Gemini had to copy each quote word for word. In testing, a phrase that appeared twice in a passage was
       enough to reject the whole reply, even when the evidence was good. Now it picks numbered lines and the server
       fetches the text.</p>
     <h3>Using the bigger model to write</h3>
     <p>Two of four live answers from a larger Gemini model never arrived within 45 seconds. Writing only means turning
-      checked quotes into short sentences, so I moved it to the faster model that was already checking the evidence.
+      checked quotes into short sentences, so that job moved to the faster model that was already checking the evidence.
       The next live answer was written in about three seconds.</p>
 
     <h2>What’s next</h2>
-    <p>First, find out why one evidence check still failed. Then test on the 20 questions I’ve kept sealed, which
-      haven’t influenced any decision so far. Twelve answers are a good sign, not proof.</p>
+    <p>{person ? "First, find out" : "First, have a person check the recorded answers, and find out"} why one evidence check
+      failed. Then test on the 20 questions kept sealed, which haven’t influenced any decision so far. Twelve answers are
+      a good sign, not proof.</p>
 
     <h2>Limits</h2>
     <p>This site replays saved responses and never calls an AI model. The live version is private. The docs are a

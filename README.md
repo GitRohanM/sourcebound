@@ -12,17 +12,17 @@ The public site replays recorded Gemini answers, so it needs no account and make
 
 ## Results
 
-I fixed twelve questions in advance, asked Gemini each one once and checked every answer against its quotes by hand.
+Twelve questions were fixed in advance, and Gemini was asked each one once. Another AI, Claude, then compared every answer with its quotes. **No person has checked them yet, so these scores are provisional.**
 
 | Recorded answers | Result |
 | --- | ---: |
-| **Right overall** | **11 of 12** |
+| **Passed the AI check** | **11 of 12** |
 | Answered, when the docs have the answer | 7 of 8 |
 | Declined, when they don't | 4 of 4 |
 
 One question failed at the evidence check and counts as wrong.
 
-I also measured how often the first eight search results held everything needed to answer. This covers 30 questions.
+A second test looks at how often the first eight search results hold everything needed to answer. It covers 30 questions.
 
 | Search | Everything found |
 | --- | ---: |
@@ -30,12 +30,12 @@ I also measured how often the first eight search results held everything needed 
 | Keywords and Gemini vectors combined, used by the app | 28 of 30 |
 | Gemini vectors only | 29 of 30 |
 
-These samples are small, so read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) has the details.
+These samples are small, and so far only an AI has checked the expected answers. Read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) has the details.
 
-## What I learned
+## Lessons learned
 
-- **A second search didn't help.** I expected searching again to fill gaps. In an offline test it ran on 29 of 40 questions and rescued none of the 19 that had been wrongly refused, so I left it off.
-- **Combining searches isn't automatically better.** Gemini vectors alone edged out the combined search by one question. That could be chance, so I kept both: keywords still catch exact names.
+- **A second search didn't help.** Searching again was meant to fill gaps. In an offline test it ran on 29 of 40 questions and rescued none of the 19 that had been wrongly refused, so it stays off.
+- **Combining searches isn't automatically better.** Gemini vectors alone edged out the combined search by one question. That could be chance, so the app still uses both: keywords catch exact names.
 - **Don't ask a model to copy text.** Requiring word-for-word quotes rejected good evidence whenever a phrase appeared twice in a passage. Now Gemini picks numbered lines and the server looks up the text.
 - **The bigger model was the wrong choice for writing.** Two of four live answers never arrived within 45 seconds. The faster model wrote the next one in about three.
 
