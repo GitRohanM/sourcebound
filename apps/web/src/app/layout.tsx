@@ -7,6 +7,7 @@ import "@fontsource-variable/source-serif-4/wght-italic.css";
 import "./style.css";
 import { Header } from "@/components/header";
 import { Providers } from "@/components/live";
+import { NewTab } from "@/components/new-tab";
 import { author, repository, site } from "@/lib/site";
 import { revision } from "@/split";
 
@@ -25,9 +26,9 @@ export default function Layout({ children }: { children: ReactNode }) {
       <Header />
       <main id="content" tabIndex={-1}>{children}</main>
       <footer className="frame flex flex-wrap items-center justify-between gap-3">
-        <span>Built by <a className="link" href={author.url} target="_blank" rel="noreferrer">{author.name}</a></span>
+        <span>Built by <a className="link" href={author.url} target="_blank" rel="noreferrer">{author.name}<NewTab /></a></span>
         <span className="flex flex-wrap gap-x-6 gap-y-2">
-          <a className="link" href={repository} target="_blank" rel="noreferrer">Source code</a>
+          <a className="link" href={repository} target="_blank" rel="noreferrer">Source code<NewTab /></a>
           <Link className="link" href="/sources/">FastAPI docs snapshot <code>{revision}</code></Link>
         </span>
       </footer>

@@ -46,7 +46,7 @@ function Response({ entry, live, scripted = false, readCode }: {
         origins(turn, scripted)}
     </div>
     <h2>{turn.query.question}</h2>
-    <p className="scope">{pageScope(turn.query.document_ids ?? [])} · {turn.query.expected_revision.slice(0, 12)}</p>
+    <p className="scope">{pageScope(turn.query.document_ids ?? [])} · <span className="sr-only">Docs snapshot </span>{turn.query.expected_revision.slice(0, 12)}</p>
     <Answer turn={turn} elapsed={entry.elapsed} failure={entry.failure} recorded={!live} />
     {readCode && turn.mode === "live" && typeof turn.terminal === "object" && turn.terminal.type === "done" &&
       <Feedback id={turn.id} cited={turn.claims.length > 0} readCode={readCode} />}
@@ -171,7 +171,7 @@ export default function Chat({ examples }: { examples: Example[] }) {
     {!live && <p className="intro">These are saved responses, so nothing here calls an AI model.
       Open a numbered citation to read the exact passage behind a claim.</p>}
     <div className="chat-layout">
-      <aside className="picker">
+      <aside className="picker" aria-label={live || !groups.length ? "Page selection" : "Questions"}>
         {(live || !groups.length) && <h2><FileText size={20} /> Selected pages</h2>}
         {live ? <>
           {data && <>

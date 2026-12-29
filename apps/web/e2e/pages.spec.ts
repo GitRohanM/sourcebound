@@ -222,7 +222,7 @@ test("live Markdown cannot load images, inject HTML or create external citation 
   await expect(page.locator(".claim code span").first()).toBeVisible();
   await expect(page.locator(".claim img")).toHaveCount(0);
   await expect(page.locator(".claim a")).toHaveCount(1);
-  await expect(page.locator(".claim a")).toHaveText("safe");
+  await expect(page.locator(".claim a")).toHaveText("safe (opens in a new tab)");
   expect(requests).toEqual([]);
 });
 

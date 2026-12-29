@@ -97,7 +97,7 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .switcher { display: inline-flex; padding: .22rem; border-radius: .65rem; background: #e8eee8; max-width: 100%; }
 .switcher button { font-size: .88rem; min-height: 2.3rem; font-weight: 600; border-radius: .48rem; padding: .32rem .9rem; color: var(--muted); }
 .switcher button:hover { color: var(--ink); }
-.switcher button[data-state=active] { background: var(--surface); color: var(--brand); box-shadow: 0 1px 4px #092d3026; }
+.switcher button[data-state=active] { background: var(--surface); color: var(--brand); box-shadow: inset 0 0 0 1.5px var(--brand), 0 1px 4px #092d3026; }
 
 .work { padding-top: clamp(2rem,5vw,4rem); }
 .heading { justify-content: space-between; margin-bottom: 1.25rem; }
@@ -117,7 +117,7 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .turn h2 { margin: .9rem 0 .5rem; font-size: clamp(1.3rem,2.5vw,1.65rem); overflow-wrap: anywhere; }
 .scope { color: var(--muted); font-size: .85rem; margin-bottom: 1.2rem; }
 .empty p, .picker > p { margin-block: 1rem; }
-.composer textarea, .pilot-access input { width: 100%; background: var(--paper); padding: .8rem 1rem; border: 1px solid #9eaea9; border-radius: .6rem; margin-bottom: .7rem; }
+.composer textarea, .pilot-access input { width: 100%; background: var(--paper); padding: .8rem 1rem; border: 1px solid #768882; border-radius: .6rem; margin-bottom: .7rem; }
 .pilot-access { margin-bottom: 1.2rem; }
 .pilot-access label { font-weight: 600; }
 .pilot-access input { display: block; margin-block: .4rem; }
@@ -149,7 +149,7 @@ mark { background: #ffdc90; color: var(--ink); }
 .facts > div { display: grid; grid-template-columns: minmax(7rem,1fr) 1.45fr; gap: 1rem; padding-block: .65rem; border-bottom: 1px solid var(--rule); font-size: .92rem; }
 .facts dt { color: var(--muted); }
 .facts dd { font-weight: 550; overflow-wrap: anywhere; }
-.filter { display: flex; align-items: center; gap: .8rem; width: min(100%,36rem); padding: .75rem 1rem; border: 1px solid #9eaea9; border-radius: .6rem; background: var(--surface); margin-block: 1.75rem; }
+.filter { display: flex; align-items: center; gap: .8rem; width: min(100%,36rem); padding: .75rem 1rem; border: 1px solid #768882; border-radius: .6rem; background: var(--surface); margin-block: 1.75rem; }
 .filter:focus-within { outline: 2px solid var(--brand); }
 .filter input { width: 100%; outline: 0; }
 .index summary span { float: right; font-weight: 400; font-size: .88rem; color: var(--muted); }
@@ -208,6 +208,13 @@ mark { background: #ffdc90; color: var(--ink); }
 .prose p { margin-bottom: 1rem; line-height: 1.75; }
 .prose h3 { margin: 1.5rem 0 .3rem; font-size: 1.06rem; }
 
+/* High contrast themes drop backgrounds, so mark the selected item with their own colors. */
+@media (forced-colors: active) {
+  .switcher button[data-state=active], .questions [aria-current], .steps [aria-current] {
+    forced-color-adjust: none; background: Highlight !important; color: HighlightText;
+  }
+  .outcome-track span, .outcome-counts span::before, .chart { forced-color-adjust: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .sheet { animation: reveal .23s cubic-bezier(.2,.85,.25,1); }
   @keyframes reveal { from { transform: translateX(15%); opacity: .5; } }

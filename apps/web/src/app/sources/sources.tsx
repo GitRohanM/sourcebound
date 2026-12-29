@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ExternalLink, Search } from "lucide-react";
+import { NewTab } from "@/components/new-tab";
 import { Switcher } from "@/components/ui/tabs";
 import { origin, useDocuments } from "@/components/live";
 import { manifest } from "@/lib/replay";
@@ -25,6 +26,7 @@ export default function SourceBrowser() {
     {data && results && <>
       <p>{data.documents.length} FastAPI pages · {data.documents.reduce((n, p) => n + p.chunks, 0)} passages
         {" · "}Revision <code>{data.revision.slice(0,12)}</code></p>
+      <p>Page and heading links open the FastAPI docs in a new tab.</p>
       {mode === "live" && <p>{headingsAvailable ? "Headings come from the matching snapshot." :
         "Headings are unavailable for this live revision."}</p>}
       <label className="filter"><Search size={20} />
@@ -35,7 +37,7 @@ export default function SourceBrowser() {
       <div className="index">
         {results.map(p => <details key={p.id + term} open={!!term.trim() && !matches(p.title)}>
           <summary>{p.title}<span>{p.chunks} passages</span></summary>
-          <a className="link" href={p.url} target="_blank" rel="noreferrer">Open FastAPI page <ExternalLink size={15} /></a>
+          <a className="link" href={p.url} target="_blank" rel="noreferrer">Open FastAPI page<NewTab /> <ExternalLink size={15} /></a>
           <ul>{p.headings?.filter(h => matches(p.title) || matches(p.id) || matches(h.title)).map(h =>
             <li key={h.anchor + h.title}><a href={p.url + "#" + h.anchor} target="_blank" rel="noreferrer">{h.title}</a></li>)}</ul>
         </details>)}

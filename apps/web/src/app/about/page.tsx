@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CodeXml, ExternalLink } from "lucide-react";
+import { NewTab } from "@/components/new-tab";
 import { Button } from "@/components/ui/button";
 import { recordedScore } from "@/lib/examples";
 import { repository } from "@/lib/site";
@@ -14,7 +15,7 @@ export default function Page() {
       and declines when the pages you picked don’t support an answer.</p>
     <p>It’s built with Python, FastAPI, LangGraph, PostgreSQL with pgvector, Gemini and Next.js.</p>
     <div className="actions">
-      <Button asChild><a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code</a></Button>
+      <Button asChild><a href={repository} target="_blank" rel="noreferrer"><CodeXml /> View code<NewTab /></a></Button>
       <Button asChild variant="outline"><Link href="/chat/">Try the demo</Link></Button>
     </div>
 
@@ -65,6 +66,6 @@ export default function Page() {
       saved copy of 20 FastAPI tutorial pages, so today’s pages may differ. A quote can also be real and still not
       prove a claim, so open the citation and judge for yourself.</p>
     <a className="link" href="https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde"
-      target="_blank" rel="noreferrer">The FastAPI version used here <ExternalLink size={16} /></a>
+      target="_blank" rel="noreferrer">The FastAPI version used here<NewTab /> <ExternalLink size={16} /></a>
   </article>;
 }
