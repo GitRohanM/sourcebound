@@ -16,6 +16,7 @@ progress{width:100%;height:.6rem;accent-color:var(--brand);margin:.7rem 0 1.4rem
 .item{border-top:1px solid var(--rule);padding:1rem 0}
 .said{font-size:1.1rem;font-weight:600}
 .small{font-size:.9rem;color:var(--muted)}
+.tip{background:var(--tint);border-radius:.6rem;padding:.7rem 1rem;margin-bottom:1rem}
 .notice{background:#fdf0df;color:#704126;border-radius:.6rem;padding:.8rem 1rem}
 blockquote{margin:.6rem 0;padding:.8rem 1rem;background:#faf9f3;border:1px solid var(--rule);border-radius:.6rem;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;color:var(--muted)}
 mark{background:#ffdc90;color:var(--ink)}
@@ -37,7 +38,7 @@ button.no[aria-pressed=true]{background:var(--rust);border-color:var(--rust)}
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
 const D = JSON.parse(document.getElementById("data").textContent);
-const KEY = "sourcebound-recorded-" + D.run;
+const KEY = "sourcebound-answers-" + D.run; // A new name, so choices from the first version are not reused.
 const rows = D.rows.filter(r => r.outcome !== "error");
 const app = document.getElementById("app"), bar = document.getElementById("bar");
 let saved = {};
@@ -92,6 +93,7 @@ function draw(top = true) {
   app.append(head, meter);
   if (at >= rows.length) return finish();
   const r = rows[at], a = answer(r), card = el("section", null, "card");
+  app.append(el("p", "Some of these answers are wrong on purpose. Read each one before you choose. If you’re not sure, choose No.", "tip"));
   card.append(el("span", "Question", "small"), el("h2", r.question));
   if (r.outcome === "abstained") {
     card.append(el("h3", "What the app said"), el("p", r.message, "said"));
@@ -128,15 +130,28 @@ function draw(top = true) {
   if (top) scrollTo(0, 0);
 }
 function finish() {
-  const errors = D.rows.length - rows.length, card = el("section", null, "card");
-  card.append(el("h2", rows.filter(right).length + " of " + D.rows.length + " correct"),
+  const real = rows.filter(r => !r.planted), planted = rows.filter(r => r.planted);
+  const errors = D.rows.length - rows.length, missed = planted.filter(right).length, card = el("section", null, "card");
+  if (missed) {
+    // Say how many, not which, so the way forward is to read them again.
+    card.append(el("h2", missed === 1 ? "One wrong answer got past you" : missed + " wrong answers got past you"),
+      el("p", "They were wrong on purpose, but they’re marked as right. Go through the answers again and compare each sentence with its highlighted text."),
+      el("p", "Your choices are kept, so you only need to change the ones you spot.", "small"));
+    app.append(card);
+    bar.append(button("Check them again", () => { at = 0; draw(); }, "go"));
+    return;
+  }
+  card.append(el("h2", "You caught all " + planted.length + " wrong answers"),
+    el("p", "By your check, " + real.filter(right).length + " of the " + (real.length + errors) + " real answers are right."),
     el("p", "Save the file, then tell Claude you’re done."));
-  if (errors) card.append(el("p", errors + " failed before giving an answer. They count as wrong.", "small"));
+  if (errors) card.append(el("p", errors === 1 ? "The other one failed before giving an answer, so it counts as wrong."
+    : errors + " more failed before giving an answer, so they count as wrong.", "small"));
   app.append(card);
   const note = el("span", "", "small"); note.setAttribute("role", "status");
   const save = button("Save my decisions", () => {
-    const decisions = rows.map(r => ({ id: r.id, fingerprint: r.fingerprint, ...answer(r) }));
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ format: "sourcebound-recorded-v1", run: D.run, decisions })], { type: "application/json" }));
+    const entry = r => ({ id: r.id, fingerprint: r.fingerprint, ...answer(r) });
+    const file = { format: "sourcebound-recorded-v2", run: D.run, decisions: real.map(entry), planted: planted.map(entry) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
     const link = el("a"); link.href = url; link.download = "sourcebound-recorded.json"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000); note.textContent = "Saved.";
   }, "go");

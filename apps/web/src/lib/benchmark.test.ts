@@ -108,6 +108,6 @@ test("published search scores and recorded answers match their review rules", ()
   expect(run.answered + run.declined).toBe(run.correct.length);
   for (const change of [
     { answered: run.answered + 1 }, { errors: 12 }, { correct: [...run.correct.slice(1), run.correct[1]] },
-    { answerable: 7 }, { corpus: indexes["fixture-words-v3"] }, { reviewer: "private" },
+    { answerable: 7 }, { answers_checked_by: "claude" }, { labels_checked_by: undefined }, { corpus: indexes["fixture-words-v3"] }, { reviewer: "private" },
   ]) expect(recorded.safeParse({ ...recordedRun, ...change }).success).toBe(false);
 });

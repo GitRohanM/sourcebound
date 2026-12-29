@@ -185,6 +185,8 @@ export const recorded = z.strictObject({
   encoder: z.literal("gemini-embedding-2"), corpus: z.literal(indexes["gemini-embedding-2"]),
   answered: count.max(8), declined: count.max(4), answerable: z.literal(8), unanswerable: z.literal(4),
   errors: count.max(12), median_ms: z.number().nonnegative(), correct: caseIds.max(12),
+  // Who did the checking decides what the pages may claim. An AI check is never shown as a person's.
+  answers_checked_by: z.enum(["ai", "person"]), labels_checked_by: z.enum(["ai", "person"]),
 }).refine(r => new Set(r.correct).size === r.correct.length && r.answered + r.declined === r.correct.length &&
   r.correct.length + r.errors <= 12);
 

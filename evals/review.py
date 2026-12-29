@@ -25,6 +25,9 @@ from .dataset import (
 from .frozen import read_pages
 from .review_board import render_board
 
+# Name an AI check honestly in the ledger. It is a first pass, not a person's review.
+AI_REVIEWER = "claude (AI)"
+
 
 class Decision(Record):
     id: str
@@ -61,7 +64,9 @@ def import_decisions(dev, ledger, source, reviewer):
     batch = Batch.model_validate_json(source.read_bytes())
     if batch.dataset != dev.fingerprint:
         raise ValueError("This export belongs to a different development set")
-    records = reviewed_labels(dev, ledger)
+    earlier = reviewed_labels(dev, ledger)
+    # A person's decision replaces an AI check, but never another person's decision.
+    records = {key: r for key, r in earlier.items() if r.reviewer != AI_REVIEWER}
     fingerprints = {c.id: c.fingerprint for c in dev.cases}
     for item in batch.decisions:
         if fingerprints.get(item.id) != item.fingerprint:
@@ -71,7 +76,7 @@ def import_decisions(dev, ledger, source, reviewer):
         records[item.id] = Review(
             reviewer=reviewer.strip(), decision=item.decision, fingerprint=item.fingerprint
         )
-    save_reviews(ledger, records)
+    save_reviews(ledger, {**earlier, **records})
 
 
 def packet(dataset, pages, path):

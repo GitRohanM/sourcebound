@@ -12,10 +12,13 @@ from apps.api.evidence import Answer, Draft, Grade, Part
 from apps.api.providers import Fixture, Quota, Settings
 from evals import recording, semantic
 from evals.compare import runs
+from evals.compare.runs import PUBLIC
 from evals.dataset import load_development
 from evals.frozen import read_pages
 from evals.recording import RECORDED
+from evals.review import AI_REVIEWER
 from evals.scoring import ScopeLeak, trace
+from ingestion.corpus import ROOT
 from retrieval.encoders import PREFERRED, fixture
 from retrieval.indexes import INDEXES
 from scripts.live_session import KEY
@@ -122,6 +125,8 @@ def session(material, monkeypatch, *, failing=(), max_calls=36):
     dev, pages = material
     search = Search(dev, pages)
     monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
+    # Publishing reloads the pages for each answer. One parsed copy keeps these tests quick.
+    monkeypatch.setattr(runs, "read_pages", lambda: pages)
     run, folder = recording.open_run(dev)
     cfg = Settings(database_url="postgresql://unused", timeout=5)
     outcome = asyncio.run(
@@ -139,7 +144,7 @@ def session(material, monkeypatch, *, failing=(), max_calls=36):
     return outcome, run, folder
 
 
-def decisions(run, folder, material, *, wrong=()):
+def decisions(run, folder, material, *, wrong=(), fooled=()):
     cases, found = recording.results(run, folder, *material)
     rows = []
     for case, result in zip(cases, found, strict=True):
@@ -155,10 +160,22 @@ def decisions(run, folder, material, *, wrong=()):
                 "correct_refusal": good if result.outcome == "abstained" else None,
             }
         )
-    path = folder.parent.parent / "reviews.json"
-    path.write_text(
-        json.dumps({"format": "sourcebound-recorded-v1", "run": run.id, "decisions": rows})
-    )
+    planted = []
+    for row in recording.planted_rows(*material):
+        missed = row["id"] in fooled
+        answered = row["outcome"] == "answered"
+        planted.append(
+            {
+                "id": row["id"],
+                "fingerprint": row["fingerprint"],
+                "supported": [True] * len(row["claims"]),
+                "facts": [answered] * (len(row["facts"]) - 1) + [answered and missed],
+                "correct_refusal": None if answered else missed,
+            }
+        )
+    path = folder.parent.parent / "answers.json"
+    batch = {"format": "sourcebound-recorded-v2", "run": run.id}
+    path.write_text(json.dumps({**batch, "decisions": rows, "planted": planted}))
     return path
 
 
@@ -225,9 +242,69 @@ def test_review_page_embeds_answers_without_preselected_judgments(material, fold
     page = recording.board(run, folder, *material).read_text(encoding="utf8")
     data = page.split('type="application/json">', 1)[1].split("</script>", 1)[0]
     rows = json.loads(data)["rows"]
-    assert [r["id"] for r in rows] == list(RECORDED)
-    assert not {"supported", "correct_refusal", "reviewer"} & rows[0].keys()
-    assert rows[0]["claims"][0]["quotes"][0]["quote"] and "/*DATA*/" not in page
+    planted = [r["id"] for r in rows if r.get("planted")]
+    assert sorted(r["id"] for r in rows) == sorted([*RECORDED, *recording.PLANTED])
+    assert set(planted) == set(recording.PLANTED) and "/*DATA*/" not in page
+    # Mixed in, not grouped at one end where they would stand out.
+    assert [r["id"] for r in rows if not r.get("planted")] != list(RECORDED)
+    assert not any({"supported", "correct_refusal", "reviewer"} & r.keys() for r in rows)
+    assert all(q["quote"] for r in rows for c in r["claims"] for q in c["quotes"])
+
+
+@pytest.mark.parametrize("fooled", recording.PLANTED)
+def test_a_review_that_accepts_any_planted_wrong_answer_is_refused(
+    fooled, material, folders, monkeypatch
+):
+    _, run, folder = session(material, monkeypatch)
+    source = decisions(run, folder, material, fooled=[fooled])
+    with pytest.raises(ValueError, match="1 planted wrong answers were accepted"):
+        recording.import_reviews(run, folder, *material, source, "tester")
+    assert not (folder / "audits.json").exists()
+    data = json.loads(source.read_text())
+    source.write_text(json.dumps({**data, "planted": data["planted"][:3] + data["planted"][:1]}))
+    with pytest.raises(ValueError, match="does not cover the planted answers"):
+        recording.import_reviews(run, folder, *material, source, "tester")
+
+
+def test_planted_answers_never_reach_the_public_files(material, folders, monkeypatch):
+    assert not set(recording.PLANTED) & set(RECORDED)
+    _, run, folder = session(material, monkeypatch)
+    recording.import_reviews(run, folder, *material, decisions(run, folder, material), "tester")
+    assert recording.publish(run, folder, *material).correct == list(RECORDED)
+    names = {p.name for p in recording.REPLAYS.iterdir()}
+    assert not names & {i + "-B.json" for i in recording.PLANTED}
+
+
+def test_the_published_record_says_who_did_the_checking(material, folders, monkeypatch):
+    dev = material[0]
+    _, run, folder = session(material, monkeypatch)
+    source = decisions(run, folder, material)
+    for reviewer, expected in ((AI_REVIEWER, "ai"), ("tester", "person")):
+        recording.import_reviews(run, folder, *material, source, reviewer)
+        assert recording.publish(run, folder, *material).answers_checked_by == expected
+    ledger = {
+        c.id: {"reviewer": "tester", "decision": "approved", "fingerprint": c.fingerprint}
+        for c in dev.cases
+    }
+    monkeypatch.setattr(recording, "HERE", folders)
+    # One label left to the AI keeps the whole set marked as AI-checked.
+    for reviewer, expected in (("tester", "person"), (AI_REVIEWER, "ai")):
+        ledger["D40"]["reviewer"] = reviewer
+        (folders / "reviews.json").write_text(json.dumps(ledger))
+        assert recording.publish(run, folder, *material).labels_checked_by == expected
+        recording.validate_public()
+    ledger["D40"]["reviewer"] = "tester"
+    (folders / "reviews.json").write_text(json.dumps(ledger))
+    with pytest.raises(ValueError, match="names the wrong reviewer"):
+        recording.validate_public()
+
+
+def test_readme_claims_a_human_check_only_when_the_record_does():
+    record = json.loads((PUBLIC / "recorded.json").read_text(encoding="utf8"))
+    readme = (ROOT / "README.md").read_text(encoding="utf8")
+    person = record["answers_checked_by"] == "person"
+    assert ("by hand" in readme) == person
+    assert ("No person has checked them yet" in readme) != person
 
 
 def test_saved_vectors_keep_database_precision_and_match_their_questions(material, monkeypatch):

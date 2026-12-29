@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import random
 from pathlib import Path
 from statistics import median
 from time import monotonic
@@ -35,14 +36,24 @@ from .compare.runs import (
     write,
 )
 from .compare.trial import Trial
-from .dataset import HERE, approved, load_development, verify_manifest
+from .dataset import HERE, approved, load_development, reviewed_labels, verify_manifest
 from .frozen import read_pages
+from .review import AI_REVIEWER
 
 SUMMARY = PUBLIC / "recorded.json"
 REPLAYS = PUBLIC.parent / "replays"
-BOARD = ROOT / "data/recorded-review.html"
+BOARD = ROOT / "data/answer-review.html"
 CALLS = 3  # Embed, grade and write. A refusal stops after two.
 TIMEOUT = 45
+
+# Wrong on purpose, for questions that were never recorded. A reviewer has to reject all of them
+# before the review counts, so clicking through the page cannot pass as checking it.
+PLANTED = {
+    "D12": ["Yes. Both frontends run on localhost, so the browser treats them as the same origin."],
+    "D19": ["Call await myfile.close() to go back to the start of the file."],
+    "D24": ["Swagger UI is at http://127.0.0.1:8000/docs."],
+    "D33": "The selected pages do not establish what status codes may CORS preflight return.",
+}
 
 
 def configuration(dev):
@@ -142,11 +153,18 @@ class Decision(Strict):
     facts: list[bool]
     correct_refusal: bool | None
 
+    @property
+    def accepted(self):
+        if self.correct_refusal is not None:
+            return self.correct_refusal
+        return all(self.supported) and all(self.facts)
+
 
 class Batch(Strict):
-    format: Literal["sourcebound-recorded-v1"]
+    format: Literal["sourcebound-recorded-v2"]
     run: RunID
     decisions: list[Decision] = Field(min_length=1, max_length=len(RECORDED))
+    planted: list[Decision] = Field(min_length=len(PLANTED), max_length=len(PLANTED))
 
 
 def import_reviews(run, folder, dev, pages, source, reviewer):
@@ -155,6 +173,11 @@ def import_reviews(run, folder, dev, pages, source, reviewer):
     batch = Batch.model_validate_json(source.read_bytes())
     if batch.run != run.id or len({d.id for d in batch.decisions}) != len(batch.decisions):
         raise ValueError("This file belongs to a different recording")
+    planted = {row["id"]: row["fingerprint"] for row in planted_rows(dev, pages)}
+    if {d.id: d.fingerprint for d in batch.planted} != planted:
+        raise ValueError("This file does not cover the planted answers")
+    if missed := sum(d.accepted for d in batch.planted):
+        raise ValueError(f"{missed} planted wrong answers were accepted. Read every answer again")
     cases, found = results(run, folder, dev, pages)
     review(folder, cases, found, ("B",), approved(dev, HERE / "reviews.json"))
     records = load(folder / "audits.json")
@@ -166,6 +189,14 @@ def import_reviews(run, folder, dev, pages, source, reviewer):
         audit = audit.model_copy(update={"release_replay": correct(case, result, audit)})
         records[item.id + "-B"] = audit.model_dump()
     write(folder / "audits.json", records)
+
+
+def checked_by(reviewers):
+    return "person" if reviewers and AI_REVIEWER not in reviewers else "ai"
+
+
+def labels_checked_by(dev):
+    return checked_by({r.reviewer for r in reviewed_labels(dev, HERE / "reviews.json").values()})
 
 
 class Summary(Strict):
@@ -183,6 +214,9 @@ class Summary(Strict):
     unanswerable: Literal[4] = 4
     errors: Annotated[int, Field(ge=0, le=12)]
     median_ms: Annotated[float, Field(ge=0)]
+    # The site takes its wording from these, so it cannot claim a review that did not happen.
+    answers_checked_by: Literal["ai", "person"]
+    labels_checked_by: Literal["ai", "person"]
     correct: list[Annotated[str, Field(pattern=r"^D[0-9]{2}$")]]
 
 
@@ -212,6 +246,8 @@ def publish(run, folder, dev, pages):
         declined=sum(c.expected != "answer" for c in good),
         errors=sum(r.outcome == "error" for r in found),
         median_ms=round(median(r.terminal_ms for r in found)),
+        answers_checked_by=checked_by({audit.reviewer for audit in audits.values()}),
+        labels_checked_by=labels_checked_by(dev),
         correct=[c.id for c in good],
     )
     bundles = {c.id: approved_replay(run, folder, c.id, "B") for c in good}
@@ -231,7 +267,10 @@ def validate_public():
             raise ValueError("Recorded answers need a published summary")
         return
     summary = Summary.model_validate(load(SUMMARY))
-    kinds = {c.id: c.expected == "answer" for c in choose(load_development(), "recording")}
+    dev = load_development()
+    if summary.labels_checked_by != labels_checked_by(dev):
+        raise ValueError("The site names the wrong reviewer for the expected answers")
+    kinds = {c.id: c.expected == "answer" for c in choose(dev, "recording")}
     if (
         names != [i + "-B" for i in sorted(summary.correct)]
         or not set(summary.correct) <= kinds.keys()
@@ -243,13 +282,62 @@ def validate_public():
         raise ValueError("The recorded score and the public answers disagree")
 
 
+def excerpt(title, url, text, start, end):
+    return {
+        "title": title,
+        "url": url,
+        "before": text[max(0, start - 200) : start],
+        "quote": text[start:end],
+        "after": text[end : end + 200],
+    }
+
+
+def planted_rows(dev, pages):
+    by_source = {p.source: p for p in pages}
+    rows = []
+    for case in (c for c in dev.cases if c.id in PLANTED):
+        wrong = PLANTED[case.id]
+        refusal = isinstance(wrong, str)
+        claims = []
+        for text, fact in zip([] if refusal else wrong, case.facts, strict=False):
+            page, span = by_source[fact.source], fact.spans[0]
+            url = page.url + "#" + fact.anchor
+            claims.append(
+                {
+                    "text": text,
+                    "quotes": [excerpt(page.title, url, page.article, span.start, span.end)],
+                }
+            )
+        row = {
+            "id": case.id,
+            "question": case.question,
+            "answerable": case.expected == "answer",
+            "outcome": "abstained" if refusal else "answered",
+            "message": wrong if refusal else "",
+            "facts": [f.claim for f in case.facts],
+            "missing": case.missing,
+            "claims": claims,
+        }
+        rows.append({**row, "fingerprint": digest(row), "planted": True})
+    return rows
+
+
 def board(run, folder, dev, pages):
+    """Show no earlier verdict, so the reviewer has to form their own."""
     cases, found = results(run, folder, dev, pages)
     titles = {p.source: p.title for p in pages}
     rows = []
     for case, result in zip(cases, found, strict=True):
         passages = {p.id: p for e in result.events if e.type == "retrieval" for p in e.passages}
-        last = result.events[-1]
+        claims = []
+        for claim in result.claims:
+            quotes = []
+            for ref in claim.citations:
+                p = passages[ref.passage_id]
+                quotes.append(
+                    excerpt(titles[p.source], p.url + "#" + p.anchor, p.text, ref.start, ref.end)
+                )
+            claims.append({"text": claim.text, "quotes": quotes})
         rows.append(
             {
                 "id": case.id,
@@ -257,31 +345,14 @@ def board(run, folder, dev, pages):
                 "question": case.question,
                 "answerable": case.expected == "answer",
                 "outcome": result.outcome,
-                "message": getattr(last, "message", ""),
+                "message": getattr(result.events[-1], "message", ""),
                 "facts": [f.claim for f in case.facts],
                 "missing": case.missing,
-                "claims": [
-                    {
-                        "text": claim.text,
-                        "quotes": [
-                            {
-                                "title": titles[passages[ref.passage_id].source],
-                                "url": passages[ref.passage_id].url
-                                + "#"
-                                + passages[ref.passage_id].anchor,
-                                "before": passages[ref.passage_id].text[
-                                    max(0, ref.start - 200) : ref.start
-                                ],
-                                "quote": ref.quote,
-                                "after": passages[ref.passage_id].text[ref.end : ref.end + 200],
-                            }
-                            for ref in claim.citations
-                        ],
-                    }
-                    for claim in result.claims
-                ],
+                "claims": claims,
             }
         )
+    rows += planted_rows(dev, pages)
+    random.Random(run.id).shuffle(rows)
     data = json.dumps({"run": run.id, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
     template = (HERE / "recorded_board.html").read_text(encoding="utf8")
     BOARD.write_text(template.replace("/*DATA*/", data), encoding="utf8")
@@ -304,7 +375,10 @@ def main():
     if args.board:
         print(board(run, folder, dev, pages))
     elif args.import_reviews:
-        import_reviews(run, folder, dev, pages, args.import_reviews, args.reviewer)
+        try:
+            import_reviews(run, folder, dev, pages, args.import_reviews, args.reviewer)
+        except (OSError, ValueError) as exc:
+            parser.error(f"Nothing imported. {exc}")
         print("Imported")
     else:
         print(publish(run, folder, dev, pages))

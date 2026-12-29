@@ -8,6 +8,8 @@ import recorded from "../public/benchmarks/recorded.json" with { type: "json" };
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
 
+const person = recorded.answers_checked_by === "person";
+
 // The page-removal example sits below the recorded answers.
 async function openScripted(page: Page) {
   await page.getByRole("button", { name: "See what changes when you remove a page" }).click();
@@ -61,8 +63,8 @@ test("all six static routes work without external traffic", async ({ page, baseU
       const quality = page.getByRole("region", { name: "Answer quality" });
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
       if (!report.variants.A.audited) await expect(quality).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: recorded.correct.length + " of 12 real answers were right" })).toBeVisible();
-      await expect(page.getByText("Answered correctly").locator("..")).toContainText(recorded.answered + " of 8");
+      await expect(page.getByRole("heading", { name: recorded.correct.length + " of 12 real answers " + (person ? "were right" : "passed an AI check") })).toBeVisible();
+      await expect(page.getByText(person ? "Answered correctly" : "Answers that passed").locator("..")).toContainText(recorded.answered + " of 8");
       for (const name of ["Gemini only", "Keywords only", "Both combined"]) {
         await expect(page.getByRole("rowheader", { name, exact: true })).toBeVisible();
       }
@@ -110,6 +112,15 @@ test("keyboard citations open exact quotes and preserve the original scope after
   await page.getByRole("button", { name: "Replay question" }).click();
   await expect(turns.last()).toContainText("RequestValidationError");
   expect(traffic).toEqual([]);
+});
+
+test("pages claim a person's check only when the record says so", async ({ page }) => {
+  for (const route of ["/", "/benchmarks/", "/about/"]) {
+    await page.goto(route);
+    await expect(page.locator("main")).toContainText(person || route === "/about/" ? /\d/ : /AI check/);
+    await expect(page.getByText(/by hand/)).toHaveCount(person && route !== "/" ? 1 : 0);
+    if (route !== "/") await expect(page.getByText(/No person has checked/)).toHaveCount(person ? 0 : 1);
+  }
 });
 
 test("every recorded answer opens its exact quotes and every refusal names the gap", async ({ page }) => {

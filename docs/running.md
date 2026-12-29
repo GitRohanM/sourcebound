@@ -159,7 +159,7 @@ Provider access is off by default. The server refuses to start in live mode with
 
 ## Evaluation
 
-The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stays sealed. The 40 development labels are approved in the [review ledger](../evals/reviews.json). Claude checked each label against the saved pages first, and GitRohanM then confirmed them one at a time.
+The benchmark has 60 questions: 40 for development and 20 held out. The held-out set stays sealed. The [review ledger](../evals/reviews.json) names who checked each of the 40 development labels. So far that is Claude, an AI, which compared each label with the saved pages. No person has checked them yet, so scores that use them are provisional. A person's decision replaces the AI check when it is imported.
 
 ### Search scores
 
@@ -181,14 +181,14 @@ uv run --locked --all-extras python -m scripts.live_session
 
 It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and the next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
 
-Review the answers in `data/recorded-review.html`, save the file, then import and publish it. Replace `RUN_ID`, `FILE` and the handle.
+Review the answers in `data/answer-review.html`, save the file, then import and publish it. Add `--board` to write that page again. It mixes in four answers that are wrong on purpose, and the import is refused unless the reviewer rejects all of them. Replace `RUN_ID`, `FILE` and the handle.
 
 ```powershell
 uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews FILE --reviewer YOUR_HANDLE
 uv run --locked --all-extras python -m evals.recording RUN_ID --publish
 ```
 
-Publishing needs a decision on every answer. Failures count in the score, and only correct answers reach the site. Back up `data/comparisons`, because release checks compare the public answers with those private records.
+Publishing needs a decision on every answer. Failures count in the score, and only correct answers reach the site. The published record says whether an AI or a person did the checking, and the site takes its wording from that. Back up `data/comparisons`, because release checks compare the public answers with those private records.
 
 ### Offline workflow comparison
 

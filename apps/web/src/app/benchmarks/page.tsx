@@ -19,6 +19,7 @@ function retrieval() {
 
 const score = recordedScore();
 const total = score.answerable + score.unanswerable;
+const person = score.answers_checked_by === "person";
 
 const population = <table>
   <caption>Development questions guide changes. Held-out questions stay sealed until the configuration is fixed.</caption>
@@ -32,17 +33,19 @@ const population = <table>
 export default function Page() {
   return <div className="frame work reports">
     <h1>Benchmarks</h1>
-    <p className="intro">What testing showed, and what I changed because of it. These are small tests, so read them
+    <p className="intro">What testing showed, and what changed because of it. These are small
+      tests{score.labels_checked_by === "ai" && ", and so far only an AI has checked the expected answers"}. Read them
       as evidence, not proof.</p>
     <section>
-      <h2>{score.correct.length} of {total} real answers were right</h2>
-      <p>I picked {total} questions before the run, asked Gemini each one once and checked every answer against its
-        quotes by hand. {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
+      <h2>{score.correct.length} of {total} real answers {person ? "were right" : "passed an AI check"}</h2>
+      <p>The {total} questions were fixed before the run, and Gemini was asked each one once. {person
+        ? "I checked every answer against its quotes by hand, with some wrong answers mixed in to test my own attention."
+        : "Another AI, Claude, compared every answer with its quotes. No person has checked them yet, so this score is provisional."} {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
         an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.</p>
       <dl className="facts mt-4">
-        <div><dt>Answered correctly</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
-        <div><dt>Declined correctly</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>
-        <div><dt>Typical time</dt><dd>{(score.median_ms / 1000).toFixed(1)} seconds, run on my computer</dd></div>
+        <div><dt>{person ? "Answered correctly" : "Answers that passed"}</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
+        <div><dt>{person ? "Declined correctly" : "Refusals that passed"}</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>
+        <div><dt>Typical time</dt><dd>{(score.median_ms / 1000).toFixed(1)} seconds, in a local test run</dd></div>
       </dl>
       <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>
     </section>
@@ -50,7 +53,7 @@ export default function Page() {
       <section>
         <h2>Search stays inside the pages you pick</h2>
         <p>Across 120 test searches, nothing came back from a page outside the selection. To make sure the test
-          would notice a leak, I removed the page filter on purpose. Question D31 then pulled in text from the
+          would notice a leak, the page filter was removed on purpose. Question D31 then pulled in text from the
           wrong pages and the test failed, as it should. Every change to the code repeats both checks.</p>
       </section>
     </Dashboard>

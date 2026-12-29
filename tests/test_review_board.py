@@ -175,3 +175,31 @@ def test_invalid_import_never_changes_ledger(tmp_path, problem):
     with pytest.raises(ValueError):
         review.import_decisions(dev, ledger, path, reviewer)
     assert ledger.read_bytes() == before
+
+
+def test_a_person_replaces_an_ai_check_but_an_ai_never_replaces_a_person(tmp_path):
+    dev = load_development()
+    data = batch(dev)
+    first, second = data["decisions"]
+    ledger, path = tmp_path / "reviews.json", tmp_path / "batch.json"
+    other = next(c for c in dev.cases if c.id not in (first["id"], second["id"]))
+    entries = [(first["id"], first["fingerprint"]), (second["id"], second["fingerprint"])]
+    ledger.write_text(
+        json.dumps(
+            {
+                key: {"reviewer": review.AI_REVIEWER, "decision": "approved", "fingerprint": value}
+                for key, value in [*entries, (other.id, other.fingerprint)]
+            }
+        )
+    )
+    path.write_text(json.dumps(data))
+    review.import_decisions(dev, ledger, path, "tester")
+    saved = json.loads(ledger.read_text())
+    assert {key: saved[key]["reviewer"] for key, _ in entries} == dict.fromkeys(
+        (first["id"], second["id"]), "tester"
+    )
+    assert saved[other.id]["reviewer"] == review.AI_REVIEWER
+    before = ledger.read_bytes()
+    with pytest.raises(ValueError, match="previously reviewed"):
+        review.import_decisions(dev, ledger, path, review.AI_REVIEWER)
+    assert ledger.read_bytes() == before

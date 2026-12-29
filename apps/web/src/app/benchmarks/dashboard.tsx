@@ -168,9 +168,9 @@ function Retrieval({ methods }: { methods: Methods }) {
   const found = (name: string) => methods.find(m => m.name === name)!.count;
   return <section>
     <h2>Gemini search beat keywords</h2>
-    <p>I checked whether the first eight results held everything needed to answer each of 30 questions. Gemini search did
+    <p>This test looks at whether the first eight results hold everything needed to answer each of 30 questions. Gemini search did
       for {found("vector")}, keywords for {found("lexical")}. The app combines both and managed {found("hybrid")}.</p>
-    <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so I kept both: keywords still catch exact names."
+    <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so the app still uses both: keywords catch exact names."
       : "Combining them did at least as well as either one alone."}</p>
     <Chart rows={methods.map(row => ({ ...row, name: methodsByName[row.name as keyof typeof methodsByName] }))}
       labels={["Average share found", "Questions with everything found"]} percent />
@@ -205,7 +205,7 @@ function Results({ report, methods, population, children }: {
         changed {report.comparisons.B_to_C.changed || "none"} of the results.{rescued && <> It
         rescued {rescued.count || "none"} of the {rescued.total} questions the app had wrongly declined.</>} The median cost
         was {ms(report.comparisons.B_to_C.added_terminal_ms.p50)} per question
-        {report.decision.retry ? "." : ", so I left it off."}</p>
+        {report.decision.retry ? "." : ", so it stays off."}</p>
       {offline && <p className="mt-3">This one was an offline test. Simple text matching stood in for Gemini, so it
         shows how the step behaves, not how good Gemini’s answers are.</p>}
       <Comparison report={report} />
