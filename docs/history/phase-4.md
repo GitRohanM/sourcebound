@@ -59,6 +59,8 @@ The [decision rule](../../evals/compare/report.py) permits retry only for an aud
 
 ## Single-use final evaluation
 
+> **Replaced.** This plan tested prompts and a model that the app no longer uses. The current steps are in [Final test](../running.md#final-test).
+
 After review, publish the development comparison and run `python -m evals.compare freeze "<development-id>"`. This records the development policy without opening the private split. The command rejects pilots, fixtures and incomplete evidence.
 
 The separate `heldout --live --private "<external-path-to-heldout.json>"` command verifies the freeze, split and all private approvals before recording a single-use marker outside the checkout. It runs only the selected policy once per case. The marker survives interruption to prevent accidental repeats. Review those results beside the private file. The `final --private "<external-path-to-heldout.json>" --publish` command reads existing checkpoints without new inference. Only aggregate counts can be published, with correct refusals out of five, false refusals out of fifteen, and service errors separately. No held-out content is needed to develop or test the runner.

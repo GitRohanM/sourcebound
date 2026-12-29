@@ -91,8 +91,12 @@ def open_run(dev):
     return run, folder
 
 
+def unfinished(folder, cases):
+    return [c for c in cases if not (folder / (c.id + ".json")).exists()]
+
+
 def pending(run, folder, dev):
-    return [c for c in choose(dev, run.stage) if not (folder / (c.id + ".json")).exists()]
+    return unfinished(folder, choose(dev, run.stage))
 
 
 class Summaries(logging.Handler):
@@ -130,24 +134,39 @@ def save_reason(folder, case_id, reason):
     write(path, {**(load(path) if path.exists() else {}), case_id: reason})
 
 
-async def record(cfg, run, folder, dev, pages, *, max_calls, pause=20.0, model=None):
-    """Save each finished question, including failures. Only a quota stop leaves one to try again."""
-    if run.stage != "recording" or run.config != configuration(dev):
-        raise ValueError("The code or questions changed since this recording started")
-    if not set(RECORDED) <= approved(dev, HERE / "reviews.json"):
-        raise ValueError("Approve the expected answers for all twelve questions first")
+async def ask_each(
+    cfg,
+    run,
+    folder,
+    cases,
+    pages,
+    *,
+    max_calls,
+    pause=20.0,
+    model=None,
+    tell=lambda done, total: None,
+    stopped=lambda: False,
+):
+    """Ask every unfinished question once and save its outcome, failures included.
+
+    Only a quota stop leaves a question to try again. Two failures in a row end the session, so an
+    outage cannot use up the questions that are left.
+    """
     store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
     await store.pool.open()
-    used, started = 0, None
+    used, failed, started = 0, 0, None
     try:
         docs, encoder = await store.catalog()
         if (docs.revision, encoder) != (run.config.corpus, run.config.encoder):
             raise ValueError("Publish the Gemini index to the local database first")
-        for case in pending(run, folder, dev):
+        for case in unfinished(folder, cases):
+            tell(len(cases) - len(unfinished(folder, cases)), len(cases))
             if used + CALLS > max_calls:
                 return "limit"
             if started is not None:
                 await asyncio.sleep(max(0, started + pause - monotonic()))
+            if stopped():
+                return "stopped"
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
@@ -157,19 +176,33 @@ async def record(cfg, run, folder, dev, pages, *, max_calls, pause=20.0, model=N
             last = result.events[-1]
             if isinstance(last, Error) and last.code == "quota":
                 return "quota"
+            outcome = result.outcome
+            failed = failed + 1 if isinstance(last, Error) else 0
+            if failed:
+                # Save the reason first. Once the outcome is saved, the question is never asked again.
+                reason = seen.reason(last)
+                save_reason(folder, case.id, reason)
+                kinds = ", ".join(reason.get("error_types", ()))
+                outcome = f"{last.code} ({reason.get('grade_failure') or kinds or 'no details'})"
             checkpoint(
                 folder / (case.id + ".json"), run, case, scope, result.model_dump(mode="json")
             )
-            outcome = result.outcome
-            if isinstance(last, Error):
-                reason = seen.reason(last)
-                save_reason(folder, case.id, reason)
-                outcome = f"{last.code} ({reason.get('grade_failure', 'no details')})"
-            done = len(RECORDED) - len(pending(run, folder, dev))
-            print(f"{done}/12  {case.id}  {outcome}", flush=True)
+            left = len(unfinished(folder, cases))
+            print(f"{len(cases) - left}/{len(cases)}  {case.id}  {outcome}", flush=True)
+            if failed == 2 and left:
+                return "failures"
+        tell(len(cases), len(cases))
         return "complete"
     finally:
         await store.pool.close()
+
+
+async def record(cfg, run, folder, dev, pages, **options):
+    if run.stage != "recording" or run.config != configuration(dev):
+        raise ValueError("The code or questions changed since this recording started")
+    if not set(RECORDED) <= approved(dev, HERE / "reviews.json"):
+        raise ValueError("Approve the expected answers for all twelve questions first")
+    return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
 
 
 def results(run, folder, dev, pages):
@@ -189,7 +222,7 @@ def correct(case, result, audit):
 
 
 class Decision(Strict):
-    id: Annotated[str, Field(pattern=r"^D[0-9]{2}$")]
+    id: Annotated[str, Field(pattern=r"^[DH][0-9]{2}$")]
     fingerprint: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
     supported: list[bool]
     facts: list[bool]
@@ -209,28 +242,43 @@ class Batch(Strict):
     planted: list[Decision] = Field(min_length=len(PLANTED), max_length=len(PLANTED))
 
 
+def refuse_planted(decisions, planted):
+    """A review counts only if it turned down every answer that was wrong on purpose."""
+    if {d.id: d.fingerprint for d in decisions} != {r["id"]: r["fingerprint"] for r in planted}:
+        raise ValueError("This file does not cover the planted answers")
+    if missed := sum(d.accepted for d in decisions):
+        raise ValueError(f"{missed} planted wrong answers were accepted. Read every answer again")
+
+
+def save_audits(folder, run, cases, found, labels, batch, reviewer, *, release):
+    if not reviewer.strip():
+        raise ValueError("Supply a reviewer handle")
+    if batch.run != run.id or len({d.id for d in batch.decisions}) != len(batch.decisions):
+        raise ValueError("This file belongs to a different recording")
+    review(folder, cases, found, ("B",), labels)
+    records = load(folder / "audits.json")
+    by_id = {c.id: (c, r) for c, r in zip(cases, found, strict=True)}
+    for item in batch.decisions:
+        if item.id not in by_id:
+            raise ValueError("This file belongs to a different recording")
+        case, result = by_id[item.id]
+        audit = Audit(reviewer=reviewer.strip(), **item.model_dump(exclude={"id"}))
+        audit.check(case, result)
+        good = release and correct(case, result, audit)
+        records[item.id + "-B"] = audit.model_copy(update={"release_replay": good}).model_dump()
+    write(folder / "audits.json", records)
+
+
 def import_reviews(run, folder, dev, pages, source, reviewer):
     if not reviewer.strip():
         raise ValueError("Supply a reviewer handle")
     batch = Batch.model_validate_json(source.read_bytes())
-    if batch.run != run.id or len({d.id for d in batch.decisions}) != len(batch.decisions):
+    if batch.run != run.id:
         raise ValueError("This file belongs to a different recording")
-    planted = {row["id"]: row["fingerprint"] for row in planted_rows(dev, pages)}
-    if {d.id: d.fingerprint for d in batch.planted} != planted:
-        raise ValueError("This file does not cover the planted answers")
-    if missed := sum(d.accepted for d in batch.planted):
-        raise ValueError(f"{missed} planted wrong answers were accepted. Read every answer again")
+    refuse_planted(batch.planted, planted_rows(dev, pages))
     cases, found = results(run, folder, dev, pages)
-    review(folder, cases, found, ("B",), approved(dev, HERE / "reviews.json"))
-    records = load(folder / "audits.json")
-    by_id = {c.id: (c, r) for c, r in zip(cases, found, strict=True)}
-    for item in batch.decisions:
-        case, result = by_id[item.id]
-        audit = Audit(reviewer=reviewer.strip(), **item.model_dump(exclude={"id"}))
-        audit.check(case, result)
-        audit = audit.model_copy(update={"release_replay": correct(case, result, audit)})
-        records[item.id + "-B"] = audit.model_dump()
-    write(folder / "audits.json", records)
+    labels = approved(dev, HERE / "reviews.json")
+    save_audits(folder, run, cases, found, labels, batch, reviewer, release=True)
 
 
 def checked_by(reviewers):
@@ -322,6 +370,9 @@ def validate_public():
         or any(load(REPLAYS / (n + ".json"))["run_id"] != summary.run_id for n in names)
     ):
         raise ValueError("The recorded score and the public answers disagree")
+    from .final import validate_final
+
+    validate_final(summary)
 
 
 def excerpt(title, url, text, start, end):
@@ -334,22 +385,20 @@ def excerpt(title, url, text, start, end):
     }
 
 
-def planted_rows(dev, pages):
+def fact_excerpt(by_source, fact, span):
+    page = by_source[fact.source]
+    return excerpt(page.title, page.url + "#" + fact.anchor, page.article, span.start, span.end)
+
+
+def planted_rows(dev, pages, planted=PLANTED):
     by_source = {p.source: p for p in pages}
     rows = []
-    for case in (c for c in dev.cases if c.id in PLANTED):
-        wrong = PLANTED[case.id]
+    for case in (c for c in dev.cases if c.id in planted):
+        wrong = planted[case.id]
         refusal = isinstance(wrong, str)
         claims = []
         for text, fact in zip([] if refusal else wrong, case.facts, strict=False):
-            page, span = by_source[fact.source], fact.spans[0]
-            url = page.url + "#" + fact.anchor
-            claims.append(
-                {
-                    "text": text,
-                    "quotes": [excerpt(page.title, url, page.article, span.start, span.end)],
-                }
-            )
+            claims.append({"text": text, "quotes": [fact_excerpt(by_source, fact, fact.spans[0])]})
         row = {
             "id": case.id,
             "question": case.question,
@@ -364,9 +413,8 @@ def planted_rows(dev, pages):
     return rows
 
 
-def board(run, folder, dev, pages):
-    """Show no earlier verdict, so the reviewer has to form their own."""
-    cases, found = results(run, folder, dev, pages)
+def answer_rows(cases, found, pages):
+    """What the app said, without any earlier verdict, so the reviewer has to form their own."""
     titles = {p.source: p.title for p in pages}
     rows = []
     for case, result in zip(cases, found, strict=True):
@@ -393,12 +441,31 @@ def board(run, folder, dev, pages):
                 "claims": claims,
             }
         )
-    rows += planted_rows(dev, pages)
-    random.Random(run.id).shuffle(rows)
-    data = json.dumps({"run": run.id, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
-    template = (HERE / "recorded_board.html").read_text(encoding="utf8")
-    BOARD.write_text(template.replace("/*DATA*/", data), encoding="utf8")
-    return BOARD
+    return rows
+
+
+def write_page(path, rows, seed, **page):
+    """Mix the planted rows in, always in the same order, and write one self-contained page."""
+    rows = list(rows)
+    random.Random(seed).shuffle(rows)
+    data = json.dumps({**page, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
+    template = (HERE / "review_page.html").read_text(encoding="utf8")
+    path.write_text(template.replace("/*DATA*/", data), encoding="utf8")
+    return path
+
+
+def board(run, folder, dev, pages):
+    cases, found = results(run, folder, dev, pages)
+    return write_page(
+        BOARD,
+        answer_rows(cases, found, pages) + planted_rows(dev, pages),
+        run.id,
+        mode="answers",
+        title="Check the recorded answers",
+        key="sourcebound-answers-" + run.id,
+        file="sourcebound-recorded.json",
+        head={"format": "sourcebound-recorded-v2", "run": run.id},
+    )
 
 
 def main():
