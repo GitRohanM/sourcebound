@@ -32,6 +32,8 @@ from .providers import Quota, Retryable
 LOG = logging.getLogger("uvicorn.error.sourcebound")
 # The web client stops waiting after 90 s. Leave room for auth, catalog, recording and delivery.
 BETA_WORKFLOW_SECONDS = 75
+# Releases that outlive a cancelled request. The event loop keeps only weak references.
+CLOSING = set()
 FOLLOW_UP = re.compile(
     r"(?i)^(and\b|what about\b|how about\b|why\??$|(?:can|does|is|will|would) (?:it|that|this)\b)"
     r"|\b(?:use|apply|configure|call|change|disable) (it|that|those|them|this)\??$"
@@ -207,9 +209,18 @@ class Workflow:
         grade_failure = None
         errors = []
 
+        async def release():
+            try:
+                await self.model.release()
+            except (DatabaseError, PoolTimeout, TimeoutError):
+                LOG.warning("Unused capacity for %s stays held until it expires", request_id)
+
         async def record():
             if tester is None:
                 return
+            # The balance is correct as soon as the terminal event arrives.
+            if self.model.planned:
+                await release()
             # Commit before sending the terminal event so an immediate vote can succeed.
             elapsed = round((perf_counter() - start) * 1000)
             try:
@@ -348,3 +359,9 @@ class Workflow:
                     }
                 )
             )
+            if self.model.planned and self.model.held:
+                # A disconnect cancels this request, so finish the release in its own task.
+                task = asyncio.create_task(release())
+                CLOSING.add(task)
+                task.add_done_callback(CLOSING.discard)
+                await asyncio.shield(task)

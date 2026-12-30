@@ -30,7 +30,7 @@ begin
               where pronamespace='sourcebound'::regnamespace loop
         if has_function_privilege(api, fn.oid, 'execute') <> (fn.proname in (
             'api_search','reserve_call','beta_auth','beta_reserve','beta_record','beta_feedback',
-            'beta_allowance'))
+            'beta_allowance','beta_admit','beta_charge','beta_release'))
            or exists (select from pg_roles where rolname in ('anon','authenticated')
                       and has_function_privilege(rolname, fn.oid, 'execute'))
            or (fn.prosecdef and not coalesce(fn.proconfig && array[
@@ -40,8 +40,13 @@ begin
     end loop;
     if to_regprocedure('sourcebound.beta_allowance(uuid,integer,integer)') is null
     then raise exception 'Missing beta allowance function'; end if;
+    if to_regprocedure('sourcebound.beta_admit(uuid,uuid,integer,integer,integer,integer,integer,integer,integer)') is null
+       or to_regprocedure('sourcebound.beta_charge(uuid,uuid,integer,integer,integer,integer)') is null
+       or to_regprocedure('sourcebound.beta_release(uuid,uuid)') is null
+    then raise exception 'Missing beta hold functions'; end if;
     if (select count(*) from pg_class where relnamespace='sourcebound'::regnamespace
-        and relname in ('beta_testers','beta_responses','beta_usage') and relrowsecurity) <> 3
+        and relname in ('beta_testers','beta_responses','beta_usage','beta_holds')
+        and relrowsecurity) <> 4
     then raise exception 'Beta tables missing or unprotected'; end if;
 end $$;
 

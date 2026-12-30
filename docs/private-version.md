@@ -13,6 +13,7 @@ The public site only replays saved answers. A separate private version answers n
 - Each code gets 3 Gemini calls and 37,500 reserved tokens a day. Everyone together gets 12 calls and 150,000. The day resets at 00:00 UTC.
 - One answer can take 3 calls, so four answers can use up the whole day. Failed calls count too.
 - A question starts only if the balance covers a full answer: 3 calls, or 2 when the search for an example question is still saved. A follow-up needs 4, so the app asks for a complete question instead. Neither uses a call.
+- A question sets its calls and tokens aside before it starts, so two people asking at the same moment can't leave each other half finished. What it doesn't use goes back when it ends. If the API crashes, the rest comes back within 90 seconds.
 - Keep billing off at Google, Render, Supabase and Vercel. These limits can't stop a hosting bill by themselves. If you aren't sure that something is free, pause the service. The demo site keeps working.
 - Tracing, the second provider and the second search stay off. The API refuses to start this version with higher limits, or with either of the last two on.
 
@@ -128,3 +129,5 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 ## Stop it or go back
 
 To stop, revoke the codes or suspend the API. To go back to an earlier release, restore its API, preview and allowed origin together. The database migrations only add things, so they can stay.
+
+The API and `20261231000000_beta_holds.sql` go together. Apply the migration first, then deploy the API, and let the old API finish its questions before anyone uses the new one. An older API doesn't look at what other questions have set aside. It still can't go over the daily limits. To go back, wait 90 seconds after the last question and restore the earlier API. Used calls stay counted.

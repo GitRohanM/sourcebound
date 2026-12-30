@@ -25,7 +25,7 @@ from apps.api.grading import (
     find_topic,
     numbered_lines,
 )
-from apps.api.providers import RULES, STREAM, VALIDATION, Assessment, Live, Settings
+from apps.api.providers import RULES, STREAM, VALIDATION, Assessment, Live, Quota, Settings
 from apps.api.starters import STARTERS
 from apps.api.workflow import Workflow
 from evals.frozen import read_pages
@@ -229,7 +229,17 @@ def simulate(
     store = AsyncMock()
     granted, denied = [], []
 
-    async def reserve(_tester, _calls, _tokens, cost):
+    async def admit(_tester, request_id, _caps, need_calls, need, want, _seconds):
+        assert request_id == RID
+        if shared or calls < need_calls or tokens < need:
+            return None
+        return {"held_calls": need_calls, "held_tokens": min(want, tokens)}
+
+    async def charge(_tester, request_id, attempt, _caps, cost):
+        assert request_id == RID and attempt == len(granted) + 1
+        return await reserve(cost)
+
+    async def reserve(cost):
         allowed = len(granted) < calls and sum(granted) + cost <= tokens
         (granted if allowed else denied).append(cost)
         return allowed
@@ -240,18 +250,13 @@ def simulate(
         return rows, "hybrid"
 
     async def reserve_shared(calls, tokens, cost):
-        return await reserve(None, calls, tokens, cost)
+        return await reserve(cost)
 
-    store.reserve_beta.side_effect = reserve
+    store.admit.side_effect = admit
+    store.charge.side_effect = charge
     store.reserve.side_effect = reserve_shared
     store.retrieve.side_effect = retrieve
     store.saved_vector = MagicMock(return_value=saved)
-    store.allowance.return_value = {
-        "calls_remaining": calls,
-        "tokens_remaining": tokens,
-        "shared_exhausted": shared,
-        "resets_at": "2027-01-02T00:00:00Z",
-    }
     sdk = MagicMock()
     sdk.__aenter__.return_value = sdk
     sdk.models.embed_content = AsyncMock(
@@ -271,6 +276,7 @@ def simulate(
         ),
         store,
         tester="tester" if beta else None,
+        request_id=RID,
         guided=True,
     )
     model.google = MagicMock(return_value=sdk)
@@ -289,8 +295,10 @@ def simulate(
     assert all(v not in caplog.text for v in (PRIVATE, question, TOPICS[0], RULES[STREAM][0]))
     assert all(PRIVATE not in event.model_dump_json() for event in events)
     assert store.record.await_count == beta
-    assert (store.reserve if beta else store.reserve_beta).await_count == 0
-    assert store.allowance.await_count <= beta
+    assert (store.reserve if beta else store.charge).await_count == 0
+    # One admission at most, and every hold is released before the terminal event.
+    assert store.admit.await_count <= beta and not model.held
+    assert store.release.await_count == bool(model.room and model.room.calls)
     assert log["attempts"] == 1
     # A denied reservation is not a call. Every granted one reaches the provider exactly once.
     assert sum(granted) == log["usage"]["reserved"] <= tokens
@@ -584,3 +592,53 @@ def test_the_planner_counts_every_call_of_a_supported_answer():
     assert path(cached=True) == ("grade", "write")
     assert path(rewrite=True, cached=True) == ("rewrite", "embed", "grade", "write")
     assert not Room(3, 10).fits(4, 10) and not Room(3, 10).fits(3, 11) and Room(3, 10).fits(3, 10)
+
+
+def test_a_disconnect_returns_the_capacity_a_turn_did_not_use():
+    async def check():
+        started, released = asyncio.Event(), asyncio.Event()
+        store = AsyncMock()
+        store.admit.return_value = {"held_calls": 3, "held_tokens": 37_500}
+        store.saved_vector = MagicMock(return_value=None)
+
+        async def wait(*_args, **_kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        async def release(tester, request_id):
+            await asyncio.sleep(0)  # Cancelling the request must not cancel this write.
+            assert (tester, request_id) == ("tester", RID)
+            released.set()
+
+        store.retrieve.side_effect = wait
+        store.release.side_effect = release
+        settings = Settings(beta=True, gemini_free_verified=True, gemini_key=PRIVATE)
+        model = Live(settings, store, tester="tester", request_id=RID)
+        query = Query(question=QUESTION, expected_revision=SCOPE.revision)
+
+        async def collect():
+            flow = Workflow(store, model, corrective=False)
+            return [e async for e in flow.events(query, SCOPE, RID, tester="tester")]
+
+        task = asyncio.create_task(collect())
+        await asyncio.wait_for(started.wait(), 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.wait_for(released.wait(), 5)
+        store.release.assert_awaited_once()
+        store.charge.assert_not_awaited()
+
+    asyncio.run(check())
+
+
+def test_a_live_call_without_a_hold_is_refused():
+    store = AsyncMock()
+    settings = Settings(beta=True, gemini_free_verified=True, gemini_key=PRIVATE)
+    model = Live(settings, store, tester="tester")
+    with pytest.raises(Quota):
+        asyncio.run(model.reserve(100))
+    with pytest.raises(Quota):
+        asyncio.run(model.admit(QUESTION, PREFERRED))
+    store.charge.assert_not_awaited()
+    store.admit.assert_not_awaited()

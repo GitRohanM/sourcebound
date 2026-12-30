@@ -1,6 +1,7 @@
 """Predict what a turn needs before it starts. No network, no database, no clock.
 
-A plan only prevents work that cannot finish. The database still has to grant every call.
+A plan only prevents work that cannot finish. The database still has to admit the turn and
+charge every call.
 """
 
 from dataclasses import dataclass
@@ -9,11 +10,15 @@ from dataclasses import dataclass
 REPLY = 4096
 # The largest recorded set of chosen quotes needed about 1,000 bytes.
 QUOTES = 1500
+# The most one turn may set aside, per planned call. Three calls match one invitation's day.
+SHARE = 12_500
+# Outlasts the 75-second turn, so only an abandoned hold ever expires.
+HOLD_SECONDS = 90
 
 
 @dataclass(frozen=True)
 class Room:
-    """What is left at one moment. Another request can still use it first."""
+    """The capacity set aside for this turn. No other turn can use it."""
 
     calls: int
     tokens: int
@@ -28,6 +33,11 @@ def embed_cost(text):
 
 def prompt_cost(system, prompt, schema):
     return len((system + prompt + schema).encode()) + REPLY
+
+
+def envelope(calls, tokens):
+    """Hold enough for long passages, without letting one turn take the shared pool."""
+    return max(max(calls, 3) * SHARE, tokens)
 
 
 def path(*, rewrite=False, cached=False):
