@@ -13,6 +13,6 @@ export function recordedExamples(): Example[] {
 export const recordedScore = () => recorded.parse(read("public/benchmarks/recorded.json"));
 
 export function finalScore() {
-  const result = finalTest.parse(read("../../evals/final.json"));
+  const result = finalTest.parse(read("../../evals/data/final.json"));
   return { ...result, right: result.answered + result.declined, asked: result.answerable + result.unanswerable };
 }

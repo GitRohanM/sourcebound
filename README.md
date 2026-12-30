@@ -32,7 +32,7 @@ Two earlier tests helped shape the app. In a recording of twelve questions it ha
 | Keywords and Gemini vectors combined, used by the app | 28 of 30 |
 | Gemini vectors only | 29 of 30 |
 
-All of these samples are small, and only an AI has checked the expected answers for the two earlier tests. Read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) has the details.
+All of these samples are small, and only an AI has checked the expected answers for the two earlier tests. Read them as evidence, not proof. CI recomputes the search scores from saved vectors on every change. The [benchmarks page](https://sourcebound-theta.vercel.app/benchmarks/) shows more, and [How it was tested](docs/evaluation.md) explains the rules.
 
 ## Lessons learned
 
@@ -78,7 +78,7 @@ npm run build
 npm run preview
 ```
 
-Then open <http://127.0.0.1:4173>. To run the API, the database checks or your own recordings, see [Run and operate Sourcebound](docs/running.md).
+Then open <http://127.0.0.1:4173>. To run the API or the database checks, see [Run Sourcebound yourself](docs/running.md).
 
 ## Find your way around
 
@@ -87,9 +87,9 @@ Then open <http://127.0.0.1:4173>. To run the API, the database checks or your o
 | [apps/api](apps/api) | The API, the question workflow and the evidence checks |
 | [apps/web](apps/web) | The website and its browser tests |
 | [retrieval](retrieval) and [ingestion](ingestion) | Search, and importing the FastAPI pages |
-| [evals](evals) | Test questions, scoring and recorded answers |
+| [evals](evals) | The tests. Questions, reviews and results are in [data](evals/data) |
 | [supabase](supabase) | Database setup and permission checks |
-| [docs](docs/running.md) | Setup guide, plus [notes from each stage](docs/history/README.md) |
+| [docs](docs) | [Running it](docs/running.md), [testing](docs/evaluation.md), [the private version](docs/private-version.md) and [how it was built](docs/history.md) |
 
 ## Limits
 

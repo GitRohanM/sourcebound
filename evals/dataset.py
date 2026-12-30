@@ -9,12 +9,15 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ingestion.corpus import MANIFEST, ROOT, Page, digest
+from retrieval.encoders import FIXTURE
+from retrieval.indexes import INDEXES
 
 HERE = ROOT / "evals"
-DEVELOPMENT = HERE / "development.json"
+DATA = HERE / "data"
+DEVELOPMENT = DATA / "development.json"
 KINDS = ("conceptual", "exact", "multi", "insufficient")
 COUNTS = {"development": (13, 10, 7, 10), "heldout": (7, 5, 3, 5)}
-REVISION = json.loads((ROOT / "docs/phase-1-fixture.json").read_text())["published"]
+REVISION = INDEXES[FIXTURE]
 
 
 def normalized(question):
@@ -152,7 +155,7 @@ def manifest_for(dev, heldout_hash):
 
 
 def verify_manifest(dev):
-    record = json.loads((HERE / "split.json").read_text())
+    record = json.loads((DATA / "split.json").read_text())
     if record != manifest_for(dev, record["heldout_hash"]):
         raise ValueError("Split identifier or development labels changed")
     return record

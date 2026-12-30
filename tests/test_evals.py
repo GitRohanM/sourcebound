@@ -20,7 +20,7 @@ from evals.frozen import FIXTURES, FrozenEncoder, inputs, read_gzip, read_pages
 from evals.review import private_set
 from evals.scoring import METHODS, ScopeLeak, enforce, summarize, trace
 from ingestion.corpus import MANIFEST
-from ingestion.encoders import Encoder
+from retrieval.encoders import Encoder
 
 
 @pytest.fixture(scope="module")

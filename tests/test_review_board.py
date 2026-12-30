@@ -52,7 +52,7 @@ def test_board_includes_only_development_sources_and_current_decisions(tmp_path)
 def test_review_command_requires_an_explicit_reviewer_and_refreshes_board(tmp_path, monkeypatch):
     # Exercise a generated command against a throwaway ledger only.
     monkeypatch.setattr(review, "ROOT", tmp_path)
-    monkeypatch.setattr(review, "HERE", tmp_path)
+    monkeypatch.setattr(review, "DATA", tmp_path)
     monkeypatch.setattr(sys, "argv", ["evals.review"])
     review.main()
     board = tmp_path / "data" / "development-review.html"
@@ -86,7 +86,7 @@ def batch(dev):
 def test_offline_session_round_trip(tmp_path, monkeypatch):
     dev = load_development()
     monkeypatch.setattr(review, "ROOT", tmp_path)
-    monkeypatch.setattr(review, "HERE", tmp_path)
+    monkeypatch.setattr(review, "DATA", tmp_path)
     path = tmp_path / "sourcebound-decisions.json"
     path.write_text(json.dumps(batch(dev)))
     monkeypatch.setattr(

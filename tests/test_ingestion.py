@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 
 from ingestion.corpus import MANIFEST, TOKEN, chunks, extract, symbols
-from ingestion.encoders import COMPARATOR, DIM, PREFERRED, Encoder, unit_vector
 from ingestion.store import cache_key, prepare, select_hits
+from retrieval.encoders import COMPARATOR, DIM, PREFERRED, Encoder, unit_vector
 
 SOURCE = {"key": "example", "url": "https://fastapi.tiangolo.com/tutorial/example/"}
 

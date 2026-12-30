@@ -27,7 +27,7 @@ from apps.api.main import create_app
 from apps.api.providers import RULES, STREAM, VALIDATION, Fixture, Live, Quota, Retryable, Settings
 from apps.api.workflow import Workflow
 from ingestion.corpus import MANIFEST
-from ingestion.encoders import FIXTURE
+from retrieval.encoders import FIXTURE
 
 ROOT = Path(__file__).parents[1]
 CASE = MANIFEST["cases"][5]

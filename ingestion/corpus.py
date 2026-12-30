@@ -29,7 +29,7 @@ __all__ = [
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = "a2041abbd9a840b67d3e0567852ac548303bbdde"
-MANIFEST = json.loads((ROOT / "evals/fastapi-starter.json").read_text(encoding="utf-8"))
+MANIFEST = json.loads((ROOT / "evals/data/fastapi-starter.json").read_text(encoding="utf-8"))
 TOKEN = re.compile(r"\w{1,10}|[^\w\s]")
 
 

@@ -6,8 +6,9 @@ import os
 import subprocess
 import sys
 
+from retrieval.encoders import COMPARATOR, FIXTURE, MODELS, PREFERRED, Encoder
+
 from .corpus import COMMIT, MANIFEST, ROOT, check_evidence, load_pages
-from .encoders import COMPARATOR, FIXTURE, MODELS, PREFERRED, Encoder
 from .pilot import check_literals, run_pilot
 from .store import active, connect, prepare, publish, search
 

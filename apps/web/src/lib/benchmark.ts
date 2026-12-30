@@ -1,5 +1,5 @@
 import { z } from "zod";
-import split from "../../../../evals/split.json";
+import split from "../../../../evals/data/split.json";
 import indexes from "../../../../retrieval/indexes.json";
 
 const count = z.number().int().nonnegative();
@@ -127,14 +127,6 @@ export function recovery(report: Development, comparison: keyof Development["com
   const total = before.scores?.false_refusals?.count;
   const count = report.comparisons[comparison].recovered;
   return total && count !== null ? { count, total } : null;
-}
-
-export function reviewProgress(report: Development) {
-  const methods = Object.values(report.variants);
-  const outputs = report.cases * methods.length;
-  const audited = methods.reduce((sum, m) => sum + m.audited, 0);
-  const complete = report.approved_labels === report.cases && audited === outputs;
-  return { outputs, audited, complete };
 }
 
 const overall = z.object({ overall: z.object({

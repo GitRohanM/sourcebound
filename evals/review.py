@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 from ingestion.corpus import ROOT
 
 from .dataset import (
-    HERE,
+    DATA,
     Dataset,
     Record,
     Review,
@@ -160,9 +160,9 @@ def main():
     dev = load_development()
     dev.verify(pages)
     dataset = dev
-    folder = HERE
+    folder = DATA
     output = ROOT / "data/development-review.md"
-    manifest = HERE / "split.json"
+    manifest = DATA / "split.json"
     if args.private:
         dataset = private_set(args.private)
         dataset.verify(pages)

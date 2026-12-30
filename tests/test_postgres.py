@@ -9,7 +9,6 @@ import pytest
 from evals.dataset import load_development
 from evals.frozen import load_encoder, read_pages
 from ingestion.corpus import MANIFEST, check_evidence, extract
-from ingestion.encoders import COMPARATOR, Encoder
 from ingestion.pilot import check_literals, run_pilot
 from ingestion.store import (
     active,
@@ -22,6 +21,7 @@ from ingestion.store import (
     select_hits,
     stage,
 )
+from retrieval.encoders import COMPARATOR, Encoder
 
 pytestmark = pytest.mark.postgres
 

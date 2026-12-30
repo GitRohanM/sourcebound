@@ -372,7 +372,7 @@ def main():
     parser.add_argument(
         "--check-allowance",
         action="store_true",
-        help="Check Launch 5 allowance access without a code",
+        help="Check access to the allowance without a code",
     )
     parser.add_argument(
         "--release-commit", help="Full commit verified on the deployed API and preview"

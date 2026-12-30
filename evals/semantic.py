@@ -5,26 +5,23 @@ Saved vectors make the scores reproducible. Only embed() contacts Gemini.
 
 import argparse
 import base64
-import hashlib
 import json
 import os
 from array import array
 from itertools import batched
 
-from ingestion.corpus import ROOT, digest
+from ingestion.corpus import digest
 from ingestion.store import connect, prepare
-from retrieval.encoders import BATCH, DIM, PREFERRED, Encoder, unit_vector
+from retrieval.encoders import BATCH, PREFERRED, Encoder, unit_vector
 from retrieval.indexes import INDEXES
 
 from .__main__ import report, run, save
-from .dataset import HERE, approved, load_development, verify_manifest
+from .dataset import DATA, approved, load_development, verify_manifest
 from .frozen import FIXTURES, read_gzip, read_pages, write_gzip
 from .scoring import METHODS, validate_baseline
 
 BUNDLE = FIXTURES / "semantic-vectors.json.gz"
-SCORES = HERE / "semantic.json"
-# Passage vectors kept by the first import. They are the ones published to the private index.
-IMPORTED = ROOT / "data/launch-2/semantic-vectors"
+SCORES = DATA / "semantic.json"
 
 
 def pack(values):
@@ -46,14 +43,6 @@ def inputs(dev, pages):
         digest("query", text): text for text in (encoder.query(c.question) for c in dev.cases)
     }
     return documents, queries
-
-
-def imported(text):
-    name = hashlib.sha256(json.dumps([PREFERRED, DIM, text, False]).encode()).hexdigest()
-    path = IMPORTED / (name + ".json")
-    if not path.exists():
-        raise ValueError("A saved passage vector is missing. Restore the first import's files")
-    return json.loads(path.read_text(encoding="utf8"))
 
 
 class SavedEncoder(Encoder):
@@ -78,12 +67,14 @@ def load_saved(dev, pages):
     return SavedEncoder(read_gzip(BUNDLE), documents.keys() | queries.keys())
 
 
-def embed(dev, pages, encoder):
-    """Embed only the questions. Write nothing unless every vector is present and valid."""
+def embed(dev, pages):
+    """Embed every passage and question again. Write nothing unless every vector is valid."""
     documents, queries = inputs(dev, pages)
-    vectors = {key: pack(imported(text)) for key, text in documents.items()}
-    for keys in batched(queries, BATCH):
-        found = encoder.embed([queries[key] for key in keys], query=True)
+    jobs = [(documents, keys, False) for keys in batched(documents, BATCH)]
+    jobs += [(queries, keys, True) for keys in batched(queries, BATCH)]
+    encoder, vectors = Encoder(PREFERRED, call_limit=len(jobs)), {}
+    for texts, keys, query in jobs:
+        found = encoder.embed([texts[key] for key in keys], query=query)
         vectors.update(zip(keys, map(pack, found), strict=True))
     vectors = dict(sorted(vectors.items()))
     write_gzip(
@@ -95,11 +86,11 @@ def embed(dev, pages, encoder):
             "vectors": vectors,
         },
     )
-    return len(queries)
+    return len(jobs)
 
 
 def score(db, dev, pages, encoder):
-    reviewed = approved(dev, HERE / "reviews.json")
+    reviewed = approved(dev, DATA / "reviews.json")
     traces = run(db, dev, pages, encoder, expected=INDEXES[PREFERRED])
     current = report(dev, verify_manifest(dev), reviewed, traces, encoder=PREFERRED)
     validate_baseline(current)

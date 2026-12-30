@@ -1,6 +1,6 @@
 import snapshot from "../../../../fixtures/manifest.json";
 import fixture from "../../../../fixtures/walkthrough.json";
-import split from "../../../../evals/split.json";
+import split from "../../../../evals/data/split.json";
 import indexes from "../../../../retrieval/indexes.json";
 import { z } from "zod";
 import { eventSchema, reduceTurn, startTurn, type StreamEvent, type TurnState } from "./events";
@@ -49,7 +49,7 @@ export function replay(scope: Scope, raw: unknown[] = fixture[scope]) {
   return recording;
 }
 
-// Phase 4's release command is the review gate. Only consume its public export format.
+// Publishing is the review gate. Only consume its public export format.
 const bundle = z.strictObject({
   version: z.literal(1), mode: z.literal("replay"),
   run_id: z.string().regex(/^[a-f0-9]{32}$/), case_id: z.string().regex(/^D(0[1-9]|[1-3]\d|40)$/),

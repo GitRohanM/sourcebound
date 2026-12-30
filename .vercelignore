@@ -11,7 +11,7 @@
 **/*.tsbuildinfo
 **/sourcebound-decisions*.json
 **/sourcebound-audits*.json
-data
+/data
 supabase
 ingestion
 retrieval/*
@@ -20,9 +20,11 @@ tests
 apps/api
 apps/web/scripts/walkthrough.mts
 evals/*
-!evals/split.json
-!evals/semantic.json
-!evals/final.json
+!evals/data
+evals/data/*
+!evals/data/split.json
+!evals/data/semantic.json
+!evals/data/final.json
 fixtures/*
 !fixtures/manifest.json
 !fixtures/walkthrough.json

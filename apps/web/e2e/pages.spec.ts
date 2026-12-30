@@ -4,7 +4,7 @@ import manifest from "../../../fixtures/manifest.json" with { type: "json" };
 import report from "../public/benchmarks/development.json" with { type: "json" };
 import indexes from "../../../retrieval/indexes.json" with { type: "json" };
 import recorded from "../public/benchmarks/recorded.json" with { type: "json" };
-import final from "../../../evals/final.json" with { type: "json" };
+import final from "../../../evals/data/final.json" with { type: "json" };
 
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
@@ -62,9 +62,7 @@ test("all six static routes work without external traffic", async ({ page, baseU
     }
     if (route === "benchmarks") {
       const stats = page.locator(".pair-stats");
-      const quality = page.getByRole("region", { name: "Answer quality" });
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
-      if (!report.variants.A.audited) await expect(quality).toHaveCount(0);
       const sealed = page.getByRole("region", { name: "Final test: " + finalScore + " handled correctly" });
       await expect(sealed.getByText("Answered correctly").locator("..")).toContainText(final.answered + " of " + final.answerable);
       await expect(sealed.getByText("Declined correctly").locator("..")).toContainText(final.declined + " of " + final.unanswerable);

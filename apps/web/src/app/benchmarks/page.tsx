@@ -10,7 +10,7 @@ export const metadata = { title: "Benchmarks" };
 
 function retrieval() {
   // Real Gemini embeddings. The word-hash baseline only guards against regressions in CI.
-  const { methods } = semantic.parse(JSON.parse(readFileSync("../../evals/semantic.json", "utf8")));
+  const { methods } = semantic.parse(JSON.parse(readFileSync("../../evals/data/semantic.json", "utf8")));
   return (["lexical", "hybrid", "vector"] as const).map(name => {
     const { overall: m } = methods[name];
     return { name, first: m.section_recall_at_8 * 100, second: m.complete_coverage_at_8 * 100, count: m.complete_count };

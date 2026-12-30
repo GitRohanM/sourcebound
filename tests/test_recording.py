@@ -318,7 +318,7 @@ def test_the_published_record_says_who_did_the_checking(material, folders, monke
         c.id: {"reviewer": "tester", "decision": "approved", "fingerprint": c.fingerprint}
         for c in dev.cases
     }
-    monkeypatch.setattr(recording, "HERE", folders)
+    monkeypatch.setattr(recording, "DATA", folders)
     # One label left to the AI keeps the whole set marked as AI-checked.
     for reviewer, expected in (("tester", "person"), (AI_REVIEWER, "ai")):
         ledger["D40"]["reviewer"] = reviewer
@@ -337,6 +337,20 @@ def test_readme_claims_a_human_check_only_when_the_record_does():
     person = record["answers_checked_by"] == "person"
     assert ("by hand" in readme) == person
     assert ("No person has checked them yet" in readme) != person
+
+
+def test_vectors_can_be_rebuilt_from_the_saved_pages_alone(material, tmp_path, monkeypatch):
+    calls = []
+
+    def simulated(self, texts, *, query=False):
+        calls.append((len(texts), query))
+        return [fixture(text) for text in texts]
+
+    monkeypatch.setattr(semantic, "BUNDLE", tmp_path / "vectors.json.gz")
+    monkeypatch.setattr(semantic.Encoder, "embed", simulated)
+    assert semantic.embed(*material) == len(calls) == 19
+    assert [sum(n for n, query in calls if query == q) for q in (False, True)] == [249, 40]
+    assert len(semantic.load_saved(*material).vectors) == 289
 
 
 def test_saved_vectors_keep_database_precision_and_match_their_questions(material, monkeypatch):

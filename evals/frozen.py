@@ -17,8 +17,8 @@ from ingestion.corpus import (
     extract,
     load_pages,
 )
-from ingestion.encoders import DIM, FIXTURE, Encoder, unit_vector
 from ingestion.store import prepare
+from retrieval.encoders import DIM, FIXTURE, Encoder, unit_vector
 
 from .dataset import REVISION, load_development
 

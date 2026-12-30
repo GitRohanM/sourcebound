@@ -1,0 +1,138 @@
+# How Sourcebound was tested
+
+The [README](../README.md#results) has the results. This page explains how they were measured and how to repeat each test. Set up the database first by following [Check the search](running.md#check-the-search).
+
+| Test | Questions | Who checked it |
+| --- | --- | --- |
+| [Final test](#final-test) | 20 sealed ones, asked once | A person, with help from an AI |
+| [Recorded answers](#recorded-answers) | 12 chosen in advance | A person checked the answers. The expected answers were checked by an AI |
+| [Search scores](#search-scores) | 30 the docs can answer | An AI checked the expected answers |
+| [Offline comparison](#offline-comparison) | 40 | Nobody. It measures how the steps behave, not whether answers are right |
+
+## The questions
+
+| Type | Development | Sealed |
+| --- | ---: | ---: |
+| Asked in different words than the docs use | 13 | 7 |
+| About an exact term or flag | 10 | 5 |
+| Need more than one section | 7 | 3 |
+| Partly or fully missing from the docs | 10 | 5 |
+| **Total** | **40** | **20** |
+
+Each question has an expected answer, the exact quotes that support it and anything the docs leave out. [The 40 development questions](../evals/data/development.json) guided the work. The 20 sealed ones stayed outside the repository until the final test, and only counts were published. [split.json](../evals/data/split.json) holds a fingerprint of both sets, so neither can change unnoticed.
+
+[reviews.json](../evals/data/reviews.json) records who checked each of the 40 expected answers. So far that is Claude, an AI, which compared each one with the saved pages. Scores that use them are provisional until a person has checked them.
+
+## Final test
+
+This ran once, on 30 December 2026, after the code was frozen. [final.json](../evals/data/final.json) holds the result: 18 of 20 handled correctly. These rules were fixed before the run:
+
+- A person checks every expected answer first, with four wrong ones mixed in. Any real ones they turn down are left out, and the result says how many. At least 15 must remain.
+- The test starts only if the app's code, models and settings match the published recording.
+- Each question is asked once. A question that fails counts as wrong, and the reason is saved.
+- Two failures in a row end the session, so an outage can't use up the questions that are left.
+- A person checks every answer, with four wrong ones mixed in.
+- The result is published whatever it shows.
+
+The questions live in `../sourcebound-private/heldout.json`, outside this repository. Each step refuses to run until the one before it is done.
+
+```powershell
+uv run --locked --all-extras python -m evals.final --labels
+uv run --locked --all-extras python -m evals.final --import-labels FILE --reviewer YOUR_HANDLE
+uv run --locked --all-extras python -m scripts.live_session --final
+uv run --locked --all-extras python -m evals.final --import-answers FILE --reviewer YOUR_HANDLE
+uv run --locked --all-extras python -m evals.final --publish
+```
+
+The first command writes a page for checking the expected answers, and the third writes one for checking the app's answers. Run `python -m evals.final` without options to see how far the test has got. It never prints a question.
+
+Two private files record the help a reviewer gets:
+
+- `plain-words.json` puts each question (`questions`, by ID) and each docs text in everyday language, for someone who doesn't know FastAPI. The texts are listed by their exact words, under `quotes` for the expected answers and `cited` for the app's answers. For this test, Claude wrote all of them from the questions and the page text alone.
+- `pointed-out.json` lists the planted wrong answers the reviewer was told about while checking the expected answers. The public result says how many. For this test, the reviewer found two of the four alone, and Claude pointed out the other two.
+
+These questions have been used now. Measuring a changed version fairly needs new ones.
+
+## Recorded answers
+
+[Twelve questions](../evals/compare/runs.py) were chosen before the run and asked once each. The demo replays the ones the app got right.
+
+Start Docker Desktop, run the command and paste a Gemini key into the window that opens. The window shows progress and closes by itself. The key is used for that run only and is never saved.
+
+```powershell
+uv run --locked --all-extras python -m scripts.live_session
+```
+
+It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and so do two failures in a row. The next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
+
+Check the answers in `data/answer-review.html`, save the file, then import and publish it. The page mixes in four wrong answers, and the import is refused unless all of them are rejected. Replace `RUN_ID`, `FILE` and the handle.
+
+```powershell
+uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews FILE --reviewer YOUR_HANDLE
+uv run --locked --all-extras python -m evals.recording RUN_ID --publish
+```
+
+Failures count in the score, and `failures.json` in the folder for that run says why each one happened. It never contains questions or replies. The published record says whether a person or an AI did the checking, and the site takes its wording from that.
+
+Back up `data/comparisons`. Release checks compare the public answers with those private records.
+
+## Search scores
+
+Each method returns up to eight passages for each of the 30 questions the docs can answer.
+
+- **Everything found** counts the questions where all the needed sections are in those eight.
+- **Average share found** (recall@8) is the share of needed sections found, averaged over the questions.
+
+[semantic.json](../evals/data/semantic.json) compares keywords, Gemini vectors and both combined. The Gemini vectors are saved in the repository, so checking the scores needs a database but no key. CI runs the same check.
+
+```powershell
+uv run --locked --all-extras python -m evals.semantic --check
+```
+
+[baseline.json](../evals/data/baseline.json) uses simple offline vectors instead. `python -m evals run` fails if any of its scores drop, so it guards against mistakes. It says nothing about real search quality.
+
+## Offline comparison
+
+This compares three versions of the workflow on the 40 development questions. Text matching stands in for Gemini, so it shows how the steps behave, not how good the answers are.
+
+| Version | Answered | Declined | Second searches | Median time |
+| --- | ---: | ---: | ---: | ---: |
+| A. Search, then answer | 40 | 0 | 0 | 19.1 ms |
+| B. A, with an evidence check | 11 | 29 | 0 | 19.4 ms |
+| C. B, with one more search for missing parts | 11 | 29 | 29 | 35.2 ms |
+
+The 29 second searches changed nothing, rescued none of the 19 questions B had wrongly declined, and added about 15 ms each. That step stays off. The rule for turning it on is in [report.py](../evals/compare/report.py). It needs a reviewed live comparison with more questions rescued than lost, no new unsupported claims and costs within a limit set in advance.
+
+To repeat it in a temporary database:
+
+```powershell
+uv run --locked --offline --all-extras python -m scripts.offline_comparison
+```
+
+B and C share the same first check, so any difference comes from the second search. Timing uses three extra runs per question, in rotating order. The [published report](../apps/web/public/benchmarks/development.json) holds only totals, and `python -m evals.compare validate` checks it without a database.
+
+## Check the expected answers
+
+This is the review that a person still has to do for the 40 development questions.
+
+```powershell
+uv run --locked --all-extras python -m evals.review
+```
+
+Open `data/review-session.html`. For each question, check the wording, the allowed pages, every required fact and the text around each quote. If something is marked as missing, look for it on every allowed page. Approve or reject, export your decisions, then import the file.
+
+```powershell
+uv run --locked --all-extras python -m evals.review --import-decisions FILE --reviewer YOUR_HANDLE
+```
+
+Each decision is tied to a fingerprint of the question and the saved pages, so it expires if either changes. A person's decision replaces the AI's, but never another person's.
+
+## Refresh the saved inputs
+
+The [saved pages and vectors](../fixtures) come from [one FastAPI commit](https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde) and carry its [license](../fixtures/FASTAPI-LICENSE). After `python -m ingestion render`, rebuild them with:
+
+```powershell
+uv run --locked --all-extras python -m evals refresh
+```
+
+Every run checks the 249 passages and 40 questions against the saved vectors, so a mismatch can't go unnoticed. Rankings are never saved.

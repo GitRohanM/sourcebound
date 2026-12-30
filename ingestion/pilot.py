@@ -7,7 +7,7 @@ from .store import prepare, search, stage
 
 
 def check_literals(db):
-    sql = (ROOT / "supabase/tests/Sourcebound-search-checks.sql").read_text(encoding="utf-8")
+    sql = (ROOT / "supabase/tests/search.sql").read_text(encoding="utf-8")
     rows = db.execute(sql).fetchall()
     for r in rows:
         query = symbols(r["needle"], query=True)

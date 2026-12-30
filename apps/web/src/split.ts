@@ -1,4 +1,4 @@
-import split from "../../../evals/split.json";
+import split from "../../../evals/data/split.json";
 
 const labels = {
   conceptual: "Conceptual paraphrases",
