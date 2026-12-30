@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 from apps.api.contracts import Digest, Strict
 from ingestion.corpus import ROOT, digest
 
-from .compare.report import Run, RunID
+from .compare.report import Commit, Run, RunID
 from .compare.runs import checkpoint, git, inputs, load, new_run, read_run, review, write
 from .dataset import (
     DATA,
@@ -24,6 +24,7 @@ from .dataset import (
     verify_manifest,
 )
 from .frozen import read_pages
+from .provenance import Evaluation, current, remember, remembered, standing
 from .recording import (
     SUMMARY,
     Decision,
@@ -241,6 +242,7 @@ def check_ready(sealed, dev):
 def open_test(sealed, dev):
     config, cases = check_ready(sealed, dev)
     if not sealed.started:
+        remember(sealed.folder, dev)
         write(sealed.folder / "run.json", new_run("heldout", config).model_dump(mode="json"))
     return Run.model_validate(load(sealed.folder / "run.json")), cases
 
@@ -305,12 +307,16 @@ def import_answers(sealed, dev, pages, source, reviewer):
 
 
 class Final(Strict):
-    """Counts only. No question, answer or case ID leaves the private folder."""
+    """Counts only. No question, answer or case ID leaves the private folder.
 
-    schema_version: Literal[1] = 1
+    Version 2 adds the fingerprint of the app that was tested.
+    """
+
+    schema_version: Literal[1, 2]
+    evaluation: Evaluation | None = None
     run_id: RunID
     recording: RunID
-    commit: Annotated[str, Field(pattern=r"^[a-f0-9]{40}$")]
+    commit: Commit
     split_id: Digest
     writer: Literal["gemini-3.5-flash-lite"]
     grader: Literal["gemini-3.5-flash-lite"]
@@ -330,6 +336,8 @@ class Final(Strict):
 
     @model_validator(mode="after")
     def adds_up(self) -> Self:
+        if (self.evaluation is None) != (self.schema_version == 1):
+            raise ValueError("Only version 2 has a fingerprint, and it needs one")
         asked = self.answerable + self.unanswerable
         if (
             asked + self.left_out != QUESTIONS
@@ -353,6 +361,7 @@ def publish(sealed, pages):
     reasons = load(notes) if notes.exists() else {}
     failed = [reasons[c.id] for c, r in pairs if r.outcome == "error"]
     final = Final(
+        **remembered(sealed.folder),
         run_id=run.id,
         recording=recorded_run().id,
         commit=run.commit,
@@ -373,19 +382,23 @@ def publish(sealed, pages):
         labels_planted=len(WRONG_LABELS),
         labels_pointed_out=len(sealed.pointed_out),
     )
-    write(RESULT, final.model_dump(mode="json"))
+    write(RESULT, final.model_dump(mode="json", exclude_none=True))
     return final
 
 
-def validate_final(recorded):
-    """CI cannot see the private folder, so confirm that the public result describes this app."""
+def validate_final():
+    """CI cannot see the private folder, so report which app the public result describes.
+
+    An older result stays valid for the version it tested. One that claims to describe today's app
+    has to have used today's questions too.
+    """
     if not RESULT.exists():
-        return
+        return "missing"
     final = Final.model_validate(load(RESULT))
-    if final.split_id != verify_manifest(load_development())["split_id"]:
-        raise ValueError("The final result used different questions")
-    if final.recording != recorded.run_id:
-        raise ValueError("The final result describes an earlier version of the app")
+    state = standing(final.evaluation, current())
+    if state == "current" and final.split_id != verify_manifest(load_development())["split_id"]:
+        raise ValueError("The final result names today's app but used different questions")
+    return state
 
 
 def status(sealed):

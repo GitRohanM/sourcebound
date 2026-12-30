@@ -16,8 +16,8 @@ import Book from "./book";
 const outcomes = [["answered", "Answered"], ["declined", "Declined"]] as const;
 type Outcome = (typeof outcomes)[number][0];
 
-export default function Home({ turns, right, asked }: {
-  turns: Record<Outcome, TurnState>; right: number; asked: number;
+export default function Home({ turns, right, asked, historical }: {
+  turns: Record<Outcome, TurnState>; right: number; asked: number; historical: boolean;
 }) {
   const [outcome, choose] = useState<Outcome>("answered");
   const turn = turns[outcome];
@@ -54,7 +54,7 @@ export default function Home({ turns, right, asked }: {
         </div>
       </div>
       <div className="example-foot">
-        <span>{right} of {asked} final test questions were handled correctly</span>
+        <span>{right} of {asked} final test questions were handled correctly{historical && " by an earlier version"}</span>
         <Link className="link" href="/benchmarks/">See how it was tested <ArrowRight size={16} /></Link>
       </div>
       </Switcher>

@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -255,9 +254,8 @@ def test_the_public_result_counts_everything_and_names_nothing(sealed, material,
     assert not any(c.question in text or c.family in text for c in sealed.data.cases)
     audits = json.loads((sealed.folder / "audits.json").read_text(encoding="utf8"))
     assert not any(a["release_replay"] for a in audits.values())
-    final.validate_final(SimpleNamespace(run_id=result.recording))
-    with pytest.raises(ValueError, match="earlier version of the app"):
-        final.validate_final(SimpleNamespace(run_id="0" * 32))
+    # This run saved its fingerprint before the first question, so the score is today's.
+    assert result.schema_version == 2 and final.validate_final() == "current"
     data = json.loads(text)
     for change in ({"answered": 15}, {"errors": 0}, {"left_out": 0}, {"reasons": {}}):
         with pytest.raises(ValidationError, match="do not add up"):

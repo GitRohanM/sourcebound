@@ -64,6 +64,9 @@ test("all six static routes work without external traffic", async ({ page, baseU
       const stats = page.locator(".pair-stats");
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
       const sealed = page.getByRole("region", { name: "Final test: " + finalScore + " handled correctly" });
+      // This result predates fingerprints, so it can only belong to the version it names.
+      await expect(sealed).toContainText("Historical · evaluated at " + final.commit.slice(0, 7));
+      await expect(sealed).toContainText("not today’s");
       await expect(sealed.getByText("Answered correctly").locator("..")).toContainText(final.answered + " of " + final.answerable);
       await expect(sealed.getByText("Declined correctly").locator("..")).toContainText(final.declined + " of " + final.unanswerable);
       const earlier = page.getByRole("region", { name: "Earlier recording: " + recorded.correct.length + " of 12 " + (person ? "handled correctly" : "passed an AI check") });
@@ -128,7 +131,7 @@ test("pages claim a person's check only when the record says so", async ({ page 
 
 test("every recorded answer opens its exact quotes and every refusal names the gap", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText(finalScore + " final test questions")).toBeVisible();
+  await expect(page.getByText(finalScore + " final test questions were handled correctly by an earlier version")).toBeVisible();
   await expect(page.getByRole("button", { name: /Open citation/ }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Declined" }).click();
   await expect(page.getByText(/do not establish/)).toBeVisible();

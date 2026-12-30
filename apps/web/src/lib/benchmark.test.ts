@@ -5,7 +5,8 @@ import split from "../../../../evals/data/split.json";
 import recordedRun from "../../public/benchmarks/recorded.json";
 import scores from "../../../../evals/data/semantic.json";
 import finalRun from "../../../../evals/data/final.json";
-import { developmentReport, finalTest, recorded, recovery, semantic } from "./benchmark";
+import app from "../../../../evals/data/evaluation.json";
+import { developmentReport, evaluation, finalTest, recorded, recovery, semantic, standing } from "./benchmark";
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
   const current = developmentReport.parse(report);
@@ -100,7 +101,7 @@ test("what the pages say in words about the final test is true of its record", (
   expect(run.reasons).toEqual({ provider_error: 2 });
   expect(run).toMatchObject({ labels_planted: 4, labels_pointed_out: 2 });
   for (const change of [
-    { answered: run.answered + 2 }, { errors: 0 }, { reasons: {} }, { left_out: 1 }, { split_id: "0".repeat(64) },
+    { answered: run.answered + 2 }, { errors: 0 }, { reasons: {} }, { left_out: 1 }, { split_id: "0" }, { schema_version: 2 }, { schema_version: 3 },
     { answers_checked_by: "ai" }, { labels_checked_by: "ai" }, { labels_pointed_out: undefined }, { question: "private" },
   ]) expect(finalTest.safeParse({ ...finalRun, ...change }).success).toBe(false);
 });
@@ -113,4 +114,28 @@ test("published search scores and recorded answers match their review rules", ()
     { answered: run.answered + 1 }, { errors: 12 }, { correct: [...run.correct.slice(1), run.correct[1]] },
     { answerable: 7 }, { answers_checked_by: "claude" }, { labels_checked_by: undefined }, { corpus: indexes["fixture-words-v3"] }, { reviewer: "private" },
   ]) expect(recorded.safeParse({ ...recordedRun, ...change }).success).toBe(false);
+});
+
+test("a score is current only when it was measured on exactly today's app", () => {
+  const now = evaluation.parse(app);
+  const old = finalTest.parse(finalRun);
+  expect(old.evaluation).toBeUndefined();
+  expect(standing(old, now)).toBe("historical");
+  const fresh = finalTest.parse({ ...finalRun, schema_version: 2, evaluation: now });
+  expect(standing(fresh, now)).toBe("current");
+  // A changed prompt, setting or question set keeps the result but makes it an earlier version's.
+  const zero = "0".repeat(64);
+  for (const part of ["prompts", "models", "app", "questions"]) {
+    const changed = evaluation.parse({ ...now, digest: zero, parts: { ...now.parts, [part]: zero } });
+    expect(standing(fresh, changed)).toBe("historical");
+  }
+  expect(() => standing({ ...fresh, split_id: zero }, now)).toThrow("something else");
+  expect(() => standing(fresh, { ...now, parts: { ...now.parts, prompts: zero } })).toThrow("something else");
+  for (const change of [{ version: 2 }, { digest: "short" }, { parts: {} }, { path: "C:/private" }]) {
+    expect(evaluation.safeParse({ ...now, ...change }).success).toBe(false);
+  }
+  // A fingerprint can't be added to an older record, or left out of a newer one.
+  expect(finalTest.safeParse({ ...finalRun, evaluation: now }).success).toBe(false);
+  expect(recorded.safeParse({ ...recordedRun, schema_version: 2, evaluation: now }).success).toBe(false);
+  expect(recorded.safeParse({ ...recordedRun, schema_version: 2, evaluation: now, commit: finalRun.commit }).success).toBe(true);
 });
