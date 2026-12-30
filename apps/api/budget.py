@@ -14,6 +14,11 @@ QUOTES = 1500
 SHARE = 12_500
 # Outlasts the 75-second turn, so only an abandoned hold ever expires.
 HOLD_SECONDS = 90
+# One optional extra grade. Its reply and the answer each get a bounded share of the turn.
+# These are cautious limits, not measured ones.
+RETRY_DELAY = 1.0
+REGRADE_SECONDS = 20
+WRITE_SECONDS = 20
 
 
 @dataclass(frozen=True)

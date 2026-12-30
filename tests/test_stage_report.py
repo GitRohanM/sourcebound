@@ -70,6 +70,8 @@ def test_timing_summary_separates_attempts_and_counts_failures():
         [record(grade_repairs={"private": 1})],
         [record(grade_repairs={"repeated_line": 0})],
         [record(error_types=["RuntimeError"])],
+        [record(provider_failures=["private"])],
+        [record(grade_retries=2)],
         [record(outcome="unavailable", error_types=["private message"])],
         [record(), record(2, encoder="gemini-embedding-2", revision=INDEXES["gemini-embedding-2"])],
     ],
@@ -103,6 +105,20 @@ def test_recoveries_and_error_types_are_aggregated():
     assert summarize(rows).endswith(
         "Grading recoveries\nrepeated_line  2\ntopic_text  2\n"
         "Error types\nRuntimeError < ServerError  2"
+    )
+
+
+def test_second_grades_and_provider_failures_are_counted_beside_older_records():
+    failed = {"outcome": "grader", "failed_stage": "1.grade", "grade_failure": "provider_error"}
+    rows = [
+        record(1, grade_retries=1, provider_failures=["temporary"]),
+        record(2, grade_retries=1, provider_failures=["temporary", "temporary"], **failed),
+        record(3, provider_failures=["transport"], **failed),
+        record(4, **failed),
+    ]
+    assert summarize(rows).endswith(
+        "Grading failures\nprovider_error  3\nSecond grades\nfailed  1\ngraded  1\n"
+        "Provider failures\ntemporary  3\ntransport  1"
     )
 
 

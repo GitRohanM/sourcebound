@@ -17,6 +17,7 @@ from apps.api.budget import Room, path
 from apps.api.contracts import Passage, Query, Span, Turn
 from apps.api.database import Scope, Store, cache_key
 from apps.api.evidence import validate_span
+from apps.api.failures import ProviderIssue, classify
 from apps.api.grading import (
     GradeIssue,
     GradeRepair,
@@ -212,6 +213,7 @@ def simulate(
     shared=False,
     saved=None,
     pages=None,
+    retry=False,
 ):
     caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
     scope = Scope(
@@ -229,11 +231,11 @@ def simulate(
     store = AsyncMock()
     granted, denied = [], []
 
-    async def admit(_tester, request_id, _caps, need_calls, need, want, _seconds):
+    async def admit(_tester, request_id, _caps, need_calls, want_calls, need, want, _seconds):
         assert request_id == RID
         if shared or calls < need_calls or tokens < need:
             return None
-        return {"held_calls": need_calls, "held_tokens": min(want, tokens)}
+        return {"held_calls": min(want_calls, calls), "held_tokens": min(want, tokens)}
 
     async def charge(_tester, request_id, attempt, _caps, cost):
         assert request_id == RID and attempt == len(granted) + 1
@@ -273,6 +275,7 @@ def simulate(
             daily_calls=12,
             daily_tokens=150000,
             groq_free_verified=False,
+            grade_retry=retry,
         ),
         store,
         tester="tester" if beta else None,
@@ -347,7 +350,7 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
 
     events, log, scope = simulate(rows, model_reply, caplog)
     assert log["failed_stage"] is None
-    assert not {"grade_failure", "grade_repairs", "error_types"} & log.keys()
+    assert not {"grade_failure", "grade_repairs", "error_types", "provider_failures"} & log.keys()
     result = audit(events, RID, scope, pinned, case)
     if case == "both":
         assert result == {"outcome": "answered", "claims": 2, "citations": 2}
@@ -642,3 +645,134 @@ def test_a_live_call_without_a_hold_is_refused():
         asyncio.run(model.admit(QUESTION, PREFERRED))
     store.charge.assert_not_awaited()
     store.admit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("error", "issue"),
+    [
+        (APIError(429, {}), "throttled"),
+        (TimeoutError(), "timeout"),
+        (httpx.ReadTimeout(PRIVATE), "timeout"),
+        (httpx.ConnectError(PRIVATE), "transport"),
+        (APIError(502, {}), "temporary"),
+        (APIError(503, {}), "temporary"),
+        (APIError(504, {}), "temporary"),
+        (APIError(400, {}), "rejected"),
+        (APIError(403, {}), "rejected"),
+        (APIError(500, {}), "unknown"),
+        (RuntimeError(PRIVATE), "unknown"),
+    ],
+)
+def test_provider_failures_map_to_a_closed_set(error, issue):
+    assert classify(error) is ProviderIssue(issue)
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    monkeypatch.setattr("apps.api.providers.RETRY_DELAY", 0)
+
+
+def failing_grades(rows, *errors):
+    """Fail the first grades in order, then reply normally."""
+    left, reply = list(errors), model_replies(rows)
+
+    def respond(**call):
+        if left and "passages" in json.loads(call["contents"]):
+            raise left.pop(0)
+        return reply(**call)
+
+    return respond
+
+
+OUTAGE = 503, {"message": PRIVATE}
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_one_temporary_failure_recovers_within_three_calls(passages, caplog):
+    replies = failing_grades(passages, APIError(*OUTAGE))
+    events, log, _ = simulate(passages, replies, caplog, saved="vector", retry=True)
+    assert (log["outcome"], log["usage"]["calls"], log["grade_retries"]) == ("answered", 3, 1)
+    assert log["provider_failures"] == ["temporary"] and "error_types" not in log
+    assert sum(e.type in ("done", "error") for e in events) == 1
+    assert [e.stage for e in events if e.type == "status"] == [
+        "prepare",
+        "retrieve",
+        "grade",
+        "generate",
+    ]
+
+
+@pytest.mark.usefixtures("no_wait")
+@pytest.mark.parametrize(
+    ("errors", "options", "calls", "outcome"),
+    [
+        # Off by default.
+        ([APIError(*OUTAGE)], {"saved": "vector", "retry": False}, 1, "grader"),
+        # The search used a call, so a second grade would leave none for writing.
+        ([APIError(*OUTAGE)], {}, 2, "grader"),
+        ([APIError(*OUTAGE)], {"saved": "vector", "calls": 2}, 1, "grader"),
+        ([APIError(*OUTAGE)], {"saved": "vector", "tokens": 18_000}, 1, "grader"),
+        # Never a third grade.
+        ([APIError(*OUTAGE)] * 2, {"saved": "vector"}, 2, "grader"),
+        ([APIError(*OUTAGE)] * 2, {"saved": "vector", "calls": 9, "tokens": 90_000}, 2, "grader"),
+        ([APIError(*OUTAGE), APIError(429, {})], {"saved": "vector"}, 2, "quota"),
+        ([APIError(429, {})], {"saved": "vector"}, 1, "quota"),
+        ([APIError(403, {})], {"saved": "vector"}, 1, "grader"),
+        ([APIError(500, {})], {"saved": "vector"}, 1, "grader"),
+        ([httpx.ConnectError(PRIVATE)], {"saved": "vector"}, 1, "grader"),
+        ([httpx.ReadTimeout(PRIVATE)], {"saved": "vector"}, 1, "timeout"),
+    ],
+)
+def test_every_other_failure_stops(errors, options, calls, outcome, passages, caplog):
+    options = {"retry": True, **options}
+    events, log, _ = simulate(passages, failing_grades(passages, *errors), caplog, **options)
+    assert (log["outcome"], log["usage"]["calls"], log["denied"]) == (outcome, calls, 0)
+    assert events[-1].type == "error" and not any(e.type == "claim" for e in events)
+    assert log.get("grade_retries", 0) == (len(errors) if len(errors) > 1 else 0) // 2
+    if outcome == "grader":
+        assert log["grade_failure"] == "provider_error"
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_an_invalid_reply_is_never_graded_again(passages, caplog):
+    replies = [sdk_reply('{"parts":')]
+    _, log, _ = simulate(passages, replies, caplog, saved="vector", retry=True)
+    assert (log["grade_failure"], log["usage"]["calls"]) == ("invalid_json", 1)
+    assert "provider_failures" not in log
+
+
+@pytest.mark.usefixtures("no_wait")
+@pytest.mark.parametrize("problem", ["denied", "late", "cancelled"])
+def test_a_second_grade_needs_a_charge_and_enough_time(problem, passages, monkeypatch):
+    async def check():
+        store = AsyncMock()
+        store.charge.side_effect = [True, False]
+        settings = Settings(
+            beta=True, gemini_free_verified=True, gemini_key=PRIVATE, grade_retry=True
+        )
+        model = Live(settings, store, tester="tester", request_id=RID)
+        model.held, model.room = True, Room(3, 37_500)
+        # One second short of a delay, a second grade and an answer.
+        model.deadline = asyncio.get_running_loop().time() + (39 if problem == "late" else 75)
+        sdk = MagicMock()
+        sdk.__aenter__.return_value = sdk
+        sdk.models.generate_content = AsyncMock(side_effect=APIError(*OUTAGE))
+        model.google = MagicMock(return_value=sdk)
+        if problem == "cancelled":
+            monkeypatch.setattr("apps.api.providers.RETRY_DELAY", 30)
+            task = asyncio.create_task(model.grade(QUESTION, passages, []))
+            async with asyncio.timeout(5):
+                while not model.failures:
+                    await asyncio.sleep(0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            with pytest.raises(GradingError) as failure:
+                await model.grade(QUESTION, passages, [])
+            assert failure.value.reason is GradeIssue.PROVIDER
+        assert sdk.models.generate_content.await_count == 1
+        assert store.charge.await_count == (2 if problem == "denied" else 1)
+        assert model.grade_retries == 0
+
+    asyncio.run(check())

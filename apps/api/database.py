@@ -97,13 +97,13 @@ class Store:
                 )
             ).fetchone()
 
-    async def admit(self, tester, request_id, caps, calls, need, want, seconds):
+    async def admit(self, tester, request_id, caps, calls, want_calls, need, want, seconds):
         """Set capacity aside for one turn, or return None. This is not usage."""
         async with self.pool.connection() as conn:
             return await (
                 await conn.execute(
                     "select * from beta_admit(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (tester, request_id, *caps, calls, calls, need, want, seconds),
+                    (tester, request_id, *caps, calls, want_calls, need, want, seconds),
                 )
             ).fetchone()
 

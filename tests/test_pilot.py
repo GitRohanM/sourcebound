@@ -62,6 +62,7 @@ def settings(**changes):
         {"beta": True, "pilot_token": None, "daily_calls": 13},
         {"beta": True, "pilot_token": None, "daily_tokens": 150001},
         {"beta": True, "pilot_token": None, "corrective": True},
+        {"grade_retry": True},
         {"beta": True, "pilot_token": None, "groq_free_verified": True, "groq_key": "test"},
         {"pilot_token": "short"},
         {"pilot_token": " " * 40},

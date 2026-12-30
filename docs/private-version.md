@@ -121,10 +121,23 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 | `invalid_topic`, `duplicate_topic`, `omitted_topic` | The parts didn't match the wording of the question, or one was left out |
 | `invalid_reference`, `invalid_evidence` | The lines don't exist or aren't on the selected pages |
 | `missing_quote`, `ambiguous_quote` | A quote wasn't found exactly once. This version uses line numbers, so it shouldn't report these |
-| `provider_error` | The request to Gemini failed |
+| `provider_error` | The request to Gemini failed. `provider_failures` says how |
 | `unexpected` | Something else. Reproduce it with simulated replies |
 
 `grade_repairs` counts the small slips that were fixed. Logs never contain questions, answers or error messages.
+
+| `provider_failures` | Meaning |
+| --- | --- |
+| `throttled` | Gemini answered 429: its rate or daily limit |
+| `timeout` | No reply in time |
+| `transport` | The connection failed |
+| `temporary` | Gemini answered 502, 503 or 504 and asked to try later |
+| `rejected` | Gemini refused the request, for example because of a key or permission |
+| `unknown` | Anything else, including a plain 500 |
+
+### One second try, off by default
+
+`SOURCEBOUND_API_GRADE_RETRY=true` lets the app check the evidence once more after a `temporary` failure. Every other failure still stops at once. It also needs two calls left, enough tokens and about 41 seconds, so in practice it only helps when the search for an example question was already saved. Turn it on only after the logs show temporary failures that a second try would fix, and keep it off while you run the release checks. The failed call still counts.
 
 ## Stop it or go back
 
