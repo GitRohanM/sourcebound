@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -12,6 +13,7 @@ import httpx
 import pytest
 from google.genai import types
 from google.genai.errors import APIError
+from psycopg.errors import UndefinedFunction
 from pydantic import ValidationError
 
 from apps.api.contracts import Documents, Passage, Query
@@ -21,9 +23,11 @@ from apps.api.providers import Assessment, Live, Quota, Settings
 from evals.compare.runs import configuration, inputs
 from evals.dataset import load_development
 from evals.frozen import read_pages
+from ingestion.corpus import ROOT
 from ingestion.store import prepare
 from retrieval.encoders import COMPARATOR, FIXTURE, MODELS, PREFERRED, Encoder, fixture
 from retrieval.indexes import INDEXES
+from scripts import pilot
 from scripts.pilot import configuration as pilot_configuration
 from scripts.pilot import probe
 from scripts.stage_report import summarize
@@ -345,6 +349,7 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
         db.release = AsyncMock()
         db.admit = AsyncMock(return_value={"held_calls": 3, "held_tokens": 37500})
         db.saved_vector = MagicMock(return_value=None)
+        db.check_holds = AsyncMock()
         app = create_app(settings(beta=beta, pilot_token=None if beta else TOKEN), store=db)
         async with (
             app.router.lifespan_context(app),
@@ -354,6 +359,13 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
                 headers={"Origin": ORIGIN},
             ) as client,
         ):
+            if beta:
+                # The API went live before the holds migration, so no question could work.
+                db.check_holds.side_effect = UndefinedFunction
+                missing = await client.get("/ready")
+                assert missing.status_code == 503
+                assert "x-sourcebound-feedback" not in missing.headers
+                db.check_holds.side_effect = None
             ready = await client.get("/ready")
             assert ready.headers["x-sourcebound-access"] == "pilot"
             assert "X-Sourcebound-Access" in ready.headers["access-control-expose-headers"]
@@ -457,3 +469,28 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
     assert logged[0]["usage"]["tokens"] == 110
     summary = summarize([json.dumps(logged[0])])
     assert "1.generate" in summary and logged[0]["request_id"] not in summary
+
+
+def test_release_note_lists_what_to_apply_and_stays_out_of_git(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(pilot, "NOTES", tmp_path)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    origins = "https://api.example.org", "https://preview.example.org"
+    record = pilot.note(head, *origins)
+    assert record["index"] == INDEXES[PREFERRED] and "previous" not in record
+    path = next(tmp_path.iterdir())
+    old = json.loads(path.read_text(encoding="utf8"))
+    newest = max(old["migrations"])
+    del old["migrations"][newest]
+    path.write_text(json.dumps(old), encoding="utf8")
+    assert pilot.note(head, *origins, previous=path)["apply_first"] == [newest]
+    assert newest in capsys.readouterr().out
+    for commit, api in ((head[:7], origins[0]), (head, "https://api.example.org/path")):
+        with pytest.raises(ValueError):
+            pilot.note(commit, api, origins[1])
+
+
+@pytest.mark.parametrize("new", [{}, {"2.sql": "edited"}, {"2.sql": "b", "1.sql": "a"}])
+def test_an_applied_migration_can_never_change(new):
+    with pytest.raises(ValueError, match="migration"):
+        pilot.to_apply({"2.sql": "b"}, new)
+    assert pilot.to_apply({"2.sql": "b"}, {"2.sql": "b", "3.sql": "c"}) == ["3.sql"]

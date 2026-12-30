@@ -139,6 +139,37 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 
 `SOURCEBOUND_API_GRADE_RETRY=true` lets the app check the evidence once more after a `temporary` failure. Every other failure still stops at once. It also needs two calls left, enough tokens and about 41 seconds, so in practice it only helps when the search for an example question was already saved. Turn it on only after the logs show temporary failures that a second try would fix, and keep it off while you run the release checks. The failed call still counts.
 
+## Release a new version
+
+The site, API, database and index have to match, like the parts of one engine. The public demo stays up throughout, because it uses none of them.
+
+1. **Note what runs now.** Copy the commit, API address and preview address from Render and Vercel. Check that both still have the old version to go back to, that every plan is still free and that billing is off.
+
+   ```powershell
+   $api = 'https://YOUR-API-HOST'
+   uv run --locked --offline --all-extras python -m scripts.pilot note --commit OLD_COMMIT --api-origin $api --web-origin https://OLD-PREVIEW-HOST
+   ```
+
+2. **Build the new site** from a clean checkout of `main`, after [every check](running.md#tests-and-ci) has passed. Deploy the folder it prints to a protected preview. Open it in a private window and make sure it asks you to sign in.
+
+   ```powershell
+   uv run --locked --offline --all-extras python -m scripts.pilot build --api-origin $api
+   ```
+
+3. **Note the new version.** This lists the migrations to apply and says whether the index changed. It stops if a migration that is already applied was edited.
+
+   ```powershell
+   uv run --locked --offline --all-extras python -m scripts.pilot note --commit NEW_COMMIT --api-origin $api --web-origin https://NEW-PREVIEW-HOST --previous OLD_NOTE
+   ```
+
+4. **Update the database first.** Wait until no question is running. Apply the listed migrations in order, then run [the permission checks](../supabase/tests/release.sql) as the owner. Stop if they fail.
+5. **Deploy the API** from the same commit. Allow only the new preview's address. Leave the keys and limits alone, and keep `SOURCEBOUND_API_GRADE_RETRY` off.
+6. **[Check it](#check-a-deployment)** without a question first. Each real question is a separate decision.
+
+The notes stay in `data/releases/notes/`, which Git ignores. They hold addresses and fingerprints, never a key or code.
+
+`/ready` answers 503 if the database is missing something the API needs, so an API that was deployed too early never looks healthy. The tests rehearse this upgrade and the way back: usage counts survive, and nobody can pass a daily limit while old and new overlap.
+
 ## Stop it or go back
 
 To stop, revoke the codes or suspend the API. To go back to an earlier release, restore its API, preview and allowed origin together. The database migrations only add things, so they can stay.
