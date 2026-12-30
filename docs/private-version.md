@@ -12,6 +12,7 @@ The public site only replays saved answers. A separate private version answers n
 
 - Each code gets 3 Gemini calls and 37,500 reserved tokens a day. Everyone together gets 12 calls and 150,000. The day resets at 00:00 UTC.
 - One answer can take 3 calls, so four answers can use up the whole day. Failed calls count too.
+- A question starts only if the balance covers a full answer: 3 calls, or 2 when the search for an example question is still saved. A follow-up needs 4, so the app asks for a complete question instead. Neither uses a call.
 - Keep billing off at Google, Render, Supabase and Vercel. These limits can't stop a hosting bill by themselves. If you aren't sure that something is free, pause the service. The demo site keeps working.
 - Tracing, the second provider and the second search stay off. The API refuses to start this version with higher limits, or with either of the last two on.
 

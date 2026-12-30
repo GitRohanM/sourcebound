@@ -54,8 +54,16 @@ export function useAllowance() {
     }
   }
 
-  const exhausted = !!balance && (balance.shared_exhausted || !balance.calls_remaining || !balance.tokens_remaining);
+  // Checking and writing take two calls even when the search is already saved.
+  const exhausted = !!balance && (balance.shared_exhausted || balance.calls_remaining < 2 || !balance.tokens_remaining);
   return { balance, message, checking, exhausted, clear, check };
+}
+
+function advice({ shared_exhausted, calls_remaining: calls, tokens_remaining: tokens }: Balance) {
+  if (shared_exhausted) return "The shared limit has been reached.";
+  if (calls < 2 || !tokens) return "That is too little for another question today.";
+  return calls < 3 ? "A new question needs 3 calls, so it may be declined. An example question may still fit."
+    : "A full answer needs 3 calls.";
 }
 
 export function Allowance({ usage, readCode, busy }: {
@@ -70,9 +78,7 @@ export function Allowance({ usage, readCode, busy }: {
     <p role="status">{balance ? <>
       <strong>{balance.calls_remaining} {balance.calls_remaining === 1 ? "call" : "calls"} left</strong>
       {" · "}{balance.tokens_remaining.toLocaleString("en-US")} tokens left on this code.{" "}
-      {balance.shared_exhausted ? "The shared limit has been reached. " :
-        balance.calls_remaining > 0 && balance.calls_remaining < 3 ? "A full answer may need 3 calls. " : ""}
-      Resets at 00:00 UTC.
+      {advice(balance)} Resets at 00:00 UTC.
     </> : message || (busy ? "Check again after the question finishes." : "Checking uses no AI calls.")}</p>
   </div>;
 }

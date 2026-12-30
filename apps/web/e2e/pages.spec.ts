@@ -356,7 +356,7 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
-async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "grader" | "quota") {
+async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "grader" | "quota" | "short") {
   const revision = indexes["gemini-embedding-2"];
   const code = "b".repeat(40) + "-_1";
   const votes: unknown[] = [];
@@ -383,7 +383,9 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
       const midnight = new Date();
       midnight.setUTCHours(24, 0, 0, 0);
       return route.fulfill({ headers, json: {
-        calls_remaining: 3, tokens_remaining: 37500, shared_exhausted: outcome === "quota",
+        // The stopped question used nothing. Every other one used the whole day.
+        calls_remaining: outcome === "short" ? 2 : questions.length ? 0 : 3,
+        tokens_remaining: 37500, shared_exhausted: outcome === "quota",
         resets_at: midnight.toISOString().replace(".000Z", "Z"),
       } });
     }
@@ -393,7 +395,7 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     }
     questions.push(request.postDataJSON());
     const sampleEvents = outcome === "abstain" ? [...sample.streaming.slice(0, 3), ...sample.streaming.slice(-2)]
-      : outcome === "answer" ? sample.both : sample.both.slice(0, outcome === "gradeTimeout" || outcome === "grader" ? 4 : 5);
+      : outcome === "answer" ? sample.both : outcome === "short" ? sample.both.slice(0, 1) : sample.both.slice(0, outcome === "gradeTimeout" || outcome === "grader" ? 4 : 5);
     const frames: unknown[] = sampleEvents.map((event, i) => ({
       ...event, revision, attempt: 1, seq: i + 1,
       ...(event.type === "status" && { mode: "live" }),
@@ -403,7 +405,7 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     const request_id = sampleEvents[0]!.request_id;
     expect(new URL(request.url()).searchParams.get("timeout_evidence")).toBe("true");
     if (outcome !== "answer" && outcome !== "abstain") frames.push({
-      type: "error", code: outcome === "quota" || outcome === "grader" ? outcome : "timeout", incomplete: false, request_id,
+      type: "error", code: outcome === "short" ? "quota" : outcome === "quota" || outcome === "grader" ? outcome : "timeout", incomplete: false, request_id,
       ...(outcome === "quotes" && { excerpts: sample.both.flatMap(e => e.citations ?? []) }),
       revision, version: 1, attempt: 1, seq: frames.length + 1,
     });
@@ -440,6 +442,19 @@ test("beta balance blocks an exhausted pool without asking and clears on code ch
   expect(votes).toHaveLength(0);
 });
 
+test("beta question that cannot finish stops at the start and shows what is left", { tag: "@live" }, async ({ page, baseURL }) => {
+  const { button, questions, votes } = await betaPage(page, baseURL!, "short");
+  await button("Both pages").click();
+  await button("Ask").click();
+  await expect(page.getByText(/stopped at the start/)).toBeVisible();
+  await expect(page.getByText("2 calls left")).toBeVisible();
+  await expect(page.getByText(/An example question may still fit/)).toBeVisible();
+  await expect(page.getByText(/Retrieved excerpt/)).toHaveCount(0);
+  await expect(button("Helpful")).toHaveCount(0);
+  expect(questions).toHaveLength(1);
+  expect(votes).toHaveLength(0);
+});
+
 test("beta timeout opens verified source quotes without generating an answer", { tag: "@live" }, async ({ page, baseURL }) => {
   const { button, questions, votes } = await betaPage(page, baseURL!, "quotes");
   await button("Both pages").click();
@@ -447,7 +462,8 @@ test("beta timeout opens verified source quotes without generating an answer", {
   await expect(page.getByText("3 calls left")).toBeVisible();
   await button("Ask").click();
   await expect(page.getByText("Source quotes only")).toBeVisible();
-  await expect(page.getByText("3 calls left")).toHaveCount(0);
+  await expect(page.getByText("0 calls left")).toBeVisible();
+  await expect(page.getByText(/too little for another question/)).toBeVisible();
   await expect(page.locator("blockquote")).toHaveCount(2);
   await expect(page.getByText(/Retrieved excerpt/)).toHaveCount(0);
   await button("See quote in context · Handling Errors").click();

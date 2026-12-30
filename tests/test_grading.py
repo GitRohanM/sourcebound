@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections import Counter
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -12,8 +13,9 @@ import pytest
 from google.genai import types
 from google.genai.errors import APIError
 
-from apps.api.contracts import Passage, Query, Span
-from apps.api.database import Scope
+from apps.api.budget import Room, path
+from apps.api.contracts import Passage, Query, Span, Turn
+from apps.api.database import Scope, Store, cache_key
 from apps.api.evidence import validate_span
 from apps.api.grading import (
     GradeIssue,
@@ -197,21 +199,44 @@ def sdk_reply(value, finish=types.FinishReason.STOP):
     )
 
 
-def simulate(rows, reply, caplog, *, beta=True):
+def simulate(
+    rows,
+    reply,
+    caplog,
+    *,
+    beta=True,
+    question=QUESTION,
+    history=(),
+    calls=3,
+    tokens=37_500,
+    shared=False,
+    saved=None,
+    pages=None,
+):
     caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
-    scope = Scope(SCOPE.revision, tuple(row.source for row in rows), PREFERRED)
+    scope = Scope(
+        SCOPE.revision, tuple(row.source for row in rows) if pages is None else pages, PREFERRED
+    )
     query = Query(
-        question=QUESTION, document_ids=list(scope.pages), expected_revision=scope.revision
+        question=question,
+        document_ids=list(scope.pages),
+        expected_revision=scope.revision,
+        history=[
+            Turn(question=q, document_ids=list(scope.pages), revision=scope.revision)
+            for q in history
+        ],
     )
     store = AsyncMock()
-    costs = []
+    granted, denied = [], []
 
     async def reserve(_tester, _calls, _tokens, cost):
-        costs.append(cost)
-        return len(costs) <= 3 and sum(costs) <= 37_500
+        allowed = len(granted) < calls and sum(granted) + cost <= tokens
+        (granted if allowed else denied).append(cost)
+        return allowed
 
-    async def retrieve(sc, query, text, attempt, model):
-        await model.embed(PREFERRED, Encoder(PREFERRED).query(text))
+    async def retrieve(sc, query, text, attempt, model, vector=None):
+        if vector is None:
+            await model.embed(PREFERRED, Encoder(PREFERRED).query(text))
         return rows, "hybrid"
 
     async def reserve_shared(calls, tokens, cost):
@@ -220,6 +245,13 @@ def simulate(rows, reply, caplog, *, beta=True):
     store.reserve_beta.side_effect = reserve
     store.reserve.side_effect = reserve_shared
     store.retrieve.side_effect = retrieve
+    store.saved_vector = MagicMock(return_value=saved)
+    store.allowance.return_value = {
+        "calls_remaining": calls,
+        "tokens_remaining": tokens,
+        "shared_exhausted": shared,
+        "resets_at": "2027-01-02T00:00:00Z",
+    }
     sdk = MagicMock()
     sdk.__aenter__.return_value = sdk
     sdk.models.embed_content = AsyncMock(
@@ -254,14 +286,17 @@ def simulate(rows, reply, caplog, *, beta=True):
 
     events = asyncio.run(collect())
     [log] = [json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.sourcebound"]
-    assert all(v not in caplog.text for v in (PRIVATE, QUESTION, TOPICS[0], RULES[STREAM][0]))
+    assert all(v not in caplog.text for v in (PRIVATE, question, TOPICS[0], RULES[STREAM][0]))
     assert all(PRIVATE not in event.model_dump_json() for event in events)
-    store.retrieve.assert_awaited_once()
     assert store.record.await_count == beta
     assert (store.reserve if beta else store.reserve_beta).await_count == 0
+    assert store.allowance.await_count <= beta
     assert log["attempts"] == 1
-    assert sum(costs) == log["usage"]["reserved"] <= 37500
-    assert len(costs) == log["usage"]["calls"] == sdk.models.generate_content.await_count + 1
+    # A denied reservation is not a call. Every granted one reaches the provider exactly once.
+    assert sum(granted) == log["usage"]["reserved"] <= tokens
+    sent = sdk.models.generate_content.await_count + sdk.models.embed_content.await_count
+    assert len(granted) == log["usage"]["calls"] == sent
+    log["denied"] = len(denied)
     return events, log, scope
 
 
@@ -428,3 +463,124 @@ def test_comparison_grading_still_rejects_ambiguous_or_wrong_quotes(index, quote
     with pytest.raises(GradingError) as err:
         assessment.resolve(QUESTION, passages)
     assert err.value.reason == reason
+
+
+def model_replies(rows, *, supported=True, rewrite=None):
+    """Answer each stage by its schema, so a test does not depend on the number of calls."""
+
+    def reply(*, model, contents, config):
+        payload = json.loads(contents)
+        if "history" in payload:
+            return sdk_reply(json.dumps({"standalone": rewrite}))
+        if "passages" in payload:
+            ids = [
+                next(key for key, line in payload["passages"][i] if line == RULES[k][0])
+                for i, k in enumerate((STREAM, VALIDATION))
+            ]
+            return sdk_reply(
+                json.dumps(
+                    {
+                        "parts": [
+                            decision(TOPICS[0], [ids[0]]),
+                            decision(TOPICS[1], [ids[1]] if supported else []),
+                        ]
+                    }
+                )
+            )
+        claims = [
+            {"text": RULES[k][1], "references": [i]} for i, k in enumerate((STREAM, VALIDATION))
+        ]
+        return sdk_reply(json.dumps({"claims": claims}))
+
+    return reply
+
+
+def test_a_follow_up_that_cannot_finish_asks_for_a_full_question_first(passages, caplog):
+    """Rewrite, embed, grade and write need four calls. The invitation has three."""
+    events, log, _ = simulate(
+        passages,
+        model_replies(passages, rewrite=QUESTION),
+        caplog,
+        question="What about streaming and validation?",
+        history=[QUESTION],
+    )
+    assert (events[-1].type, log["outcome"]) == ("done", "clarification")
+    assert "complete question" in events[-1].message
+    assert log["usage"]["calls"] == log["denied"] == 0
+
+
+def test_a_follow_up_still_runs_when_a_larger_allowance_covers_it(passages, caplog):
+    events, log, _ = simulate(
+        passages,
+        model_replies(passages, rewrite=QUESTION),
+        caplog,
+        question="What about streaming and validation?",
+        history=[QUESTION],
+        calls=4,
+    )
+    assert log["outcome"] == "answered" and log["usage"]["calls"] == 4
+    assert len([e for e in events if e.type == "claim"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("changes", "calls", "outcome"),
+    [
+        ({}, 3, "answered"),
+        ({"saved": "vector"}, 2, "answered"),
+        ({"saved": "vector", "calls": 2}, 2, "answered"),
+        ({"saved": "vector", "calls": 1}, 0, "quota"),
+        # Two calls would only pay for a search and a grade.
+        ({"calls": 2}, 0, "quota"),
+        ({"calls": 1}, 0, "quota"),
+        ({"calls": 0}, 0, "quota"),
+        ({"shared": True}, 0, "quota"),
+        ({"tokens": 8_000}, 0, "quota"),
+        # Enough for the prompts alone. The passages do not fit once they are known.
+        ({"tokens": 13_500}, 1, "quota"),
+    ],
+)
+def test_a_question_starts_only_when_a_full_answer_fits(changes, calls, outcome, passages, caplog):
+    events, log, _ = simulate(passages, model_replies(passages), caplog, **changes)
+    assert (log["outcome"], log["usage"]["calls"], log["denied"]) == (outcome, calls, 0)
+    assert (events[-1].type == "error") == (outcome == "quota")
+    if not calls:
+        assert [e.type for e in events] == ["status", "error"]
+
+
+def test_a_refusal_costs_two_calls_and_an_empty_selection_costs_none(passages, caplog):
+    _, log, _ = simulate(passages, model_replies(passages, supported=False), caplog)
+    assert log["outcome"] == "abstained" and log["usage"]["calls"] == 2
+    caplog.clear()
+    _, log, _ = simulate(passages, model_replies(passages), caplog, pages=())
+    assert log["outcome"] == "abstained" and log["usage"]["calls"] == 0
+
+
+def test_the_plan_does_not_apply_outside_invitations(passages, caplog):
+    """Recordings use a session budget, so their calls and prompts stay as they were."""
+    _, log, _ = simulate(passages, model_replies(passages), caplog, beta=False)
+    assert log["outcome"] == "answered" and log["usage"]["calls"] == 3
+
+
+def test_a_saved_vector_needs_the_same_question_scope_and_an_unexpired_entry():
+    store = Store("postgresql://unused")
+    query = Query(question=QUESTION, expected_revision=SCOPE.revision)
+    asked = Query(
+        question=QUESTION,
+        expected_revision=SCOPE.revision,
+        history=[Turn(question="Earlier", document_ids=[], revision=SCOPE.revision)],
+    )
+    store.cache[cache_key(SCOPE, QUESTION)] = monotonic() + 60, "saved"
+    assert store.saved_vector(SCOPE, query, QUESTION) == "saved"
+    narrower = Scope(SCOPE.revision, SCOPE.pages[:1], SCOPE.encoder)
+    assert store.saved_vector(narrower, query, QUESTION) is None
+    assert store.saved_vector(SCOPE, asked, QUESTION) is None
+    assert store.saved_vector(SCOPE, query, "A private question") is None
+    store.cache[cache_key(SCOPE, QUESTION)] = monotonic() - 1, "saved"
+    assert store.saved_vector(SCOPE, query, QUESTION) is None
+
+
+def test_the_planner_counts_every_call_of_a_supported_answer():
+    assert path() == ("embed", "grade", "write")
+    assert path(cached=True) == ("grade", "write")
+    assert path(rewrite=True, cached=True) == ("rewrite", "embed", "grade", "write")
+    assert not Room(3, 10).fits(4, 10) and not Room(3, 10).fits(3, 11) and Room(3, 10).fits(3, 10)

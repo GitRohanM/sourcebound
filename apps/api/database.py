@@ -23,6 +23,21 @@ class Scope:
     encoder: str
 
 
+def cache_key(scope, text):
+    return digest(
+        scope.revision,
+        scope.pages,
+        scope.encoder,
+        "retrieval_query",
+        Encoder(scope.encoder).query(text),
+    )
+
+
+def is_starter(query, text):
+    """Only an unchanged public question without history may reuse a saved vector."""
+    return not query.history and text == query.question and text in PUBLIC
+
+
 async def configure(conn):
     await conn.execute("set role sourcebound_api")
     await conn.execute("set search_path = sourcebound, extensions, pg_catalog")
@@ -108,10 +123,17 @@ class Store:
             ).fetchone()
         return row["saved"]
 
+    def saved_vector(self, scope, query: Query, text):
+        """The vector this turn can reuse, or None. Uncertain counts as a miss."""
+        if not (self.cache_queries and is_starter(query, text)):
+            return None
+        saved = self.cache.get(cache_key(scope, text))
+        return saved[1] if saved and saved[0] > monotonic() else None
+
     async def vector(self, scope, text, cacheable, model):
         encoder = Encoder(scope.encoder)
         query = encoder.query(text)
-        key = digest(scope.revision, scope.pages, scope.encoder, "retrieval_query", query)
+        key = cache_key(scope, text)
         now = monotonic()
         cached = self.cache.get(key) if cacheable else None
         if cached and cached[0] > now:
@@ -127,14 +149,13 @@ class Store:
             self.cache[key] = now + 3600, vector
         return vector
 
-    async def retrieve(self, scope: Scope, query: Query, text, attempt, model):
+    async def retrieve(self, scope: Scope, query: Query, text, attempt, model, vector=None):
+        """A vector found while planning is passed in, so its expiry cannot add a call."""
         if not scope.pages:
             return [], "none"
-        cacheable = (
-            self.cache_queries and not query.history and text == query.question and text in PUBLIC
-        )
+        cacheable = self.cache_queries and is_starter(query, text)
         try:
-            vec = await self.vector(scope, text, cacheable, model)
+            vec = vector if vector is not None else await self.vector(scope, text, cacheable, model)
         except (ValueError, RuntimeError, TimeoutError):
             vec = None
         async with self.pool.connection() as conn:

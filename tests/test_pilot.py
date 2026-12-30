@@ -339,6 +339,14 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
         db.record = AsyncMock()
         db.feedback = AsyncMock(return_value=True)
         db.reserve_beta = AsyncMock(return_value=True)
+        db.saved_vector = MagicMock(return_value=None)
+        db.allowance = AsyncMock(
+            return_value={
+                "calls_remaining": 3,
+                "tokens_remaining": 37500,
+                "shared_exhausted": False,
+            }
+        )
         app = create_app(settings(beta=beta, pilot_token=None if beta else TOKEN), store=db)
         async with (
             app.router.lifespan_context(app),
