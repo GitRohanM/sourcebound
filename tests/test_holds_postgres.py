@@ -28,6 +28,8 @@ def connect():
     def new():
         conn = psycopg.connect(url, autocommit=True, row_factory=dict_row)
         conn.execute("set search_path=sourcebound,extensions,pg_catalog")
+        if not opened:  # Other tests on this disposable database also use calls.
+            conn.execute(f"delete from daily_usage where day={TODAY}")
         opened.append(conn)
         return conn
 
