@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { benchmark } from "@/split";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { semantic } from "@/lib/benchmark";
+import { developmentReport, recovery, semantic } from "@/lib/benchmark";
 import { finalScore, recordedScore } from "@/lib/examples";
 import { Tested } from "@/components/tested";
 import Dashboard from "./dashboard";
@@ -25,6 +25,36 @@ const person = score.answers_checked_by === "person";
 // The older record has no commit. The final test only started because the app still matched this recording.
 const sameApp = !score.commit && final.recording === score.run_id;
 
+const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+const methods = retrieval();
+const offline = developmentReport.parse(read("public/benchmarks/development.json"));
+const rescued = recovery(offline, "B_to_C");
+const labels = score.labels_checked_by === "ai" ? "an AI" : "a person";
+// These two misses are explained in words, so the words have to match the saved scores.
+const saved = read("../../evals/data/semantic.json") as { methods: { hybrid: { missing_sections: object } } };
+const explained = Object.keys(saved.methods.hybrid.missing_sections).join() === "D24,D30";
+
+const tests = [
+  { name: "Final test", href: "#final-title", value: final.right, total: final.asked,
+    asks: "Does the app handle questions it was never built around?",
+    facts: ["Checked by a person, with an AI’s help", "Gemini 3.5 Flash-Lite",
+      (final.historical ? "Earlier version " : "Current version ") + final.commit.slice(0, 7)],
+    limit: "Small, and its questions are used up." },
+  { name: "Earlier recording", href: "#recorded-title", value: score.correct.length, total,
+    asks: "Does it handle questions that helped shape it?",
+    facts: [person ? "Answers checked by a person" : "Answers checked by an AI", "Expected answers checked by " + labels,
+      "Gemini 3.5 Flash-Lite", score.historical ? "Earlier version" : "Current version"],
+    limit: "An easier test, because the app was built around these." },
+  { name: "Search", href: "#search-title", value: methods.find(m => m.name === "hybrid")!.count, total: 30,
+    asks: "Do the first eight results hold everything needed?",
+    facts: ["Expected answers checked by " + labels, "Gemini Embedding 2", "Current version, repeated on every change"],
+    limit: "Says nothing about the written answer." },
+  ...rescued ? [{ name: "Second search", href: "#second-title", value: rescued.count, total: rescued.total,
+    asks: "Does searching again rescue questions it wrongly declined?",
+    facts: [offline.cases + " questions, offline", "Simple text matching, not Gemini", "Earlier version " + offline.run.commit.slice(0, 7)],
+    limit: "Shows how the step behaves, not how good answers are." }] : [],
+];
+
 const population = <table>
   <caption>Development questions guided changes. Held-out questions stayed sealed until the final test.</caption>
   <thead><tr><th scope="col">Type</th><th scope="col">Development</th><th scope="col">Held out</th><th scope="col">Total</th></tr></thead>
@@ -39,12 +69,25 @@ export default function Page() {
     <h1>Benchmarks</h1>
     <p className="intro">What testing showed, and what changed because of it. These are small tests, so read them
       as evidence, not proof.</p>
+    <section aria-labelledby="tests-title" className="ledger">
+      <h2 id="tests-title">Four tests, four different questions</h2>
+      <p>These scores can’t be added up or compared with each other. Each one measures something else.</p>
+      <ul>{tests.map(test => <li key={test.name}>
+        <p className="ledger-score"><strong>{test.value}</strong> of {test.total}</p>
+        <div>
+          <h3><a href={test.href}>{test.name}</a></h3>
+          <p>{test.asks}</p>
+          <ul>{test.facts.map(fact => <li key={fact}>{fact}</li>)}</ul>
+          <p className="ledger-limit">{test.limit}</p>
+        </div>
+      </li>)}</ul>
+    </section>
     <section aria-labelledby="final-title">
       <h2 id="final-title">Final test: {final.right} of {final.asked} handled correctly</h2>
       <Tested commit={final.commit} historical={final.historical} />
       <p>These questions stayed sealed while I built the app, so they couldn’t shape it. Once the code was frozen,
         Gemini was asked each one once. Every reply the app gave was right. The other two questions got no reply,
-        because a request to Gemini failed and the app doesn’t try again. They count as wrong.</p>
+        because a request to Gemini failed and the app didn’t try again. They count as wrong.</p>
       {final.historical && <p className="mt-4">The app has changed since then, so this score describes that version,
         not today’s. The questions have been used, so testing today’s version fairly needs new ones.</p>}
       <dl className="facts mt-4">
@@ -71,7 +114,7 @@ export default function Page() {
       </dl>
       <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>
     </section>
-    <Dashboard methods={retrieval()} population={population}>
+    <Dashboard methods={methods} population={population} explained={explained}>
       <section>
         <h2>Search stays inside the pages you pick</h2>
         <p>Across 120 test searches, nothing came back from a page outside the selection. To make sure the test

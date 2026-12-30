@@ -33,6 +33,15 @@ CONFIG = (
     "render.yaml",
     "supabase/config.toml",
 )
+PRIVATE_NAME = re.compile(
+    r"^\.env|^\.secrets$|\.(pem|key|p12|pfx|log)$|^credentials.*\.json$|^service-account.*\.json$"
+    r"|^sourcebound-.*\.json$|held-?out|^plain-words\.json$|^pointed-out\.json$",
+    re.IGNORECASE,
+)
+SECRET = re.compile(
+    r"AIza[0-9A-Za-z_-]{35}|\bgsk_[0-9A-Za-z]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|postgres(?:ql)?://[^\s\"'/:@]+:[^\s\"'@]+@"
+)
 PUBLIC = {"providers": False, "corrective": False, "allowlist": "starters"}
 
 
@@ -83,11 +92,12 @@ def inventory(site, *, live=False):
         raise ValueError("Refusing a live-enabled frontend")
     if sha(site / "FASTAPI-LICENSE.txt") != sha(ROOT / "fixtures/FASTAPI-LICENSE"):
         raise ValueError("Missing FastAPI license")
-    if any(
-        p.is_symlink() or p.name.startswith(".env") or p.suffix in {".pem", ".key", ".log"}
-        for p in site.rglob("*")
-    ):
-        raise ValueError("Unexpected release file")
+    for path in site.rglob("*"):
+        if path.is_symlink() or PRIVATE_NAME.search(path.name):
+            raise ValueError("Unexpected release file")
+        # Read as Latin-1 so a key inside any kind of file is noticed. The error never repeats it.
+        if path.is_file() and SECRET.search(path.read_text(encoding="latin-1")):
+            raise ValueError("A release file contains what looks like a key")
     return files(site)
 
 

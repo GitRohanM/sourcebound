@@ -3,6 +3,7 @@
 import asyncio
 import json
 import shutil
+import subprocess
 import tomllib
 from unittest.mock import AsyncMock
 
@@ -98,6 +99,89 @@ def test_replay_must_match_reviewed_evidence(tmp_path, monkeypatch):
     replay.rename(folder / "H01-A.json")
     with pytest.raises(ValueError, match="Unexpected replay"):
         release.check_replays(tmp_path)
+
+
+PRIVATE = (
+    ".secrets/gemini.txt",
+    ".env.local",
+    "apps/web/.env.production",
+    "apps/web/public/server.pem",
+    "deploy.key",
+    "login.p12",
+    "login.pfx",
+    "credentials.json",
+    "service-account-prod.json",
+    "sourcebound-final-answers.json",
+    "sourcebound-recorded.json",
+    "sourcebound-audits.json",
+    "data/comparisons/a/run.json",
+    "evals/data/heldout.json",
+    "evals/heldout/questions.json",
+    "plain-words.json",
+    "pointed-out.json",
+    "evals/data/reviews.json",
+)
+
+
+def test_uploads_leave_out_keys_and_private_records(tmp_path):
+    """Git reads .vercelignore by the same rules, so ask it what an upload would skip."""
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    shutil.copyfile(ROOT / ".vercelignore", tmp_path / ".gitignore")
+
+    def skipped(paths):
+        result = subprocess.run(
+            ["git", "check-ignore", "--no-index", "--stdin"],
+            input="\n".join(paths).encode(),  # Bytes, so Windows doesn't change the line endings.
+            cwd=tmp_path,
+            capture_output=True,
+            check=False,  # It exits with 1 when nothing matches.
+        )
+        return set(result.stdout.decode().split("\n")) - {""}
+
+    assert skipped(PRIVATE) == set(PRIVATE)
+    needed = (
+        "vercel.json",
+        "apps/web/package.json",
+        "apps/web/src/app/page.tsx",
+        "apps/web/public/benchmarks/recorded.json",
+        "apps/web/public/replays/D01-B.json",
+        "evals/data/final.json",
+        "evals/data/evaluation.json",
+        "evals/data/semantic.json",
+        "evals/data/split.json",
+        "retrieval/indexes.json",
+        "fixtures/manifest.json",
+    )
+    assert skipped(needed) == set()
+    assert all((ROOT / path).is_file() for path in needed)
+
+
+@pytest.mark.parametrize(
+    "name, text, reason",
+    [
+        (".env.local", "", "Unexpected"),
+        ("credentials.json", "{}", "Unexpected"),
+        ("login.pfx", "", "Unexpected"),
+        ("heldout.json", "{}", "Unexpected"),
+        ("app.js", "const k='AIza" + "x" * 35 + "'", "looks like a key"),
+        ("app.js", "-----BEGIN PRIVATE KEY-----", "looks like a key"),
+        ("app.js", "postgresql://api:hunter2@db.example.org/x", "looks like a key"),
+        ("app.js", "postgresql://db.example.org/x", None),
+    ],
+)
+def test_a_release_with_a_key_or_private_record_is_refused(name, text, reason, tmp_path):
+    for route in release.ROUTES:
+        (tmp_path / route).mkdir(exist_ok=True)
+        (tmp_path / route / "index.html").write_text("Open replay")
+    shutil.copyfile(ROOT / "fixtures/FASTAPI-LICENSE", tmp_path / "FASTAPI-LICENSE.txt")
+    release.inventory(tmp_path)
+    (tmp_path / name).write_text(text)
+    if reason is None:
+        assert name in release.inventory(tmp_path)
+        return
+    with pytest.raises(ValueError, match=reason) as caught:
+        release.inventory(tmp_path)
+    assert not text or text not in str(caught.value)
 
 
 def test_release_archive_detects_mixed_builds(tmp_path, monkeypatch):

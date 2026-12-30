@@ -103,6 +103,20 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .heading { justify-content: space-between; margin-bottom: 1.25rem; }
 .tested { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin: .1rem 0 .9rem; }
 .tested strong { color: var(--ink); font-weight: 600; }
+.ledger > ul { margin-top: 1.2rem; }
+.ledger > ul > li { display: grid; grid-template-columns: 8.5rem 1fr; gap: 1.5rem; padding-block: 1.25rem; border-top: 1px solid var(--rule); }
+.ledger-score { font: 1.05rem var(--serif); white-space: nowrap; }
+.ledger-score strong { color: var(--brand); font-size: 2.9rem; font-weight: 500; line-height: 1; letter-spacing: -.04em; }
+.ledger h3 { font: 600 1.25rem var(--serif); margin-bottom: .1rem; }
+.ledger h3 a:hover { color: var(--brand); text-decoration: underline; }
+.ledger div > p:not(.ledger-limit) { color: var(--ink); }
+.ledger li li { display: inline; font-size: .88rem; color: var(--muted); }
+.ledger li li + li::before { content: " · "; }
+.ledger li ul { margin-top: .4rem; }
+.ledger-limit { font-size: .88rem; }
+.misses { margin: .8rem 0; display: grid; gap: .7rem; color: var(--muted); }
+.misses strong { color: var(--ink); font-weight: 600; }
+.reports details p { margin-top: .5rem; }
 .intro { font-size: 1.12rem; max-width: 41rem; margin: 1rem 0 1.5rem; }
 .chat-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) 2.3fr; gap: 2.2rem; align-items: start; margin-top: 2rem; }
 .picker h2 { margin-bottom: 1rem; }
@@ -254,6 +268,7 @@ mark { background: #ffdc90; color: var(--ink); }
   thead th:not(:first-child) { white-space: nowrap; }
   .citation { min-width: 2.75rem; min-height: 2.25rem; justify-content: center; }
   .facts > div { grid-template-columns: 1fr 1fr; }
+  .ledger > ul > li { grid-template-columns: 1fr; gap: .5rem; }
   .facts dd, .facts dt { font-size: .85rem; }
   .sheet h2 { font-size: 1.3rem; }
   .passage { font-size: .8rem; }

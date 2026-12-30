@@ -2,12 +2,14 @@
 
 The [README](../README.md#results) has the results. This page explains how they were measured and how to repeat each test. Set up the database first by following [Check the search](running.md#check-the-search).
 
-| Test | Questions | Who checked it |
-| --- | --- | --- |
-| [Final test](#final-test) | 20 sealed ones, asked once | A person, with help from an AI |
-| [Recorded answers](#recorded-answers) | 12 chosen in advance | A person checked the answers. The expected answers were checked by an AI |
-| [Search scores](#search-scores) | 30 the docs can answer | An AI checked the expected answers |
-| [Offline comparison](#offline-comparison) | 40 | Nobody. It measures how the steps behave, not whether answers are right |
+| Test | Questions | Result | Who checked it | Model | Version |
+| --- | --- | --- | --- | --- | --- |
+| [Final test](#final-test) | 20 sealed ones, asked once | 18 handled correctly, 2 failed requests | A person, with help from an AI | Gemini 3.5 Flash-Lite | [e219e8d](https://github.com/GitRohanM/sourcebound/commit/e219e8d65792714ae1524c737d941c5f25557ca9) |
+| [Recorded answers](#recorded-answers) | 12 chosen in advance | 11 handled correctly, 1 failed request | A person checked the answers. The expected answers were checked by an AI | Gemini 3.5 Flash-Lite | Same app as the final test |
+| [Search scores](#search-scores) | 30 the docs can answer | 28 found everything | An AI checked the expected answers | Gemini Embedding 2 | Today's, repeated by CI |
+| [Offline comparison](#offline-comparison) | 40 | A second search rescued 0 of 19 | An AI checked the expected answers. Nobody checked the output, because it measures how the steps behave | None. Text matching stands in | [64b09e5](https://github.com/GitRohanM/sourcebound/commit/64b09e5488), with local changes |
+
+The four scores measure different things, so they can't be added up or compared.
 
 ## The questions
 
