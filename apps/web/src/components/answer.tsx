@@ -98,6 +98,10 @@ function notice(turn: TurnState, failure: Entry["failure"], recorded: boolean) {
         : "The assistant timed out while writing the answer.";
       return reason + " You can read the excerpts without another AI call. This attempt may have used your daily allowance.";
     }
+    if (end.code === "quota" && turn.stage === "prepare") {
+      return "Not enough of the allowance is left for a full answer, so the question stopped at the start. " +
+        "Daily limits reset at 00:00 UTC. You can use Replay in the meantime.";
+    }
     const detail = {
       grader: "The service could not grade the passages.",
       quota: "Live quota is unavailable. Switch to Replay or try later. Daily pilot limits reset at 00:00 UTC.",

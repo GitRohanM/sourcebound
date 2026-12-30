@@ -141,6 +141,8 @@ export default function Chat({ examples }: { examples: Example[] }) {
       });
       const result = await ask(origin, query, signal, update, token, beta);
       if (signal.aborted && !controller.signal.aborted) update({ ...result, terminal: "interrupted" });
+      // Reading the balance never asks the question again and uses no AI calls.
+      if (beta && token && !controller.signal.aborted) void usage.check(token);
     } catch (error) {
       const status = error instanceof StreamUnavailable ? error.status : null;
       if (status === 401 && access.current) {

@@ -36,6 +36,10 @@ FOLLOW_UP = re.compile(
     r"(?i)^(and\b|what about\b|how about\b|why\??$|(?:can|does|is|will|would) (?:it|that|this)\b)"
     r"|\b(?:use|apply|configure|call|change|disable) (it|that|those|them|this)\??$"
 )
+STANDALONE = (
+    "Please ask this as a complete question that names the topic. "
+    "A follow-up needs more calls than your allowance has left. No calls were used."
+)
 IDENTIFIERS = re.compile(r"--[\w-]+|\x60[^\x60]+\x60|\b\w+_\w+\b|\b[A-Z]\w*[A-Z]\w*\b")
 
 
@@ -44,6 +48,7 @@ class State(TypedDict, total=False):
     scope: Scope
     question: str
     search_text: str
+    saved_vector: object
     attempt: int
     rows: list[Passage]
     selected: list[Passage]
@@ -83,8 +88,10 @@ class Workflow:
         self.graph = graph.compile()
 
     async def prepare(self, state):
+        """Settle the question and confirm that a full answer fits before spending a call."""
         query, scope = state["query"], state["scope"]
         text = query.question
+        saved = None
         if not scope.pages:
             return finish("abstained", "No pages are selected. Select at least one source.")
         if FOLLOW_UP.search(text):
@@ -95,6 +102,12 @@ class Workflow:
                 and t.document_ids
                 and set(t.document_ids) <= set(scope.pages)
             ]
+            if (
+                history
+                and self.model.planned
+                and not await self.model.admit(text, scope.encoder, history=history)
+            ):
+                return finish("clarification", STANDALONE)
             rewrite = await self.model.rewrite(text, history) if history else None
             if not rewrite or any(token not in rewrite for token in IDENTIFIERS.findall(text)):
                 return finish(
@@ -102,11 +115,26 @@ class Workflow:
                     "Please restate the question with the relevant topic or identifier.",
                 )
             text = rewrite
-        return {"question": text, "search_text": text, "next_stage": "retrieve"}
+        elif self.model.planned:
+            saved = self.store.saved_vector(scope, query, text)
+            if not await self.model.admit(text, scope.encoder, cached=saved is not None):
+                raise Quota
+        return {
+            "question": text,
+            "search_text": text,
+            "saved_vector": saved,
+            "next_stage": "retrieve",
+        }
 
     async def retrieve(self, state):
+        saved = state.get("saved_vector") if state["attempt"] == 1 else None
         rows, search = await self.store.retrieve(
-            state["scope"], state["query"], state["search_text"], state["attempt"], self.model
+            state["scope"],
+            state["query"],
+            state["search_text"],
+            state["attempt"],
+            self.model,
+            **({"vector": saved} if saved is not None else {}),
         )
         check_scope(state["scope"], rows)
         prior = {r.id for r in state["selected"]}
