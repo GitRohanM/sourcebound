@@ -7,7 +7,7 @@ import { developmentReport, recovery, type Development } from "@/lib/benchmark";
 import { Switcher } from "@/components/ui/tabs";
 
 const Chart = dynamic(() => import("./chart"), { ssr: false });
-const names = { A: "Hybrid search", B: "With grading", C: "With grading and retry" } as const;
+const names = { A: "Hybrid search", B: "With grading", C: "With a second search" } as const;
 type Variant = keyof typeof names;
 type Methods = { name: string; first: number; second: number; count: number }[];
 const ms = (value: number | null) => value === null ? "—" : value.toFixed(1) + " ms";
@@ -18,7 +18,7 @@ const reasons = {
   pilot_only: "Pilot sample only", fixture_only: "Offline test only", labels_pending: "Labels pending",
   audits_pending: "Answer audits pending", missing_usage: "Token usage unavailable",
   no_net_recovery: "No net gain in complete answers", new_unsupported: "New unsupported content or overturned refusal",
-  over_budget: "Over the configured limits", no_budget: "No retry budget", service_failure: "Service failure",
+  over_budget: "Over the configured limits", no_budget: "No budget for a second search", service_failure: "Service failure",
 };
 
 function Comparison({ report }: { report: Development }) {
@@ -47,7 +47,7 @@ function Comparison({ report }: { report: Development }) {
     </div>
     <p className="text-sm">These counts show when each method answered, not whether it was right.</p>
     <div className="pair-comparison">
-      <Switcher label="Compare steps" options={[["A_to_B","Add grading"],["B_to_C","Add retry"]]}
+      <Switcher label="Compare steps" options={[["A_to_B","Add grading"],["B_to_C","Add second search"]]}
         heading={<h3>What changed?</h3>} value={pair} onChange={select}>
         <p>{pair === "B_to_C" ? "B → C · Method C repeated the search on " + variants.C.retries + " of " + cases + " questions."
           : "A → B · Method B checked the evidence before answering."} The two outputs are compared question by question.</p>
@@ -62,16 +62,16 @@ function Comparison({ report }: { report: Development }) {
             Recoveries and losses appear only after both outputs have been reviewed.</p>
           <p>{delta.audited_changes} of {delta.changed} changed outputs audited · {delta.extra_calls} additional provider calls
             {" · "}p95 time change {ms(delta.added_terminal_ms.p95)}</p>
-          {decision.reasons.length > 0 && <p>Why retry is off · {decision.reasons.map(r => reasons[r]).join(" · ")}</p>}
+          {decision.reasons.length > 0 && <p>Why the second search is off · {decision.reasons.map(r => reasons[r]).join(" · ")}</p>}
         </details>
       </Switcher>
     </div>
   </>;
 }
 
-export default function Dashboard({ methods, children, population }: {
-  methods: Methods; children: ReactNode; population: ReactNode;
-}) {
+type Props = { methods: Methods; children: ReactNode; population: ReactNode; explained: boolean };
+
+export default function Dashboard({ methods, children, population, explained }: Props) {
   const [report, setReport] = useState<Development | null>();
   useEffect(() => {
     // A local static file only. If it's missing or invalid, the rest of the page still works.
@@ -83,7 +83,7 @@ export default function Dashboard({ methods, children, population }: {
     return () => request.abort();
   }, []);
 
-  if (report) return <Results report={report} methods={methods} population={population}>{children}</Results>;
+  if (report) return <Results report={report} methods={methods} population={population} explained={explained}>{children}</Results>;
   return <>
     {report === null ? <p role="status" className="notice">No valid development report is available for this snapshot.</p>
       : <p role="status" className="my-8">Loading saved measurements…</p>}
@@ -91,10 +91,10 @@ export default function Dashboard({ methods, children, population }: {
   </>;
 }
 
-function Retrieval({ methods }: { methods: Methods }) {
+function Retrieval({ methods, explained }: Pick<Props, "methods" | "explained">) {
   const found = (name: string) => methods.find(m => m.name === name)!.count;
   return <section>
-    <h2>Gemini search beat keywords</h2>
+    <h2 id="search-title">Gemini search beat keywords</h2>
     <p>This test looks at whether the first eight results hold everything needed to answer each of 30 questions. Gemini search did
       for {found("vector")}, keywords for {found("lexical")}. The app combines both and managed {found("hybrid")}.</p>
     <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so the app still uses both: keywords catch exact names."
@@ -107,12 +107,21 @@ function Retrieval({ methods }: { methods: Methods }) {
         <th scope="row">{methodsByName[row.name as keyof typeof methodsByName]}</th>
         <td>{row.first.toFixed(1)}%</td><td>{ratio({ count: row.count, total: 30 })}</td></tr>)}</tbody>
     </table>
+    {explained && <details><summary>The two questions the combined search missed</summary>
+      <p>Both need two sections, and only one made the first eight.</p>
+      <ul className="misses">
+        <li><strong>D24 asks for two web addresses.</strong> The missing section was second by meaning but only
+          thirteenth by keywords, so the combined list put it ninth.</li>
+        <li><strong>D30 asks for a number limit and a text pattern.</strong> The missing section was ninth by
+          meaning, and keywords didn’t find it at all.</li>
+      </ul>
+      <p>In an offline trial, counting meaning more than keywords fixed the first one and lost nothing. The app doesn’t
+        do that yet, because one question isn’t much to go on.</p>
+    </details>}
   </section>;
 }
 
-function Results({ report, methods, population, children }: {
-  report: Development; methods: Methods; population: ReactNode; children: ReactNode;
-}) {
+function Results({ report, methods, population, explained, children }: Props & { report: Development }) {
   const { run, cases, variants } = report;
   const offline = run.config.generator === "extractive-v1";
   const keys = Object.keys(variants) as Variant[];
@@ -123,9 +132,9 @@ function Results({ report, methods, population, children }: {
   }));
   const rescued = recovery(report, "B_to_C");
   return <>
-    <Retrieval methods={methods} />
+    <Retrieval methods={methods} explained={explained} />
     <section>
-      <h2>{report.decision.retry ? "When a second search helps" : "A second search didn’t help"}</h2>
+      <h2 id="second-title">{report.decision.retry ? "When a second search helps" : "A second search didn’t help"}</h2>
       <p>If the first search missed part of a question, the app could search once more for just that part.
         It did so on {report.variants.C.retries} of {cases} questions and
         changed {report.comparisons.B_to_C.changed || "none"} of the results.{rescued && <> It
@@ -134,6 +143,8 @@ function Results({ report, methods, population, children }: {
         {report.decision.retry ? "." : ", so it stays off."}</p>
       {offline && <p className="mt-3">This one was an offline test. Simple text matching stood in for Gemini, so it
         shows how the step behaves, not how good Gemini’s answers are.</p>}
+      <p className="mt-3">A second search is not the same as asking Gemini again after a failed request. This test says
+        nothing about that.</p>
       <Comparison report={report} />
     </section>
     {children}
@@ -145,7 +156,7 @@ function Results({ report, methods, population, children }: {
         <Chart rows={rows} labels={["Median", "95th percentile"]} />
         <table>
           <caption>Time to final event · {cases} samples per method</caption>
-          <thead><tr><th scope="col">Method</th><th scope="col">Retries</th><th scope="col">Median</th><th scope="col">p95</th></tr></thead>
+          <thead><tr><th scope="col">Method</th><th scope="col">Second searches</th><th scope="col">Median</th><th scope="col">p95</th></tr></thead>
           <tbody>{keys.map(key => {
             const m = variants[key];
             return <tr key={key}><th scope="row">{key} · {names[key]}</th><td>{m.retries}</td>

@@ -55,7 +55,7 @@ test("all six static routes work without external traffic", async ({ page, baseU
     }
     if (route === "architecture") {
       await page.getByRole("tab", { name: "Streaming only" }).click();
-      await page.getByRole("button", { name: /Retry/ }).click();
+      await page.getByRole("button", { name: /Second search/ }).click();
       await expect(page.getByText(/Search again for the missing/)).toBeVisible();
       await page.getByRole("button", { name: /Abstain/ }).click();
       await expect(page.getByText(/do not establish/)).toBeVisible();
@@ -63,6 +63,19 @@ test("all six static routes work without external traffic", async ({ page, baseU
     if (route === "benchmarks") {
       const stats = page.locator(".pair-stats");
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
+      const tests = page.getByRole("region", { name: "Four tests, four different questions" });
+      for (const [name, value, limit] of [
+        ["Final test", finalScore, "used up"], ["Earlier recording", recorded.correct.length + " of 12", "built around these"],
+        ["Search", "28 of 30", "written answer"], ["Second search", "0 of 19", "not how good answers are"],
+      ]) {
+        const row = tests.getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
+        await expect(row).toContainText(value!);
+        await expect(row).toContainText(limit!);
+      }
+      await tests.getByRole("link", { name: "Second search" }).click();
+      await expect(page.getByRole("heading", { name: "A second search didn’t help" })).toBeInViewport();
+      await page.getByText("The two questions the combined search missed").click();
+      await expect(page.getByText(/D30 asks for a number limit/)).toBeVisible();
       const sealed = page.getByRole("region", { name: "Final test: " + finalScore + " handled correctly" });
       // This result predates fingerprints, so it can only belong to the version it names.
       await expect(sealed).toContainText("Historical · evaluated at " + final.commit.slice(0, 7));

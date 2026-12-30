@@ -20,7 +20,7 @@ The final test used 20 questions that stayed sealed while I built the app. Once 
 | Answered, when the docs have the answer | 14 of 15 |
 | Declined, when they don't | 4 of 5 |
 
-Every reply the app gave was right. The other two questions got no reply, because a request to Gemini failed and the app doesn't try again. They count as wrong.
+Every reply the app gave was right. The other two questions got no reply, because a request to Gemini failed and the app didn't try again. They count as wrong.
 
 I checked the expected answers before the run and the app's replies after it. Claude, an AI, explained the technical parts in plain words. Each time, four wrong answers were mixed in to test my attention. Among the expected answers I found two, and Claude pointed out the other two. Among the replies I found all four.
 
@@ -36,9 +36,9 @@ All of these samples are small, and only an AI has checked the expected answers 
 
 ## Lessons learned
 
-- **One failed request shouldn't cost an answer.** Both misses in the final test came from a single failed request to Gemini. The recording had one miss, at the same step, and that question passed all eight times when it was asked again. Trying once more is the next thing to add.
-- **A second search didn't help.** Searching again was meant to fill gaps. In an offline test it ran on 29 of 40 questions and rescued none of the 19 that had been wrongly refused, so it stays off.
-- **Combining searches isn't automatically better.** Gemini vectors alone edged out the combined search by one question. That could be chance, so the app still uses both: keywords catch exact names.
+- **One failed request shouldn't cost an answer.** Both misses in the final test came from a single failed request to Gemini. The recording had one miss, at the same step, and that question passed all eight times when it was asked again. The app can now try once more when Gemini says the problem is temporary. That stays off until real failures show it would help.
+- **A second search didn't help.** Searching again was meant to fill gaps. In an offline test it ran on 29 of 40 questions and rescued none of the 19 that had been wrongly refused, so it stays off. That is different from asking Gemini again after a failed request, which this test didn't cover.
+- **Combining searches isn't automatically better.** Gemini vectors alone edged out the combined search by one question. That could be chance, so the app still uses both: keywords catch exact names. Both misses need two sections, and [an offline trial](docs/evaluation.md#trying-other-rankings) fixed one of them.
 - **Don't ask a model to copy text.** Requiring word-for-word quotes rejected good evidence whenever a phrase appeared twice in a passage. Now Gemini picks numbered lines and the server looks up the text.
 - **The bigger model was the wrong choice for writing.** Two of four live answers never arrived within 45 seconds. The faster model wrote the next one in about three.
 

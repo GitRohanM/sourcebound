@@ -15,6 +15,11 @@ Each row links to the pull requests with the full change.
 | Portfolio | A new site and README, recorded answers and an accessibility check | [#15](https://github.com/GitRohanM/sourcebound/pull/15), [#17](https://github.com/GitRohanM/sourcebound/pull/17), [#18](https://github.com/GitRohanM/sourcebound/pull/18), [#19](https://github.com/GitRohanM/sourcebound/pull/19) |
 | Honest review | Wording that says who checked what, and a real check by a person | [#20](https://github.com/GitRohanM/sourcebound/pull/20), [#21](https://github.com/GitRohanM/sourcebound/pull/21) |
 | Final test | The 20 sealed questions, asked once | [#22](https://github.com/GitRohanM/sourcebound/pull/22), [#23](https://github.com/GitRohanM/sourcebound/pull/23), [#24](https://github.com/GitRohanM/sourcebound/pull/24), [#25](https://github.com/GitRohanM/sourcebound/pull/25) |
+| Finishing answers | A question starts only if it can finish, its calls are set aside first, and failures say why | [#28](https://github.com/GitRohanM/sourcebound/pull/28), [#29](https://github.com/GitRohanM/sourcebound/pull/29), [#30](https://github.com/GitRohanM/sourcebound/pull/30) |
+| Two-part questions | The server numbers each request, so none can be left out | [#31](https://github.com/GitRohanM/sourcebound/pull/31) |
+| Search experiments | Eight other rankings, tried offline | [#32](https://github.com/GitRohanM/sourcebound/pull/32) |
+| Traceable scores | Every score names the version that earned it | [#33](https://github.com/GitRohanM/sourcebound/pull/33) |
+| Release checks | An upgrade rehearsal, safer uploads and four tests side by side | [#34](https://github.com/GitRohanM/sourcebound/pull/34), [#35](https://github.com/GitRohanM/sourcebound/pull/35) |
 
 ## What changed along the way
 
@@ -32,4 +37,8 @@ Each row links to the pull requests with the full change.
 
 **An approval has to mean something.** The site first credited a person with a check that only an AI had really done. The wording was corrected the same day. Every review since then mixes in wrong answers, and counts only if the reviewer turns them all down.
 
-**One failed request can cost an answer.** In the recording, one question failed at the evidence check. Asked again eight times, it passed every time. In the final test, two questions failed the same way, because a request to Gemini failed and the app doesn't try again. Trying once more is the next improvement.
+**One failed request can cost an answer.** In the recording, one question failed at the evidence check. Asked again eight times, it passed every time. In the final test, two questions failed the same way, because a request to Gemini failed and the app didn't try again. The logs now say how a request failed, and the app can try once more when the problem is temporary. That stays off until the logs show it would help.
+
+**An allowance check at the start isn't enough.** Two people could both see three calls left, start together and strand each other halfway. Now a question sets aside what it needs before it begins and gives back what it didn't use.
+
+**A score belongs to a version.** The app kept changing after the final test, but the site still showed the score as if nothing had. Now each result carries a fingerprint of the app it tested, and older ones are labelled historical.

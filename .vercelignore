@@ -31,3 +31,18 @@ fixtures/*
 !fixtures/walkthrough.json
 !fixtures/stream-v1.json
 !fixtures/FASTAPI-LICENSE
+
+# Keys and private records. These stay last, so nothing above can let one through.
+**/.secrets
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/credentials*.json
+**/service-account*.json
+**/sourcebound-*.json
+**/heldout*
+**/held-out*
+**/plain-words.json
+**/pointed-out.json

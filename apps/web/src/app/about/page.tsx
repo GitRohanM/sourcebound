@@ -45,14 +45,15 @@ export default function Page() {
       Gemini was asked each one once. The app handled {final.right} correctly: {final.answered} of {final.answerable} answers
       to questions the docs cover, and {final.declined} of {final.unanswerable} refusals where they don’t.{final.historical && " The app has changed since, so that score belongs to the version I tested."}</p>
     <p>I checked every reply by hand, and all of them were right. The other two questions got no reply. A request to
-      Gemini failed during the evidence check, and the app doesn’t try again. See
+      Gemini failed during the evidence check, and the app didn’t try again. See
       the <Link href="/benchmarks/">full results</Link>, or <Link href="/chat/">read the answers</Link> from an earlier set
       of twelve questions.</p>
 
     <h2>What didn’t work</h2>
     <h3>Searching a second time</h3>
     <p>A second search was meant to fill gaps left by the first. In an offline test it ran on 29 of 40 questions,
-      rescued none of the 19 the app had wrongly declined and added about 15 milliseconds. It stays off.</p>
+      rescued none of the 19 the app had wrongly declined and added about 15 milliseconds. It stays off. It would look for
+      new passages, which is different from asking Gemini again after a failed request.</p>
     <h3>Asking the model to copy quotes</h3>
     <p>At first Gemini had to copy each quote word for word. In testing, a phrase that appeared twice in a passage was
       enough to reject the whole reply, even when the evidence was good. Now it picks numbered lines and the server
@@ -63,14 +64,15 @@ export default function Page() {
       The next live answer was written in about three seconds.</p>
 
     <h2>What’s next</h2>
-    <p>Trying a failed Gemini request once more. Both misses in the final test came from a single failed
-      request.{explained && <> The earlier set had one miss, at the same step, and that question passed all eight times when
+    <p>Finding out whether trying a failed Gemini request once more helps. Both misses in the final test came from a
+      single failed request. The app can now try once more, but only when Gemini says the problem is temporary and there’s
+      time and allowance left. It stays off until real failures show that it would help.{explained && <> The earlier set had one miss, at the same step, and that question passed all eight times when
       it was asked again.</>} The sealed questions have been used now, so measuring the change fairly needs new ones.</p>
 
     <h2>Limits</h2>
     <p>This site replays saved responses and never calls an AI model. The live version is private. The docs are a
-      saved copy of 20 FastAPI tutorial pages, so today’s pages may differ. A quote can also be real and still not
-      prove a claim, so open the citation and judge for yourself.</p>
+      saved copy of 20 FastAPI tutorial pages, so today’s pages may differ. An exact match
+      proves where a quote came from, not that it supports the claim, so open the citation and judge for yourself.</p>
     <a className="link" href="https://github.com/fastapi/fastapi/tree/a2041abbd9a840b67d3e0567852ac548303bbdde"
       target="_blank" rel="noreferrer">The FastAPI version used here<NewTab /> <ExternalLink size={16} /></a>
   </article>;
