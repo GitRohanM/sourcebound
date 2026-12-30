@@ -19,11 +19,14 @@ from apps.api.database import Scope, Store, cache_key
 from apps.api.evidence import validate_span
 from apps.api.failures import ProviderIssue, classify
 from apps.api.grading import (
+    LINE_INSTRUCTIONS,
     GradeIssue,
     GradeRepair,
     GradingError,
     LineAssessment,
+    RequestAssessment,
     find_topic,
+    grading_task,
     numbered_lines,
 )
 from apps.api.providers import RULES, STREAM, VALIDATION, Assessment, Live, Quota, Settings
@@ -103,7 +106,8 @@ def test_repeated_unicode_lines_map_to_their_own_offsets(passages):
 
 
 def decision(topic=TOPICS[0], ids=None):
-    return {"topic": topic, "evidence": [1] if ids is None else ids}
+    request = 2 if topic == TOPICS[1] else 1
+    return {"request": request, "topic": topic, "evidence": [1] if ids is None else ids}
 
 
 CHOICES = {
@@ -145,7 +149,6 @@ def test_harmless_topic_differences_keep_the_wording_of_the_question(topic, expe
         ([3, 3, 1, 3], [3, 1], {GradeRepair.REPEATED: 2}),
         ([7, 1, 2, 3, 4, 5, 6], [7, 1, 2, 3, 4], {GradeRepair.EXTRA: 2}),
         ([1, 99, 0, -1], [1], {GradeRepair.UNKNOWN: 3}),
-        ([99], [], {GradeRepair.UNKNOWN: 1, GradeRepair.UNSUPPORTED: 1}),
         ([], [], {}),
     ],
 )
@@ -165,6 +168,8 @@ def test_small_line_mistakes_keep_only_verified_lines(ids, kept, repairs):
         ([(TOPICS[0], [1]), (TOPICS[0].upper(), [2])], GradeIssue.DUPLICATE_TOPIC),
         ([(TOPICS[0], [1])], GradeIssue.OMITTED),
         ([(TOPICS[0], [1]), ("Which", [2])], GradeIssue.OMITTED),
+        ([(TOPICS[0], [99]), (TOPICS[1], [2])], GradeIssue.REFERENCE),
+        ([(TOPICS[0], [1]), (TOPICS[1], [0, -1, 99])], GradeIssue.REFERENCE),
     ],
 )
 def test_reworded_repeated_or_omitted_topics_still_stop_the_grade(parts, reason):
@@ -321,7 +326,8 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
         payload = json.loads(contents)
         assert model == "gemini-3.5-flash-lite"
         if "passages" in payload:
-            assert config.response_json_schema == LineAssessment.model_json_schema()
+            assert config.response_json_schema == RequestAssessment.model_json_schema()
+            assert [n for n, _ in payload["requests"]] == [1, 2]
             assert payload["question"] == QUESTION
             refs = []
             for i, k in enumerate([STREAM, VALIDATION]):
@@ -383,6 +389,11 @@ def test_repeated_identifiers_in_real_pages_give_exact_answer_or_safe_refusal(
         ([decision(), decision()], "duplicate_topic"),
         ([decision()], "omitted_topic"),
         ([decision(), decision("which")], "omitted_topic"),
+        ([decision(), {**decision("which"), "request": 2}], "omitted_topic"),
+        ([decision(ids=[9999]), decision(TOPICS[1])], "invalid_reference"),
+        ([decision(), {**decision(TOPICS[1]), "request": 1}], "invalid_topic"),
+        ([decision(), {**decision(TOPICS[1]), "request": 3}], "invalid_topic"),
+        ([{"topic": TOPICS[0], "evidence": [1]}], "invalid_schema"),
         (APIError(503, {"message": PRIVATE}), "provider_error"),
         (httpx.ConnectError(PRIVATE), "provider_error"),
         (RuntimeError(PRIVATE), "unexpected"),
@@ -420,7 +431,8 @@ def test_imperfect_selection_still_streams_a_cited_answer(beta, passages, caplog
         payload = json.loads(contents)
         assert model == "gemini-3.5-flash-lite"
         if "passages" in payload:
-            assert config.response_json_schema == LineAssessment.model_json_schema()
+            assert config.response_json_schema == RequestAssessment.model_json_schema()
+            assert [n for n, _ in payload["requests"]] == [1, 2]
             ids = [
                 next(key for key, line in payload["passages"][i] if line == RULES[k][0])
                 for i, k in enumerate((STREAM, VALIDATION))
@@ -469,7 +481,7 @@ def test_failures_after_grading_log_error_types_without_their_messages(passages,
 )
 def test_comparison_grading_still_rejects_ambiguous_or_wrong_quotes(index, quote, reason, passages):
     assessment = Assessment.model_validate(
-        {"parts": [decision(ids=[{"passage": index, "quote": quote}])]}
+        {"parts": [{"topic": TOPICS[0], "evidence": [{"passage": index, "quote": quote}]}]}
     )
     with pytest.raises(GradingError) as err:
         assessment.resolve(QUESTION, passages)
@@ -547,7 +559,7 @@ def test_a_follow_up_still_runs_when_a_larger_allowance_covers_it(passages, capl
         ({"shared": True}, 0, "quota"),
         ({"tokens": 8_000}, 0, "quota"),
         # Enough for the prompts alone. The passages do not fit once they are known.
-        ({"tokens": 13_500}, 1, "quota"),
+        ({"tokens": 14_500}, 1, "quota"),
     ],
 )
 def test_a_question_starts_only_when_a_full_answer_fits(changes, calls, outcome, passages, caplog):
@@ -776,3 +788,47 @@ def test_a_second_grade_needs_a_charge_and_enough_time(problem, passages, monkey
         assert model.grade_retries == 0
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("joint", [", and ", " and ", "? "], ids=["comma", "no-comma", "sentences"])
+@pytest.mark.parametrize("reply", ["complete", "omitted", "unsupported"])
+def test_punctuation_never_turns_a_missing_part_into_a_partial_answer(
+    joint, reply, passages, caplog
+):
+    first, second = "Which response class streams events", "which exception handles invalid bodies"
+    grade = {
+        "complete": [decision(first), {**decision(second), "request": 2}],
+        "omitted": [decision(first)],
+        "unsupported": [decision(first), {**decision(second, []), "request": 2}],
+    }[reply]
+    answer = {"claims": [{"text": "Both facts.", "references": [0, 1]}]}
+    replies = [sdk_reply(json.dumps({"parts": grade})), sdk_reply(json.dumps(answer))]
+    events, log, _ = simulate(passages, replies, caplog, question=first + joint + second + "?")
+    outcome, calls = {
+        "complete": ("answered", 3),
+        "omitted": ("grader", 2),
+        "unsupported": ("abstained", 2),
+    }[reply]
+    assert (log["outcome"], log["usage"]["calls"]) == (outcome, calls)
+    assert any(e.type == "claim" for e in events) == (reply == "complete")
+    if reply == "unsupported":
+        assert second in events[-1].message and first not in events[-1].message
+
+
+def test_one_request_keeps_the_prompt_that_was_evaluated():
+    question = "What status and detail does the missing item produce?"
+    instruction, data, schema = grading_task(question, [])
+    assert (instruction, schema) == (LINE_INSTRUCTIONS, LineAssessment)
+    assert data == {"question": question, "passages": []}
+    assessment = LineAssessment.model_validate(
+        {"parts": [{"topic": "status", "evidence": [1]}, {"topic": "detail", "evidence": []}]}
+    )
+    grade = assessment.resolve(question, CHOICES, Counter())
+    assert [(p.topic, len(p.evidence)) for p in grade.parts] == [("status", 1), ("detail", 0)]
+
+
+def test_an_unclear_question_costs_nothing(passages, caplog):
+    question = "What does `Depends do, and how do I cache it?"
+    events, log, _ = simulate(passages, [], caplog, question=question)
+    assert log["outcome"] == "clarification" and log["usage"]["calls"] == 0
+    assert "backtick" in events[-1].message

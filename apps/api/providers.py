@@ -28,7 +28,7 @@ from .budget import (
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
 from .failures import ProviderIssue, classify
-from .grading import LINE_INSTRUCTIONS, GradeIssue, GradingError, LineAssessment, numbered_lines
+from .grading import GradeIssue, GradingError, LineAssessment, grading_task, numbered_lines
 from .starters import STARTERS
 
 
@@ -302,9 +302,7 @@ class Live:
                 REWRITE_INSTRUCTIONS, {"question": question, "history": history}, Rewrite
             ),
             "embed": lambda: embed_cost(Encoder(encoder).query(question)),
-            "grade": lambda: self.cost(
-                LINE_INSTRUCTIONS, {"question": question, "passages": []}, LineAssessment
-            ),
+            "grade": lambda: self.cost(*grading_task(question, [])),
             "write": lambda: self.writing_cost(question),
         }
         steps = path(rewrite=history is not None, cached=cached)
@@ -440,7 +438,7 @@ class Live:
                 raise Quota
             system += "\nJSON schema: " + json.dumps(shape)
         await self.reserve(prompt_cost(system, prompt, json.dumps(shape)))
-        grading = schema in (Assessment, LineAssessment)
+        grading = issubclass(schema, (Assessment, LineAssessment))
         try:
             async with asyncio.timeout(min(self.settings.timeout, limit or 60)):
                 if fallback:
@@ -547,14 +545,12 @@ class Live:
             >= RETRY_DELAY + REGRADE_SECONDS + WRITE_SECONDS
         )
 
-    async def regrade(self, data, failure):
+    async def regrade(self, task, failure):
         await asyncio.sleep(RETRY_DELAY)
         try:
             # The same numbered lines. Nothing is searched, rewritten or embedded again.
             self.grade_retries += 1
-            return await self.complete(
-                LINE_INSTRUCTIONS, data, LineAssessment, limit=REGRADE_SECONDS
-            )
+            return await self.complete(*task, limit=REGRADE_SECONDS)
         except ProviderLimit:
             raise
         except Quota:
@@ -565,16 +561,16 @@ class Live:
     async def grade(self, question, rows, gaps):
         if self.guided:
             passages, choices = numbered_lines(rows)
-            data = {"question": question, "passages": passages}
+            task = grading_task(question, passages)
             # Grading without room to write would only spend a call on an answer nobody sees.
-            cost = self.cost(LINE_INSTRUCTIONS, data, LineAssessment)
+            cost = self.cost(*task)
             self.require(2, cost + self.writing_cost(question))
             try:
-                assessment = await self.complete(LINE_INSTRUCTIONS, data, LineAssessment)
+                assessment = await self.complete(*task)
             except GradingError as failure:
                 if not self.may_regrade(failure, 2, cost + self.writing_cost(question)):
                     raise
-                assessment = await self.regrade(data, failure)
+                assessment = await self.regrade(task, failure)
             return assessment.resolve(question, choices, self.repairs)
         grade = await self.complete(
             "Map every distinct requested fact to a short topic and supporting spans. "

@@ -28,6 +28,7 @@ from .evidence import (
 )
 from .grading import GradeIssue, GradingError
 from .providers import Quota, Retryable
+from .requests import unclear
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
 # The web client stops waiting after 90 s. Leave room for auth, catalog, recording and delivery.
@@ -96,6 +97,8 @@ class Workflow:
         saved = None
         if not scope.pages:
             return finish("abstained", "No pages are selected. Select at least one source.")
+        if problem := unclear(text):
+            return finish("clarification", problem)
         if FOLLOW_UP.search(text):
             history = [
                 t.question
