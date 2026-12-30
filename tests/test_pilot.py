@@ -86,17 +86,18 @@ def test_embedding_quota_stops_before_lexical_fallback_or_grading(provider_limit
         store = MagicMock()
         store.cache_queries = False
         store.vector = Store.vector.__get__(store)
-        store.reserve_beta = AsyncMock(return_value=provider_limit)
+        store.charge = AsyncMock(return_value=provider_limit)
         sdk = MagicMock()
         sdk.__aenter__.return_value = sdk
         sdk.models.embed_content = AsyncMock(side_effect=APIError(429, {"message": "quota"}))
         model = Live(settings(beta=True, pilot_token=None), store, tester=uuid4())
+        model.held = True
         model.google = MagicMock(return_value=sdk)
         scope = Scope(INDEXES[PREFERRED], ("dependencies",), PREFERRED)
         query = Query(question=QUESTION, expected_revision=scope.revision)
         with pytest.raises(Quota):
             await Store.retrieve(store, scope, query, QUESTION, 1, model)
-        store.reserve_beta.assert_awaited_once()
+        store.charge.assert_awaited_once()
         store.pool.connection.assert_not_called()
         assert sdk.models.embed_content.await_count == int(provider_limit)
         sdk.models.generate_content.assert_not_called()
@@ -142,7 +143,8 @@ def test_allowance_is_private_read_only_and_never_calls_the_model():
             assert (await client.get(path, headers=good)).status_code == 401
             store.allowance.side_effect = TimeoutError
             assert (await client.get(path, headers=good)).status_code == 503
-            store.reserve_beta.assert_not_awaited()
+            store.admit.assert_not_awaited()
+            store.charge.assert_not_awaited()
             store.record.assert_not_awaited()
             model.assert_not_called()
 
@@ -338,15 +340,10 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
         db.tester = AsyncMock(side_effect=lambda value: tester_id if value == fingerprint else None)
         db.record = AsyncMock()
         db.feedback = AsyncMock(return_value=True)
-        db.reserve_beta = AsyncMock(return_value=True)
+        db.charge = AsyncMock(return_value=True)
+        db.release = AsyncMock()
+        db.admit = AsyncMock(return_value={"held_calls": 3, "held_tokens": 37500})
         db.saved_vector = MagicMock(return_value=None)
-        db.allowance = AsyncMock(
-            return_value={
-                "calls_remaining": 3,
-                "tokens_remaining": 37500,
-                "shared_exhausted": False,
-            }
-        )
         app = create_app(settings(beta=beta, pilot_token=None if beta else TOKEN), store=db)
         async with (
             app.router.lifespan_context(app),
@@ -368,7 +365,7 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
                         ROUTE, json=body, headers={"Authorization": "Bearer " + invalid}
                     )
                     assert denied.status_code == 401
-                db.reserve_beta.assert_not_awaited()
+                db.charge.assert_not_awaited()
             else:
                 assert "x-sourcebound-feedback" not in ready.headers
             response = await client.post(ROUTE, json=body, headers=headers)
@@ -384,14 +381,18 @@ def test_pilot_stream_uses_semantic_query_and_verified_unicode_citations(monkeyp
             assert claim["provider"] == "gemini"
             ref = claim["citations"][0]
             assert text[ref["start"] : ref["end"]] == ref["quote"] == (text if beta else QUOTE)
-            reserve = db.reserve_beta if beta else db.reserve
+            reserve = db.charge if beta else db.reserve
             assert reserve.await_count == 3 and not db.cache
             rid = response.headers["x-request-id"]
             vote = {"request_id": rid, "helpful": True, "supported": False}
             path = "/api/v1/feedback"
             if beta:
                 db.reserve.assert_not_awaited()
-                assert all(c.args[:3] == (tester_id, 12, 60000) for c in reserve.await_args_list)
+                assert [c.args[:4] for c in reserve.await_args_list] == [
+                    (tester_id, rid, attempt, (12, 60000)) for attempt in (1, 2, 3)
+                ]
+                db.admit.assert_awaited_once()
+                db.release.assert_awaited_once_with(tester_id, rid)
                 recorded = db.record.await_args.args
                 assert recorded[:3] == (tester_id, rid, "answered")
                 assert recorded[3] >= recorded[4] >= 0 and recorded[5] == 1

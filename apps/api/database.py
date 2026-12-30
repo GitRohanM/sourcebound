@@ -97,14 +97,30 @@ class Store:
                 )
             ).fetchone()
 
-    async def reserve_beta(self, tester, calls, tokens, cost):
+    async def admit(self, tester, request_id, caps, calls, need, want, seconds):
+        """Set capacity aside for one turn, or return None. This is not usage."""
+        async with self.pool.connection() as conn:
+            return await (
+                await conn.execute(
+                    "select * from beta_admit(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (tester, request_id, *caps, calls, calls, need, want, seconds),
+                )
+            ).fetchone()
+
+    async def charge(self, tester, request_id, attempt, caps, cost):
+        """Turn held capacity into usage. Each attempt number succeeds at most once."""
         async with self.pool.connection() as conn:
             row = await (
                 await conn.execute(
-                    "select beta_reserve(%s,%s,%s,%s) as allowed", (tester, calls, tokens, cost)
+                    "select beta_charge(%s,%s,%s,%s,%s,%s) as allowed",
+                    (tester, request_id, attempt, *caps, cost),
                 )
             ).fetchone()
         return row["allowed"]
+
+    async def release(self, tester, request_id):
+        async with self.pool.connection() as conn:
+            await conn.execute("select beta_release(%s,%s)", (tester, request_id))
 
     async def record(self, tester, request_id, outcome, elapsed, first, citations):
         async with self.pool.connection() as conn:

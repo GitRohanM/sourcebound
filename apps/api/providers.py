@@ -13,7 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from retrieval.encoders import COMPARATOR, DIM, PREFERRED, Encoder, unit_vector
 
-from .budget import QUOTES, Room, embed_cost, path, prompt_cost
+from .budget import HOLD_SECONDS, QUOTES, Room, embed_cost, envelope, path, prompt_cost
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
 from .grading import LINE_INSTRUCTIONS, GradeIssue, GradingError, LineAssessment, numbered_lines
@@ -249,7 +249,7 @@ WRITER = "gemini-helium"
 class Live:
     mode = "live"
 
-    def __init__(self, settings, store, *, tester=None, guided=False):
+    def __init__(self, settings, store, *, tester=None, request_id=None, guided=False):
         self.settings = settings
         self.store = store
         self.tester = tester
@@ -263,7 +263,10 @@ class Live:
         self.blocked = False
         # Only invitations have a daily balance to plan against.
         self.planned = settings.beta
+        self.request_id = request_id
+        self.caps = settings.daily_calls, settings.daily_tokens
         self.room = None
+        self.held = False
 
     def cost(self, instruction, data, schema):
         shape = json.dumps(schema.model_json_schema())
@@ -275,19 +278,7 @@ class Live:
         return self.cost(WRITE_INSTRUCTIONS + BRIEF, data, Answer) + QUOTES
 
     async def admit(self, question, encoder, *, cached=False, history=None):
-        """Check once whether the balance covers a full answer. This never reserves a call."""
-        cfg = self.settings
-        try:
-            balance = self.tester is not None and await self.store.allowance(
-                self.tester, cfg.daily_calls, cfg.daily_tokens
-            )
-            if not balance:
-                raise Quota
-            left = Room(balance["calls_remaining"], balance["tokens_remaining"])
-            self.room = Room(0, 0) if balance["shared_exhausted"] else left
-        except Exception as exc:
-            self.blocked = True
-            raise Quota from exc
+        """Set aside enough for a full answer in one step, or start nothing."""
         # The passages are still unknown. The grader checks its exact cost once it has them.
         costs = {
             "rewrite": lambda: self.cost(
@@ -300,10 +291,39 @@ class Live:
             "write": lambda: self.writing_cost(question),
         }
         steps = path(rewrite=history is not None, cached=cached)
-        return self.room.fits(len(steps), sum(costs[step]() for step in steps))
+        need = sum(costs[step]() for step in steps)
+        self.room = Room(0, 0)
+        if self.tester is None or self.request_id is None:
+            raise Quota
+        # Assume a hold exists until the database says otherwise, so an unclear reply is released.
+        self.held = True
+        try:
+            hold = await self.store.admit(
+                self.tester,
+                self.request_id,
+                self.caps,
+                len(steps),
+                need,
+                envelope(len(steps), need),
+                HOLD_SECONDS,
+            )
+        except Exception as exc:
+            self.blocked = True
+            raise Quota from exc
+        if not hold:
+            self.held = False
+            return False
+        self.room = Room(hold["held_calls"], hold["held_tokens"])
+        return True
+
+    async def release(self):
+        """Give back unused capacity once. An unreleased hold expires by itself."""
+        if self.held:
+            self.held = False
+            await self.store.release(self.tester, self.request_id)
 
     def require(self, calls, cost):
-        """Stop before a call when the rest of the turn no longer fits the balance."""
+        """Stop before a call when the rest of the turn no longer fits its hold."""
         if self.room is not None:
             left = Room(self.room.calls - self.usage.calls, self.room.tokens - self.usage.reserved)
             if not left.fits(calls, cost):
@@ -321,8 +341,9 @@ class Live:
             raise Quota
         try:
             if cfg.beta:
-                allowed = self.tester is not None and await self.store.reserve_beta(
-                    self.tester, cfg.daily_calls, cfg.daily_tokens, cost
+                # Without a hold there is nothing to charge, so an unplanned call is refused.
+                allowed = self.held and await self.store.charge(
+                    self.tester, self.request_id, self.usage.calls + 1, self.caps, cost
                 )
             else:
                 allowed = await self.store.reserve(cfg.daily_calls, cfg.daily_tokens, cost)

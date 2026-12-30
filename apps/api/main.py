@@ -291,7 +291,7 @@ def create_app(settings=None, *, store=None, model_factory=None):
         if model_factory:
             model = model_factory()
         elif config.gemini_free_verified:
-            model = Live(config, database, tester=tester)
+            model = Live(config, database, tester=tester, request_id=request_id)
         else:
             model = Fixture()
         workflow = Workflow(database, model, corrective=config.corrective, timeout=config.timeout)
