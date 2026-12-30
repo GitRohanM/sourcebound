@@ -1,6 +1,5 @@
 """Request-local evidence choices for the beta and safe server-side failure categories."""
 
-import re
 from collections import Counter
 from enum import StrEnum
 from typing import Annotated
@@ -9,6 +8,7 @@ from pydantic import Field
 
 from .contracts import Passage, Span, Strict
 from .evidence import Grade, Part
+from .requests import split_requests
 
 
 class GradeIssue(StrEnum):
@@ -35,6 +35,7 @@ class GradeRepair(StrEnum):
     REPEATED = "repeated_line"
     UNKNOWN = "unknown_line"
     EXTRA = "extra_lines"
+    # Only in older records. A list without any valid line is now a grading error.
     UNSUPPORTED = "no_valid_line"
 
 
@@ -88,8 +89,11 @@ class LineAssessment(Strict):
     parts: list[Selection] = Field(min_length=1, max_length=8)
 
     def resolve(self, question: str, choices: dict[int, Span], repairs: Counter) -> Grade:
+        requests = split_requests(question)
+        wording = {request.id: fold(request.text)[0] for request in requests}
         parts = []
         seen = set()
+        covered = set()
         for part in self.parts:
             topic = find_topic(part.topic, question)
             if topic is None:
@@ -98,6 +102,13 @@ class LineAssessment(Strict):
             if key in seen:
                 raise GradingError(GradeIssue.DUPLICATE_TOPIC)
             seen.add(key)
+            # A word that several requests share, like "which", can't stand in for one of them.
+            matches = [number for number, text in wording.items() if key in text]
+            claimed = getattr(part, "request", None)
+            if claimed is not None and claimed not in matches:
+                raise GradingError(GradeIssue.TOPIC)
+            if len(matches) == 1:
+                covered.update(matches)
             distinct = list(dict.fromkeys(part.evidence))
             known = [line for line in distinct if line in choices]
             repairs.update(
@@ -106,25 +117,25 @@ class LineAssessment(Strict):
                     GradeRepair.REPEATED: len(part.evidence) - len(distinct),
                     GradeRepair.UNKNOWN: len(distinct) - len(known),
                     GradeRepair.EXTRA: max(0, len(known) - MAX_LINES),
-                    GradeRepair.UNSUPPORTED: bool(distinct) and not known,
                 }
             )
+            # An empty list says the pages lack support. Only invalid IDs say nothing at all.
+            if distinct and not known:
+                raise GradingError(GradeIssue.REFERENCE)
             parts.append(Part(topic=topic, evidence=[choices[k] for k in known[:MAX_LINES]]))
-        # In explicit compound questions a shared word like "which" cannot stand
-        # in for an omitted clause. Unsupported topics still need an empty list.
-        clauses = [
-            fold(clause)[0]
-            for clause in re.split(
-                r",\s+and\s+(?=(?:which|what|when|where|who|why|how)\b)",
-                question,
-                flags=re.IGNORECASE,
-            )
-        ]
-        if len(clauses) > 1:
-            specific = [topic for topic in seen if sum(topic in c for c in clauses) == 1]
-            if any(not any(topic in clause for topic in specific) for clause in clauses):
-                raise GradingError(GradeIssue.OMITTED)
+        if len(requests) > 1 and covered != wording.keys():
+            raise GradingError(GradeIssue.OMITTED)
         return Grade(parts=parts)
+
+
+class RequestSelection(Selection):
+    request: Annotated[int, Field(json_schema_extra={"minimum": 1})]
+
+
+class RequestAssessment(LineAssessment):
+    """Used only when the server found several requests, so each reply names the one it covers."""
+
+    parts: list[RequestSelection] = Field(min_length=1, max_length=8)
 
 
 def numbered_lines(rows: list[Passage]) -> tuple[list[list[tuple[int, str]]], dict[int, Span]]:
@@ -162,3 +173,19 @@ LINE_INSTRUCTIONS = (
     "Use each ID at most once per part. Never output quotes, offsets or passage numbers. "
     "For a fact without direct support return an empty evidence list. Never omit the fact."
 )
+REQUEST_INSTRUCTIONS = LINE_INSTRUCTIONS + (
+    " The question contains the numbered requests listed as [request number, text]. "
+    "Set request to the number each part belongs to and copy its topic from that request. "
+    "Cover EVERY request number with at least one part. "
+    "A request without direct support still needs a part with an empty evidence list."
+)
+
+
+def grading_task(question: str, passages: list) -> tuple[str, dict, type[LineAssessment]]:
+    """Number the requests only when there are several. One request keeps the original prompt."""
+    requests = split_requests(question)
+    if len(requests) < 2:
+        return LINE_INSTRUCTIONS, {"question": question, "passages": passages}, LineAssessment
+    numbered = [(request.id, request.text) for request in requests]
+    data = {"question": question, "requests": numbered, "passages": passages}
+    return REQUEST_INSTRUCTIONS, data, RequestAssessment

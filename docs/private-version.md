@@ -103,9 +103,9 @@ Pause the service if an answer uses a page that wasn't selected, or a citation t
 
 Before writing, the app checks the evidence:
 
-1. The server numbers the lines of the passages it found.
-2. Gemini names each part of the question and picks the lines that support it. It never copies the text.
-3. The server fixes small slips, such as different capitals or a repeated line number. It rejects anything it can't match with certainty.
+1. The server numbers the lines of the passages it found. If the question asks several things, such as "which … and how …", it numbers those too. Commas make no difference.
+2. Gemini names each part of the question and picks the lines that support it. It has to cover every numbered request, and it never copies the text.
+3. The server fixes small slips, such as different capitals or a repeated line number. It rejects anything it can't match with certainty, including a part whose line numbers are all wrong.
 4. If any part has no support, the app declines and names it.
 
 When this step fails, the log says why. Save the JSON log lines, one per line, and summarize them:
@@ -119,7 +119,7 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 | `empty_response`, `output_limit`, `incomplete_response` | Gemini returned nothing, reached its limit or stopped early |
 | `invalid_json`, `invalid_schema` | The reply didn't have the expected structure |
 | `invalid_topic`, `duplicate_topic`, `omitted_topic` | The parts didn't match the wording of the question, or one was left out |
-| `invalid_reference`, `invalid_evidence` | The lines don't exist or aren't on the selected pages |
+| `invalid_reference`, `invalid_evidence` | None of the lines given for a part exist, or they aren't on the selected pages |
 | `missing_quote`, `ambiguous_quote` | A quote wasn't found exactly once. This version uses line numbers, so it shouldn't report these |
 | `provider_error` | The request to Gemini failed. `provider_failures` says how |
 | `unexpected` | Something else. Reproduce it with simulated replies |
