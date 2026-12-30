@@ -189,6 +189,8 @@ class Workflow:
         start = perf_counter()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + BETA_WORKFLOW_SECONDS if tester is not None else None
+        if self.model.planned:
+            self.model.deadline = deadline
         state = State(
             query=query,
             scope=scope,
@@ -336,6 +338,8 @@ class Workflow:
             await record()
             yield event(Error, code=code, incomplete=bool(emitted), excerpts=excerpts)
         finally:
+            failures = [f.value for f in getattr(self.model, "failures", [])]
+            retries = getattr(self.model, "grade_retries", 0)
             repairs = {k.value: n for k, n in getattr(self.model, "repairs", {}).items() if n}
             LOG.info(
                 json.dumps(
@@ -354,6 +358,8 @@ class Workflow:
                         "failed_stage": failed_stage,
                         **({"grade_failure": grade_failure.value} if grade_failure else {}),
                         **({"grade_repairs": repairs} if repairs else {}),
+                        **({"grade_retries": retries} if retries else {}),
+                        **({"provider_failures": failures} if failures else {}),
                         **({"error_types": errors} if errors else {}),
                         "total_ms": round(1000 * (perf_counter() - start)),
                     }

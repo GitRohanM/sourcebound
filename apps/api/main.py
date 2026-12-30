@@ -80,8 +80,10 @@ def create_app(settings=None, *, store=None, model_factory=None):
         or config.daily_tokens > 150_000
     ):
         raise ValueError(
-            "Beta requires individual codes, Gemini only, no retries and the pilot budget"
+            "Beta requires individual codes, Gemini only, no second search and the pilot budget"
         )
+    if config.grade_retry and not config.beta:
+        raise ValueError("A second grade needs the calls that only the beta sets aside")
     if pilot:
         token = config.pilot_token.get_secret_value() if config.pilot_token else ""
         if not config.beta and not (

@@ -231,9 +231,9 @@ def test_the_store_admits_charges_and_releases_one_turn(connect):
         store = Store(os.environ["SOURCEBOUND_EMPTY_DATABASE_URL"])
         await store.pool.open()
         try:
-            hold = await store.admit(a, rid, CAPS, 3, 9_000, 37_500, 90)
+            hold = await store.admit(a, rid, CAPS, 3, 3, 9_000, 37_500, 90)
             assert hold == {"held_calls": 3, "held_tokens": 37_500}
-            assert await store.admit(a, uuid4().hex, CAPS, 3, 9_000, 37_500, 90) is None
+            assert await store.admit(a, uuid4().hex, CAPS, 3, 3, 9_000, 37_500, 90) is None
             assert await store.charge(a, rid, 1, CAPS, 700)
             assert not await store.charge(a, rid, 1, CAPS, 700)
             assert (await store.allowance(a, *CAPS))["calls_remaining"] == 0

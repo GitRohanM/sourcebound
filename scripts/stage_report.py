@@ -14,6 +14,7 @@ from pydantic import (
     StringConstraints,
 )
 
+from apps.api.failures import ProviderIssue
 from apps.api.grading import GradeIssue, GradeRepair
 from evals.compare.report import distribution
 from retrieval.indexes import INDEXES
@@ -53,6 +54,9 @@ class Timing(BaseModel):
     failed_stage: str | None
     grade_failure: GradeIssue | None = None
     grade_repairs: dict[GradeRepair, PositiveInt] = {}
+    # Older records have neither field.
+    grade_retries: int = Field(0, ge=0, le=1)
+    provider_failures: list[ProviderIssue] = Field([], max_length=7)
     error_types: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w{0,79}$")]] = Field(
         [], max_length=4
     )
@@ -68,6 +72,8 @@ def summarize(lines):
     grade_failures = Counter()
     repairs = Counter()
     errors = Counter()
+    providers = Counter()
+    retries = Counter()
     for i, line in enumerate(lines, 1):
         try:
             row = Timing.model_validate_json(line)
@@ -94,6 +100,10 @@ def summarize(lines):
         if row.outcome == "grader":
             grade_failures[row.grade_failure.value if row.grade_failure else "unclassified"] += 1
         repairs.update({kind.value: n for kind, n in row.grade_repairs.items()})
+        providers.update(issue.value for issue in row.provider_failures)
+        if row.grade_retries:
+            graded = row.outcome in COMPLETE or failed in ("1.generate", "2.generate")
+            retries["graded" if graded else "failed"] += 1
         if row.error_types:
             errors[" < ".join(row.error_types)] += 1
         requests.add(row.request_id)
@@ -121,6 +131,8 @@ def summarize(lines):
     for title, counts in (
         ("Grading failures", grade_failures),
         ("Grading recoveries", repairs),
+        ("Second grades", retries),
+        ("Provider failures", providers),
         ("Error types", errors),
     ):
         if counts:

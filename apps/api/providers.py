@@ -13,9 +13,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from retrieval.encoders import COMPARATOR, DIM, PREFERRED, Encoder, unit_vector
 
-from .budget import HOLD_SECONDS, QUOTES, Room, embed_cost, envelope, path, prompt_cost
+from .budget import (
+    HOLD_SECONDS,
+    QUOTES,
+    REGRADE_SECONDS,
+    RETRY_DELAY,
+    WRITE_SECONDS,
+    Room,
+    embed_cost,
+    envelope,
+    path,
+    prompt_cost,
+)
 from .contracts import Question, Span, Strict
 from .evidence import Answer, Draft, Grade, Part
+from .failures import ProviderIssue, classify
 from .grading import LINE_INSTRUCTIONS, GradeIssue, GradingError, LineAssessment, numbered_lines
 from .starters import STARTERS
 
@@ -25,6 +37,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     corrective: bool = False
+    grade_retry: bool = False
     public: bool = False
     pilot_token: SecretStr | None = None
     beta: bool = False
@@ -267,6 +280,10 @@ class Live:
         self.caps = settings.daily_calls, settings.daily_tokens
         self.room = None
         self.held = False
+        # The workflow sets the moment by which this turn must end.
+        self.deadline = None
+        self.failures = []
+        self.grade_retries = 0
 
     def cost(self, instruction, data, schema):
         shape = json.dumps(schema.model_json_schema())
@@ -303,6 +320,8 @@ class Live:
                 self.request_id,
                 self.caps,
                 len(steps),
+                # Ask for one spare call only when a second grade is allowed. It's optional.
+                len(steps) + self.settings.grade_retry,
                 need,
                 envelope(len(steps), need),
                 HOLD_SECONDS,
@@ -322,12 +341,14 @@ class Live:
             self.held = False
             await self.store.release(self.tester, self.request_id)
 
+    def fits(self, calls, cost):
+        left = Room(self.room.calls - self.usage.calls, self.room.tokens - self.usage.reserved)
+        return left.fits(calls, cost)
+
     def require(self, calls, cost):
         """Stop before a call when the rest of the turn no longer fits its hold."""
-        if self.room is not None:
-            left = Room(self.room.calls - self.usage.calls, self.room.tokens - self.usage.reserved)
-            if not left.fits(calls, cost):
-                raise Quota
+        if self.room is not None and not self.fits(calls, cost):
+            raise Quota
 
     async def reserve(self, cost):
         cfg = self.settings
@@ -397,13 +418,17 @@ class Live:
                 self.usage.record(int(stats.token_count))
             return unit_vector(embedding.values, normalize=encoder == COMPARATOR)
         except APIError as exc:
+            self.failures.append(classify(exc))
             if exc.code == 429:
                 raise Quota from exc
             raise RuntimeError("Embedding unavailable") from exc
         except Exception as exc:
+            self.failures.append(classify(exc))
             raise RuntimeError("Embedding unavailable") from exc
 
-    async def complete(self, instruction, data, schema, *, generation=False, fallback=False):
+    async def complete(
+        self, instruction, data, schema, *, generation=False, fallback=False, limit=None
+    ):
         from google.genai import types
         from google.genai.errors import APIError
 
@@ -417,7 +442,7 @@ class Live:
         await self.reserve(prompt_cost(system, prompt, json.dumps(shape)))
         grading = schema in (Assessment, LineAssessment)
         try:
-            async with asyncio.timeout(self.settings.timeout):
+            async with asyncio.timeout(min(self.settings.timeout, limit or 60)):
                 if fallback:
                     from groq import AsyncGroq
 
@@ -477,14 +502,17 @@ class Live:
                             raise GradingError(GradeIssue.INCOMPLETE)
                     raw = result.text
         except (TimeoutError, httpx.TimeoutException) as exc:
+            self.failures.append(classify(exc))
             raise Retryable from exc
         except APIError as exc:
+            self.failures.append(classify(exc))
             if exc.code == 429:
                 raise ProviderLimit from exc
             if grading:
                 raise GradingError(GradeIssue.PROVIDER) from None
             raise RuntimeError("Provider unavailable") from exc
-        except httpx.RequestError:
+        except httpx.RequestError as exc:
+            self.failures.append(classify(exc))
             if grading:
                 raise GradingError(GradeIssue.PROVIDER) from None
             raise
@@ -505,6 +533,35 @@ class Live:
         )
         return result.standalone
 
+    def may_regrade(self, failure, calls, cost):
+        """Allow one extra grade only for a known temporary failure with room to finish."""
+        return (
+            self.settings.grade_retry
+            and self.held
+            and not self.grade_retries
+            and failure.reason is GradeIssue.PROVIDER
+            and self.failures[-1:] == [ProviderIssue.TEMPORARY]
+            and self.fits(calls, cost)
+            and self.deadline is not None
+            and self.deadline - asyncio.get_running_loop().time()
+            >= RETRY_DELAY + REGRADE_SECONDS + WRITE_SECONDS
+        )
+
+    async def regrade(self, data, failure):
+        await asyncio.sleep(RETRY_DELAY)
+        try:
+            # The same numbered lines. Nothing is searched, rewritten or embedded again.
+            self.grade_retries += 1
+            return await self.complete(
+                LINE_INSTRUCTIONS, data, LineAssessment, limit=REGRADE_SECONDS
+            )
+        except ProviderLimit:
+            raise
+        except Quota:
+            # The database refused the call, so the first failure is still the reason.
+            self.grade_retries -= 1
+            raise failure from None
+
     async def grade(self, question, rows, gaps):
         if self.guided:
             passages, choices = numbered_lines(rows)
@@ -512,7 +569,12 @@ class Live:
             # Grading without room to write would only spend a call on an answer nobody sees.
             cost = self.cost(LINE_INSTRUCTIONS, data, LineAssessment)
             self.require(2, cost + self.writing_cost(question))
-            assessment = await self.complete(LINE_INSTRUCTIONS, data, LineAssessment)
+            try:
+                assessment = await self.complete(LINE_INSTRUCTIONS, data, LineAssessment)
+            except GradingError as failure:
+                if not self.may_regrade(failure, 2, cost + self.writing_cost(question)):
+                    raise
+                assessment = await self.regrade(data, failure)
             return assessment.resolve(question, choices, self.repairs)
         grade = await self.complete(
             "Map every distinct requested fact to a short topic and supporting spans. "

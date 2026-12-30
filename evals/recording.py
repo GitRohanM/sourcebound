@@ -112,7 +112,13 @@ class Summaries(logging.Handler):
             self.last = json.loads(message)
 
     def reason(self, error):
-        keep = ("failed_stage", "grade_failure", "error_types", "timings_ms")
+        keep = (
+            "failed_stage",
+            "grade_failure",
+            "provider_failures",
+            "error_types",
+            "timings_ms",
+        )
         found = self.last if self.last.get("request_id") == error.request_id else {}
         return {"code": error.code, **{key: found[key] for key in keep if key in found}}
 
