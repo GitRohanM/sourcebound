@@ -91,6 +91,32 @@ uv run --locked --all-extras python -m evals.semantic --check
 
 [baseline.json](../evals/data/baseline.json) uses simple offline vectors instead. `python -m evals run` fails if any of its scores drop, so it guards against mistakes. It says nothing about real search quality.
 
+### Trying other rankings
+
+Combining keywords and vectors finds everything for 28 of the 30 questions, one fewer than vectors alone. Both misses need two sections:
+
+- **D24** asks for two web addresses. The Swagger UI section is second in the vector results but only 13th for keywords, so it lands ninth. Eight are kept.
+- **D30** asks for a number limit and a text pattern. The number section is ninth in the vector results, and it isn't among the 16 best for keywords.
+
+I tried changing one thing at a time, on the same saved vectors. The rule was set first: at least 29 of 30, no question lost, and at least 6 of the 7 multi-section questions.
+
+| Change | Everything found | Gained | Lost |
+| --- | ---: | --- | --- |
+| None | 28 of 30 | | |
+| Vectors count 1.5, 2 or 3 times as much | 29 of 30 | D24 | |
+| Prefer new sections when scores tie | 28 of 30 | | |
+| At most one or two results per section at first | 28 of 30 | | |
+| 32 candidates from each search, not 16 | 27 of 30 | | D02 |
+| 48 candidates from each search | 26 of 30 | | D02, D28 |
+
+Counting vectors more meets the rule. The app doesn't use it yet, because that is one question, on the same questions used to choose the change. It would also need a database migration and make the final test's result describe an older version. None of the changes needs an extra Gemini call.
+
+```powershell
+uv run --locked --offline --all-extras python -m evals.ranking
+```
+
+This needs the test database and no key. Results for every question are saved in `data/ranking/`.
+
 ## Offline comparison
 
 This compares three versions of the workflow on the 40 development questions. Text matching stands in for Gemini, so it shows how the steps behave, not how good the answers are.
