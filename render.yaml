@@ -17,3 +17,5 @@ services:
         value: "false"
       - key: SOURCEBOUND_API_GROQ_FREE_VERIFIED
         value: "false"
+      - key: SOURCEBOUND_API_GRADE_RETRY
+        value: "false"

@@ -5,6 +5,7 @@ from time import monotonic
 
 from pgvector import Vector
 from pgvector.psycopg import register_vector_async
+from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -14,6 +15,12 @@ from retrieval.ranking import select_hits
 
 from .contracts import Document, Documents, Feedback, Passage, Query
 from .starters import PUBLIC
+
+HOLDS = (
+    "beta_admit(uuid,uuid,int,int,int,int,int,int,int)",
+    "beta_charge(uuid,uuid,int,int,int,int)",
+    "beta_release(uuid,uuid)",
+)
 
 
 @dataclass(frozen=True)
@@ -96,6 +103,20 @@ class Store:
                     "select * from beta_allowance(%s,%s,%s)", (tester, calls, tokens)
                 )
             ).fetchone()
+
+    async def check_holds(self):
+        """Raise unless this login can use the functions a live question needs."""
+        async with self.pool.connection() as conn:
+            # A missing function raises an error, and a missing grant returns false.
+            row = await (
+                await conn.execute(
+                    """select bool_and(has_function_privilege('sourcebound.' || f, 'execute')) as ok
+                       from unnest(%s::text[]) f""",
+                    (list(HOLDS),),
+                )
+            ).fetchone()
+        if not row["ok"]:
+            raise InsufficientPrivilege("Missing a grant on the hold functions")
 
     async def admit(self, tester, request_id, caps, calls, want_calls, need, want, seconds):
         """Set capacity aside for one turn, or return None. This is not usage."""

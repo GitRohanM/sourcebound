@@ -161,6 +161,7 @@ def create_app(settings=None, *, store=None, model_factory=None):
             if config.beta:
                 # Fail readiness on a missing beta migration before accepting traffic.
                 await api.state.store.tester("")
+                await api.state.store.check_holds()
                 response.headers["X-Sourcebound-Feedback"] = "enabled"
         except (HTTPException, DatabaseError, PoolTimeout, TimeoutError):
             response.status_code = 503
