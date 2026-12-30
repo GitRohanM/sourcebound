@@ -12,7 +12,7 @@ The public site replays recorded Gemini answers, so it needs no account and make
 
 ## Results
 
-The final test used 20 questions that stayed sealed while I built the app. Once the code was frozen, Gemini was asked each one once.
+The final test used 20 questions that stayed sealed while I built the app. Once the code was frozen, Gemini was asked each one once. The app has changed since, so this score describes [the version I tested](https://github.com/GitRohanM/sourcebound/tree/e219e8d65792714ae1524c737d941c5f25557ca9).
 
 | Final test | Result |
 | --- | ---: |

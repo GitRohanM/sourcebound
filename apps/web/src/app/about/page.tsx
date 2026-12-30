@@ -43,7 +43,7 @@ export default function Page() {
     <h2>How it did</h2>
     <p>The final test used {final.asked} questions that stayed sealed while I built the app. Once the code was frozen,
       Gemini was asked each one once. The app handled {final.right} correctly: {final.answered} of {final.answerable} answers
-      to questions the docs cover, and {final.declined} of {final.unanswerable} refusals where they don’t.</p>
+      to questions the docs cover, and {final.declined} of {final.unanswerable} refusals where they don’t.{final.historical && " The app has changed since, so that score belongs to the version I tested."}</p>
     <p>I checked every reply by hand, and all of them were right. The other two questions got no reply. A request to
       Gemini failed during the evidence check, and the app doesn’t try again. See
       the <Link href="/benchmarks/">full results</Link>, or <Link href="/chat/">read the answers</Link> from an earlier set

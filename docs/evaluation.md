@@ -53,6 +53,26 @@ Two private files record the help a reviewer gets:
 
 These questions have been used now. Measuring a changed version fairly needs new ones.
 
+### Which version a score describes
+
+A score belongs to the exact app that earned it. Think of a car's safety rating: change the brakes and the old rating still counts, but only for the old car.
+
+[evaluation.json](../evals/data/evaluation.json) is a fingerprint of today's app. It covers the code, prompts, models, search, saved docs, questions and workflow settings. A run saves its own copy before the first question, and the published result carries it.
+
+| Label | Meaning |
+| --- | --- |
+| Current version | The result's fingerprint matches today's app |
+| Historical | The result is valid, but for an earlier version |
+| Build stops | A result is damaged, or claims to describe today's app and doesn't |
+
+The 18 of 20 is **historical**. It was measured at [e219e8d](https://github.com/GitRohanM/sourcebound/commit/e219e8d65792714ae1524c737d941c5f25557ca9), before fingerprints existed, and the app has changed since. It never gets one added later.
+
+After changing the app, run this and commit the file. CI fails if it's out of date. Changing only styles or docs doesn't affect it.
+
+```powershell
+uv run --locked --offline --all-extras python -m evals.provenance
+```
+
 ## Recorded answers
 
 [Twelve questions](../evals/compare/runs.py) were chosen before the run and asked once each. The demo replays the ones the app got right.

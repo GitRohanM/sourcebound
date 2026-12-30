@@ -237,7 +237,8 @@ def test_failures_and_rejected_answers_count_against_the_public_score(
     assert not {"D05", "D22", "D36"} & set(summary.correct)
     names = {p.name for p in recording.REPLAYS.iterdir()}
     assert names == {i + "-B.json" for i in summary.correct}
-    recording.validate_public()
+    assert summary.commit == run.commit
+    assert recording.validate_public() == {"recording": "current", "final test": "missing"}
     (recording.REPLAYS / "D01-B.json").unlink()
     with pytest.raises(ValueError, match="disagree"):
         recording.validate_public()

@@ -147,9 +147,33 @@ export const semantic = z.object({
 }).refine(b => b.approved_ids.length === b.approved_count && new Set(b.approved_ids).size === b.approved_count &&
   new Set(b.scored_ids).size === 30 && b.scored_ids.every(id => b.approved_ids.includes(id)));
 
+// Hashes of the app a result was measured on. Only equal ones may be shown as today's score.
+export const evaluation = z.strictObject({
+  version: z.literal(1), digest,
+  parts: z.strictObject({ app: digest, prompts: digest, models: digest, search: digest,
+    corpus: digest, questions: digest, policy: digest }),
+});
+
+export type Evaluation = z.infer<typeof evaluation>;
+
+export function standing(result: { evaluation?: Evaluation; split_id?: string }, now: Evaluation) {
+  // Results from before fingerprints existed stay valid, but never count as today's.
+  if (result.evaluation?.digest !== now.digest) return "historical";
+  const parts = Object.keys(now.parts) as (keyof Evaluation["parts"])[];
+  if (parts.some(part => result.evaluation?.parts[part] !== now.parts[part]) ||
+      (result.split_id && result.split_id !== split.split_id)) {
+    throw new Error("A result names today's app but was measured on something else");
+  }
+  return "current";
+}
+
+const schema = z.union([z.literal(1), z.literal(2)]);
+const commit = z.string().regex(/^[a-f0-9]{40}$/);
+
 // One attempt per preselected question. Errors and rejected answers stay in the denominator.
 export const recorded = z.strictObject({
-  schema_version: z.literal(1), run_id: z.string().regex(/^[a-f0-9]{32}$/),
+  schema_version: schema, run_id: z.string().regex(/^[a-f0-9]{32}$/),
+  commit: commit.optional(), evaluation: evaluation.optional(),
   writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
   encoder: z.literal("gemini-embedding-2"), corpus: z.literal(indexes["gemini-embedding-2"]),
   answered: count.max(8), declined: count.max(4), answerable: z.literal(8), unanswerable: z.literal(4),
@@ -157,20 +181,23 @@ export const recorded = z.strictObject({
   // Who did the checking decides what the pages may claim. An AI check is never shown as a person's.
   answers_checked_by: z.enum(["ai", "person"]), labels_checked_by: z.enum(["ai", "person"]),
 }).refine(r => new Set(r.correct).size === r.correct.length && r.answered + r.declined === r.correct.length &&
-  r.correct.length + r.errors <= 12);
+  r.correct.length + r.errors <= 12 &&
+  (r.schema_version === 2) === Boolean(r.evaluation) && (r.schema_version === 2) === Boolean(r.commit));
 
 export type Recorded = z.infer<typeof recorded>;
 
 // The sealed questions, asked once after the code was frozen. Failed ones stay in the count.
 export const finalTest = z.strictObject({
-  schema_version: z.literal(1), run_id: z.string().regex(/^[a-f0-9]{32}$/), recording: z.string().regex(/^[a-f0-9]{32}$/),
-  commit: z.string().regex(/^[a-f0-9]{40}$/), split_id: z.literal(split.split_id),
+  schema_version: schema, evaluation: evaluation.optional(),
+  run_id: z.string().regex(/^[a-f0-9]{32}$/), recording: z.string().regex(/^[a-f0-9]{32}$/),
+  commit, split_id: digest,
   writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
   encoder: z.literal("gemini-embedding-2"),
   answerable: count, answered: count, unanswerable: count, declined: count, left_out: count,
   errors: count, reasons: z.record(z.string(), count), median_ms: ms,
   answers_checked_by: z.literal("person"), labels_checked_by: z.literal("person"),
   labels_planted: z.literal(4), labels_pointed_out: count.max(4),
-}).refine(r => r.answerable + r.unanswerable + r.left_out === 20 && r.answered <= r.answerable &&
+}).refine(r => (r.schema_version === 2) === Boolean(r.evaluation) &&
+  r.answerable + r.unanswerable + r.left_out === 20 && r.answered <= r.answerable &&
   r.declined <= r.unanswerable && r.answered + r.declined + r.errors <= r.answerable + r.unanswerable &&
   Object.values(r.reasons).reduce((sum, n) => sum + n, 0) === r.errors);

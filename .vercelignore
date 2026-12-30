@@ -25,6 +25,7 @@ evals/data/*
 !evals/data/split.json
 !evals/data/semantic.json
 !evals/data/final.json
+!evals/data/evaluation.json
 fixtures/*
 !fixtures/manifest.json
 !fixtures/walkthrough.json

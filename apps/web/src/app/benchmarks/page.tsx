@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { semantic } from "@/lib/benchmark";
 import { finalScore, recordedScore } from "@/lib/examples";
+import { Tested } from "@/components/tested";
 import Dashboard from "./dashboard";
 
 export const metadata = { title: "Benchmarks" };
@@ -21,6 +22,8 @@ const final = finalScore();
 const score = recordedScore();
 const total = score.answerable + score.unanswerable;
 const person = score.answers_checked_by === "person";
+// The older record has no commit. The final test only started because the app still matched this recording.
+const sameApp = !score.commit && final.recording === score.run_id;
 
 const population = <table>
   <caption>Development questions guided changes. Held-out questions stayed sealed until the final test.</caption>
@@ -38,9 +41,12 @@ export default function Page() {
       as evidence, not proof.</p>
     <section aria-labelledby="final-title">
       <h2 id="final-title">Final test: {final.right} of {final.asked} handled correctly</h2>
+      <Tested commit={final.commit} historical={final.historical} />
       <p>These questions stayed sealed while I built the app, so they couldn’t shape it. Once the code was frozen,
         Gemini was asked each one once. Every reply the app gave was right. The other two questions got no reply,
         because a request to Gemini failed and the app doesn’t try again. They count as wrong.</p>
+      {final.historical && <p className="mt-4">The app has changed since then, so this score describes that version,
+        not today’s. The questions have been used, so testing today’s version fairly needs new ones.</p>}
       <dl className="facts mt-4">
         <div><dt>Answered correctly</dt><dd>{final.answered} of {final.answerable} the docs can answer</dd></div>
         <div><dt>Declined correctly</dt><dd>{final.declined} of {final.unanswerable} the docs can’t answer</dd></div>
@@ -52,11 +58,12 @@ export default function Page() {
     </section>
     <section aria-labelledby="recorded-title">
       <h2 id="recorded-title">Earlier recording: {score.correct.length} of {total} {person ? "handled correctly" : "passed an AI check"}</h2>
+      {score.commit && <Tested commit={score.commit} historical={score.historical} />}
       <p>These questions helped shape the app, and the demo replays the ones it got right. They were chosen before the
         run, and Gemini was asked each one once. {person
         ? "I compared every answer with its quotes by hand, with four wrong ones mixed in here too."
         : "Another AI, Claude, compared every answer with its quotes. No person has checked them yet, so this score is provisional."} {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
-        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.{score.labels_checked_by === "ai" && " So far only an AI has checked the expected answers for this test and the ones below."}</p>
+        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.{score.labels_checked_by === "ai" && " So far only an AI has checked the expected answers for this test and the ones below."}{sameApp && score.historical && " This is the same earlier version of the app as in the final test."}</p>
       <dl className="facts mt-4">
         <div><dt>{person ? "Answered correctly" : "Answers that passed"}</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
         <div><dt>{person ? "Declined correctly" : "Refusals that passed"}</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>

@@ -18,6 +18,7 @@ from .trial import VARIANTS, Pair, Result, Variant
 Count = Annotated[int, Field(ge=0)]
 Millis = Annotated[float, Field(ge=0)]
 RunID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+Commit = Annotated[str, Field(pattern=r"^[a-f0-9]{40}$")]
 
 
 class Limits(Strict):
@@ -61,7 +62,7 @@ class Config(Strict):
 
 class Run(Strict):
     id: RunID
-    commit: str = Field(pattern=r"^[a-f0-9]{40}$")
+    commit: Commit
     dirty: bool
     stage: Literal["pilot", "development", "heldout", "recording"]
     config: Config

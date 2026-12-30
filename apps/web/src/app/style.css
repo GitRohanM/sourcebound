@@ -101,6 +101,8 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 
 .work { padding-top: clamp(2rem,5vw,4rem); }
 .heading { justify-content: space-between; margin-bottom: 1.25rem; }
+.tested { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin: .1rem 0 .9rem; }
+.tested strong { color: var(--ink); font-weight: 600; }
 .intro { font-size: 1.12rem; max-width: 41rem; margin: 1rem 0 1.5rem; }
 .chat-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) 2.3fr; gap: 2.2rem; align-items: start; margin-top: 2rem; }
 .picker h2 { margin-bottom: 1rem; }

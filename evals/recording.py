@@ -9,9 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from statistics import median
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from apps.api.contracts import Error, Strict
 from apps.api.database import Store
@@ -21,7 +21,7 @@ from ingestion.corpus import ROOT, digest
 from retrieval.encoders import PREFERRED
 from retrieval.indexes import INDEXES
 
-from .compare.report import Audit, Config, RunID
+from .compare.report import Audit, Commit, Config, RunID
 from .compare.runs import (
     PUBLIC,
     RECORDED,
@@ -41,6 +41,8 @@ from .compare.runs import (
 from .compare.trial import Trial
 from .dataset import DATA, HERE, approved, load_development, reviewed_labels, verify_manifest
 from .frozen import read_pages
+from .provenance import Evaluation, remember, remembered, standing
+from .provenance import current as current_app
 from .review import AI_REVIEWER
 
 SUMMARY = PUBLIC / "recorded.json"
@@ -87,6 +89,7 @@ def open_run(dev):
     run = new_run("recording", config)
     folder = RUNS / run.id
     folder.mkdir(parents=True, exist_ok=False)
+    remember(folder, dev)
     write(folder / "run.json", run.model_dump(mode="json"))
     return run, folder
 
@@ -296,10 +299,15 @@ def labels_checked_by(dev):
 
 
 class Summary(Strict):
-    """Every question counts, including errors. Replays exist only for the correct ones."""
+    """Every question counts, including errors. Replays exist only for the correct ones.
 
-    schema_version: Literal[1] = 1
+    Version 2 adds the commit and the fingerprint of the app that was recorded.
+    """
+
+    schema_version: Literal[1, 2]
     run_id: RunID
+    commit: Commit | None = None
+    evaluation: Evaluation | None = None
     writer: Literal["gemini-3.5-flash-lite"]
     grader: Literal["gemini-3.5-flash-lite"]
     encoder: Literal["gemini-embedding-2"]
@@ -314,6 +322,12 @@ class Summary(Strict):
     answers_checked_by: Literal["ai", "person"]
     labels_checked_by: Literal["ai", "person"]
     correct: list[Annotated[str, Field(pattern=r"^D[0-9]{2}$")]]
+
+    @model_validator(mode="after")
+    def says_which_app(self) -> Self:
+        if {self.commit is None, self.evaluation is None} != {self.schema_version == 1}:
+            raise ValueError("Only version 2 has a commit and a fingerprint, and it needs both")
+        return self
 
 
 def publish(run, folder, dev, pages):
@@ -332,7 +346,10 @@ def publish(run, folder, dev, pages):
         for c, r in zip(cases, found, strict=True)
         if c.id in audits and correct(c, r, audits[c.id])
     ]
+    version = remembered(folder)
     summary = Summary(
+        **version,
+        commit=run.commit if version["schema_version"] == 2 else None,
         run_id=run.id,
         writer=run.config.generator,
         grader=run.config.grader,
@@ -351,17 +368,20 @@ def publish(run, folder, dev, pages):
         old.unlink()
     for case_id, payload in bundles.items():
         write(REPLAYS / f"{case_id}-B.json", payload)
-    write(SUMMARY, summary.model_dump(mode="json"))
+    write(SUMMARY, summary.model_dump(mode="json", exclude_none=True))
     return summary
 
 
 def validate_public():
-    """CI has no private checkpoints, so confirm that the count and the public files agree."""
+    """CI has no private checkpoints, so confirm that the count and the public files agree.
+
+    Returns which results describe today's app and which describe an earlier one.
+    """
     names = sorted(p.stem for p in REPLAYS.glob("*")) if REPLAYS.exists() else []
     if not SUMMARY.exists():
         if names:
             raise ValueError("Recorded answers need a published summary")
-        return
+        return {}
     summary = Summary.model_validate(load(SUMMARY))
     dev = load_development()
     if summary.labels_checked_by != labels_checked_by(dev):
@@ -378,7 +398,10 @@ def validate_public():
         raise ValueError("The recorded score and the public answers disagree")
     from .final import validate_final
 
-    validate_final(summary)
+    return {
+        "recording": standing(summary.evaluation, current_app()),
+        "final test": validate_final(),
+    }
 
 
 def excerpt(title, url, text, start, end):
