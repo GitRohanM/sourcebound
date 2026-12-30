@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import quality_run as runner
+from scripts import offline_comparison as runner
 
 
 @pytest.mark.parametrize("context", [True, False])
@@ -24,23 +24,8 @@ def test_refuse_remote_docker(monkeypatch, context):
         pytest.fail("Unexpected database")
 
 
-@pytest.mark.parametrize("existing", [True, False])
-def test_baseline_needs_approved_answers_and_no_existing_file(tmp_path, monkeypatch, existing):
-    monkeypatch.setattr(sys, "argv", ["quality_run", "--baseline"])
-    monkeypatch.setattr(runner, "HERE", tmp_path)
-    monkeypatch.setattr(runner, "database", lambda: pytest.fail("Unexpected database"))
-    (tmp_path / "reviews.json").write_text("{}")
-    baseline = tmp_path / "baseline.json"
-    if existing:
-        baseline.write_text("{}")
-    with pytest.raises(SystemExit) as err:
-        runner.main()
-    assert err.value.code == 2
-    assert baseline.exists() == existing
-
-
 def test_prepare_runs_only_local_commands_and_restores_environment(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["quality_run"])
+    monkeypatch.setattr(sys, "argv", ["offline_comparison"])
     for name in (
         "SOURCEBOUND_API_DATABASE_URL",
         "SOURCEBOUND_TEST_DATABASE_URL",
@@ -75,10 +60,4 @@ def test_prepare_runs_only_local_commands_and_restores_environment(monkeypatch):
     monkeypatch.setattr(runner, "experiment", fake)
     runner.main()
     assert os.environ.copy() == before
-    assert calls == [
-        ["evals", "run"],
-        ["pilot"],
-        ["development"],
-        ["evals.review"],
-        ["evals.quality", "development"],
-    ]
+    assert calls == [["evals", "run"], ["pilot"], ["development"]]

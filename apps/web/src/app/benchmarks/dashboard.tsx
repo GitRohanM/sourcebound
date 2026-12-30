@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { developmentReport, recovery, reviewProgress, type Development } from "@/lib/benchmark";
+import { developmentReport, recovery, type Development } from "@/lib/benchmark";
 import { Switcher } from "@/components/ui/tabs";
 
 const Chart = dynamic(() => import("./chart"), { ssr: false });
@@ -91,61 +91,6 @@ export default function Dashboard({ methods, children, population }: {
   </>;
 }
 
-const qualityRows = [
-  ["Valid citations", "valid_citations"],
-  ["Supported claims", "supported_claims"],
-  ["Required facts covered", "required_facts"],
-  ["Correct refusals", "correct_refusals"],
-  ["False refusals", "false_refusals"],
-] as const;
-
-function Quality({ report }: { report: Development }) {
-  const { outputs, audited, complete } = reviewProgress(report);
-  const variants = Object.entries(report.variants);
-  const rows = qualityRows.filter(([, field]) => variants.some(([, m]) => m.scores?.[field]?.total));
-  // Wait for a reviewed measurement. A table of blanks tells the reader nothing.
-  if (!audited || !rows.length) return null;
-  return <section aria-labelledby="quality-title">
-    <h2 id="quality-title">Answer quality</h2>
-    <p>{complete ? "Review complete for this sample." : "Review of this sample is still in progress."}
-      {" "}{report.run.config.generator === "extractive-v1"
-        ? "This comparison uses an offline generator. Live Gemini quality requires separate testing."
-        : "These scores describe only this saved provider run."}</p>
-    <div className="review-progress">
-      {([["Labels approved", report.approved_labels, report.cases], ["Outputs audited", audited, outputs]] as const)
-        .map(([label, value, total]) => <label key={label}>
-          <span>{label}</span><strong>{value} / {total}</strong>
-          <progress value={value} max={total} aria-label={label} />
-        </label>)}
-    </div>
-    <table className="quality-table">
-      <caption>Scores by method · Counts show the sample behind each rate.</caption>
-      <thead><tr><th scope="col">Measure</th>{variants.map(([key]) =>
-        <th key={key} scope="col">{key}<span className="sr-only"> · {names[key as Variant]}</span></th>)}</tr></thead>
-      <tbody>
-        <tr><th scope="row">Outputs audited</th>{variants.map(([key, m]) =>
-          <td key={key}>{m.audited}/{report.cases}</td>)}</tr>
-        {rows.map(([title, field]) => <tr key={field}>
-          <th scope="row">{title}</th>
-          {variants.map(([key, m]) => {
-            const fraction = m.scores?.[field];
-            return <td key={key}>{fraction?.total
-              ? <><b>{(100 * fraction.count / fraction.total).toFixed(1)}%</b>
-                <small>{fraction.count}/{fraction.total}</small></>
-              : <span aria-label="No measurement">—</span>}</td>;
-          })}
-        </tr>)}
-      </tbody>
-    </table>
-    <p className="text-sm mt-3">A dash means there are no reviewed measurements or no eligible examples. A zero is a measured result.</p>
-    <details><summary>What counts as a correct answer?</summary>
-      <p>Exact quotes establish citation validity. Reviewers check whether those quotes support each claim and whether the answer includes every required fact.</p>
-      <p className="mt-2">Correct refusals use audited questions with missing evidence. False refusals count approved, answerable questions the assistant declined. Lower is better for false refusals.</p>
-      <p className="mt-2">Each question contributes an output for A, B and C. When B and C share a result, one judgment counts toward both methods.</p>
-    </details>
-  </section>;
-}
-
 function Retrieval({ methods }: { methods: Methods }) {
   const found = (name: string) => methods.find(m => m.name === name)!.count;
   return <section>
@@ -192,7 +137,6 @@ function Results({ report, methods, population, children }: {
       <Comparison report={report} />
     </section>
     {children}
-    <Quality report={report} />
     <section>
       <h2>Methods and raw numbers</h2>
       <details><summary>How the questions are split</summary>{population}</details>

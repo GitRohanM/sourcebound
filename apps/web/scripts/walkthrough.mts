@@ -99,7 +99,7 @@ try {
     await page.locator(".outcome-bars").evaluate(el => el.scrollIntoView({ block: "center" }));
     await note("Offline comparison  ·  29 retries changed no outputs and added 15 ms in the median paired run.");
     await at(83);
-    await note("Retry stays off by default. Human review and live provider measurements are still pending.");
+    await note("Retry stays off by default.");
     await at(90);
     await context.close();
     console.log("Recorded local walkthrough", await video.path());

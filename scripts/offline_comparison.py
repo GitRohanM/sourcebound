@@ -1,4 +1,4 @@
-"""Prepare a development comparison in disposable local PostgreSQL, with no provider calls."""
+"""Repeat the offline comparison in a temporary local database, with no provider calls."""
 
 import argparse
 import asyncio
@@ -13,7 +13,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from evals.compare.__main__ import experiment
-from evals.dataset import HERE, approved, load_development
+from evals.compare.runs import RUNS
 from ingestion.corpus import ROOT
 from scripts.rehearse import PG, container, docker, seed, wait_for
 
@@ -78,35 +78,20 @@ def offline_environment():
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--baseline", action="store_true", help="Record only the reviewed retrieval baseline"
-    )
-    args = parser.parse_args()
-    if args.baseline:
-        dev = load_development()
-        labels = approved(dev, HERE / "reviews.json")
-        if (HERE / "baseline.json").exists():
-            parser.error("A baseline already exists. Use the regular run to check for regressions.")
-        if not all(c.id in labels for c in dev.cases if c.expected == "answer"):
-            parser.error("All 30 answerable cases need human approval before starting a baseline.")
+    argparse.ArgumentParser(description=__doc__).parse_args()
     with offline_environment(), database() as (owner, serving):
         subprocess.run(
-            [sys.executable, "-m", "evals", "baseline" if args.baseline else "run"],
+            [sys.executable, "-m", "evals", "run"],
             env={**os.environ, "SOURCEBOUND_TEST_DATABASE_URL": owner},
             cwd=ROOT,
             check=True,
         )
-        if args.baseline:
-            return
         os.environ["SOURCEBOUND_API_DATABASE_URL"] = serving
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             report = runner.run(comparison())
-        if report.projection.calls or report.run.config.live:
-            raise RuntimeError("Unexpected provider usage")
-        print("Offline run", report.run.id, flush=True)
-        subprocess.run([sys.executable, "-m", "evals.review"], cwd=ROOT, check=True)
-        subprocess.run([sys.executable, "-m", "evals.quality", report.run.id], cwd=ROOT, check=True)
+    if report.projection.calls or report.run.config.live:
+        raise RuntimeError("Unexpected provider usage")
+    print("Report", RUNS / report.run.id / "report.json")
 
 
 if __name__ == "__main__":

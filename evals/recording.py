@@ -39,7 +39,7 @@ from .compare.runs import (
     write,
 )
 from .compare.trial import Trial
-from .dataset import HERE, approved, load_development, reviewed_labels, verify_manifest
+from .dataset import DATA, HERE, approved, load_development, reviewed_labels, verify_manifest
 from .frozen import read_pages
 from .review import AI_REVIEWER
 
@@ -200,7 +200,7 @@ async def ask_each(
 async def record(cfg, run, folder, dev, pages, **options):
     if run.stage != "recording" or run.config != configuration(dev):
         raise ValueError("The code or questions changed since this recording started")
-    if not set(RECORDED) <= approved(dev, HERE / "reviews.json"):
+    if not set(RECORDED) <= approved(dev, DATA / "reviews.json"):
         raise ValueError("Approve the expected answers for all twelve questions first")
     return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
 
@@ -277,7 +277,7 @@ def import_reviews(run, folder, dev, pages, source, reviewer):
         raise ValueError("This file belongs to a different recording")
     refuse_planted(batch.planted, planted_rows(dev, pages))
     cases, found = results(run, folder, dev, pages)
-    labels = approved(dev, HERE / "reviews.json")
+    labels = approved(dev, DATA / "reviews.json")
     save_audits(folder, run, cases, found, labels, batch, reviewer, release=True)
 
 
@@ -286,7 +286,7 @@ def checked_by(reviewers):
 
 
 def labels_checked_by(dev):
-    return checked_by({r.reviewer for r in reviewed_labels(dev, HERE / "reviews.json").values()})
+    return checked_by({r.reviewer for r in reviewed_labels(dev, DATA / "reviews.json").values()})
 
 
 class Summary(Strict):
@@ -311,7 +311,7 @@ class Summary(Strict):
 
 
 def publish(run, folder, dev, pages):
-    labels = approved(dev, HERE / "reviews.json")
+    labels = approved(dev, DATA / "reviews.json")
     cases, found = results(run, folder, dev, pages)
     audits = review(folder, cases, found, ("B",), labels)["B"]
     missing = [
@@ -459,7 +459,7 @@ def write_page(path, rows, seed, **page):
     rows = list(rows)
     random.Random(seed).shuffle(rows)
     data = json.dumps({**page, "rows": rows}, ensure_ascii=False).replace("</", "<\\/")
-    template = (HERE / "review_page.html").read_text(encoding="utf8")
+    template = (HERE / "pages/review_page.html").read_text(encoding="utf8")
     path.write_text(template.replace("/*DATA*/", data), encoding="utf8")
     return path
 

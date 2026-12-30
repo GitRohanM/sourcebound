@@ -15,7 +15,7 @@ from ingestion.corpus import ROOT, digest
 from .compare.report import Run, RunID
 from .compare.runs import checkpoint, git, inputs, load, new_run, read_run, review, write
 from .dataset import (
-    HERE,
+    DATA,
     Dataset,
     Review,
     load_development,
@@ -43,7 +43,7 @@ from .recording import (
 from .review import private_set, save_reviews
 
 SEALED = ROOT.parent / "sourcebound-private/heldout.json"
-RESULT = HERE / "final.json"
+RESULT = DATA / "final.json"
 QUESTIONS = 20
 MINIMUM = 15  # Fewer usable questions would say little about the app.
 

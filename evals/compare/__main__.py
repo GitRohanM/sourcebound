@@ -5,7 +5,7 @@ import asyncio
 from pathlib import Path
 
 from apps.api.providers import Settings
-from evals.dataset import HERE, approved, load_development, verify_manifest
+from evals.dataset import DATA, approved, load_development, verify_manifest
 from evals.frozen import read_pages
 from ingestion.corpus import digest
 from retrieval.encoders import FIXTURE
@@ -46,8 +46,8 @@ def full_gate(pilot, cfg):
         if pilot.run.config.limits is None:
             raise ValueError("Record the allowable retry costs before the comparison")
         if (
-            len(approved(load_development(), HERE / "reviews.json")) != 40
-            or not (HERE / "baseline.json").exists()
+            len(approved(load_development(), DATA / "reviews.json")) != 40
+            or not (DATA / "baseline.json").exists()
         ):
             raise ValueError("Complete development review and the retrieval baseline first")
 
@@ -92,7 +92,7 @@ def validate():
         or public.run.config.dataset != dev.fingerprint
     ):
         raise ValueError("Obsolete report")
-    labels = approved(dev, HERE / "reviews.json")
+    labels = approved(dev, DATA / "reviews.json")
     if public.approved_labels != sum(c.id in labels for c in choose(dev, public.run.stage)):
         raise ValueError("Report label count is stale")
     if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", PUBLIC / "recorded.json"}:

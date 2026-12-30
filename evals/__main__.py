@@ -8,16 +8,16 @@ from pathlib import Path
 from pgvector import Vector
 
 from ingestion.corpus import COMMIT, ROOT, SETTINGS, digest
-from ingestion.encoders import FIXTURE
 from ingestion.pilot import check_literals
 from ingestion.store import candidates, connect, prepare, select_hits, stage
+from retrieval.encoders import FIXTURE
 from retrieval.indexes import INDEXES
 
-from .dataset import HERE, REVISION, approved, load_development, verify_manifest
+from .dataset import DATA, REVISION, approved, load_development, verify_manifest
 from .frozen import load_encoder, metadata, read_pages, refresh
 from .scoring import METHODS, ScopeLeak, enforce, summarize, trace, validate_baseline
 
-BASELINE = HERE / "baseline.json"
+BASELINE = DATA / "baseline.json"
 
 
 def run(db, dev, pages, encoder, *, expected=REVISION):
@@ -128,7 +128,7 @@ def main():
     pages = read_pages()
     dev.verify(pages)
     encoder = load_encoder(dev, pages)
-    reviewed = approved(dev, HERE / "reviews.json")
+    reviewed = approved(dev, DATA / "reviews.json")
     if not os.getenv("SOURCEBOUND_TEST_DATABASE_URL"):
         parser.error("Set SOURCEBOUND_TEST_DATABASE_URL to a migrated test database")
     os.environ["SOURCEBOUND_DATABASE_URL"] = os.environ["SOURCEBOUND_TEST_DATABASE_URL"]

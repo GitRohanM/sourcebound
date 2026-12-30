@@ -9,10 +9,10 @@ from pydantic import TypeAdapter
 
 from apps.api.contracts import Query
 from apps.api.database import Scope, Store
-from evals.dataset import HERE, approved, load_development, verify_manifest
+from evals.dataset import DATA, approved, load_development, verify_manifest
 from evals.frozen import read_pages
 from ingestion.corpus import ROOT, digest
-from ingestion.encoders import FIXTURE
+from retrieval.encoders import FIXTURE
 from retrieval.indexes import INDEXES
 
 from .report import Audit, Config, Report, Run, RunID, summarize
@@ -252,7 +252,7 @@ def development_pairs(run, folder):
 
 def development_report(run, folder):
     dev, cases, pairs = development_pairs(run, folder)
-    labels = approved(dev, HERE / "reviews.json")
+    labels = approved(dev, DATA / "reviews.json")
     audits = review(folder, cases, pairs, VARIANTS, labels)
     report = summarize(run, cases, pairs, labels, audits)
     write(folder / "report.json", report.model_dump(mode="json"))
@@ -276,7 +276,7 @@ def approved_replay(run, folder, case_id, variant):
     case = next((c for c in choose(dev, run.stage) if c.id == case_id), None)
     if not case:
         raise ValueError("Unknown development case")
-    if case.id not in approved(dev, HERE / "reviews.json"):
+    if case.id not in approved(dev, DATA / "reviews.json"):
         raise ValueError("Unapproved label")
     query, scope = inputs(case, read_pages(), run.config.encoder)
     result = checkpoint(folder / (case.id + ".json"), run, case, scope)

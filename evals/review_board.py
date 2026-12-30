@@ -74,7 +74,7 @@ Use your browser's Back button to return.</p>
     )
     script = policy = tools = ""
     if interactive:
-        source = (HERE / "review_session.js").read_text(encoding="utf8")
+        source = (HERE / "pages/review_session.js").read_text(encoding="utf8")
         checksum = b64encode(hashlib.sha256(source.encode()).digest()).decode()
         policy = f"script-src 'sha256-{checksum}';"
         script = f"<script>{source}</script>"
@@ -89,7 +89,7 @@ Use your browser's Back button to return.</p>
 <p id="instructions">Choices stay in this tab until you export them. Export before closing.
 Import the file from the repository root to update the ledger. Replace the filename and reviewer ID.</p>
 <code id="command">uv run --locked --offline python -m evals.review --import-decisions "sourcebound-decisions.json" --reviewer "YOUR_REVIEWER_ID"</code>"""
-    return Template((HERE / "review_board.html").read_text(encoding="utf8")).substitute(
+    return Template((HERE / "pages/review_board.html").read_text(encoding="utf8")).substitute(
         policy=policy,
         tools=tools,
         script=script,

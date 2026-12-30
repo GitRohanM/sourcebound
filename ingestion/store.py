@@ -11,10 +11,10 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from retrieval.encoders import BATCH, DIM, unit_vector
 from retrieval.ranking import select_hits
 
 from .corpus import COMMIT, SETTINGS, TOKEN, digest, symbols
-from .encoders import BATCH, DIM, unit_vector
 
 
 def connect():

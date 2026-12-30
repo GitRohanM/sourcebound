@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import split from "../../../evals/split.json";
+import split from "../../../evals/data/split.json";
 import { benchmark, summarize } from "./split";
 
 test("the sealed split exposes only aggregate counts and fingerprints", () => {

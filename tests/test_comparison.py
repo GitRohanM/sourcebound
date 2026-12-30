@@ -1,19 +1,13 @@
 """No provider or private questions. Controls for pairing, audit and publication."""
 
 import asyncio
-import hashlib
-from base64 import b64encode
-from copy import deepcopy
 from unittest.mock import AsyncMock
 
 import pytest
-from bs4 import BeautifulSoup
 from pydantic import ValidationError
 
 from apps.api.contracts import Passage
 from apps.api.providers import Settings
-from evals import quality
-from evals.audit_board import render
 from evals.compare.__main__ import full_gate, validate
 from evals.compare.report import Audit, Limits, Report, changes, decide, distribution, measure
 from evals.compare.runs import PUBLIC, checkpoint, choose, inputs, load, review, write
@@ -35,207 +29,54 @@ def shared(dev, pages):
     return pair
 
 
-def decisions(run, case, pair):
-    return {
-        "format": "sourcebound-audits-v1",
-        "run": run.id,
-        "dataset": run.config.dataset,
-        "decisions": [
-            {
-                "key": f"{case.id}-{key}",
-                "fingerprint": digest(case.fingerprint, r.fingerprint),
-                "supported": [False] * len(r.claims),
-                "facts": [False] * len(case.facts),
-                "correct_refusal": False if r.outcome == "abstained" else None,
-            }
-            for key, r in (("A", pair.a), ("B", pair.b))
-        ],
-    }
-
-
-def test_shared_answer_import_binds_worksheet_and_keeps_replays_private(
-    dev, report, shared, tmp_path
-):
-    case = dev.cases[0]
-    labels = {case.id}
+def test_an_outcome_shared_by_two_methods_needs_the_same_judgment(dev, shared, tmp_path):
+    case, path = dev.cases[0], tmp_path / "audits.json"
 
     def refresh():
-        return review(tmp_path, [case], [shared], "ABC", labels)
+        return review(tmp_path, [case], [shared], "ABC", {case.id})
 
-    audits = refresh()
-    before = render(report, [case], [shared], labels, audits, False, [])
-    doc = BeautifulSoup(before, "html.parser")
-    assert len(doc.select("article")) == 2
-    assert doc.select_one("article[data-method=BC] fieldset")
-    assert not doc.select("img, iframe, script[src], form, input[checked]")
-    assert "</script><img" in doc.mark.get_text()
-    checksum = b64encode(hashlib.sha256(doc.script.string.encode()).digest()).decode()
-    assert f"script-src 'sha256-{checksum}'" in doc.select_one("meta[http-equiv]")["content"]
-    source = tmp_path / "batch.json"
-    write(source, decisions(report.run, case, shared))
-    quality.import_batch(
-        tmp_path / "audits.json", source, "synthetic-test", report.run, [case], [shared], labels
-    )
+    assert not any(refresh().values())
+    judged = {
+        "reviewer": "tester",
+        "supported": [False] * len(shared.b.claims),
+        "facts": [False] * len(case.facts),
+    }
+    records = load(path)
+    records[case.id + "-B"].update(judged)
+    write(path, records)
+    with pytest.raises(ValueError, match="same audit"):
+        refresh()
+    records[case.id + "-C"].update(judged)
+    write(path, records)
     saved = refresh()
-    assert saved["B"] == saved["C"]
-    for method in "ABC":
-        assert not saved[method][case.id].release_replay
-    board = render(report, [case], [shared], labels, saved, False, [])
-    assert "synthetic-test" not in board
-    assert not BeautifulSoup(board, "html.parser").select("fieldset")
-    assert not BeautifulSoup(
-        render(report, [case], [shared], set(), audits, False, []), "html.parser"
-    ).select("fieldset")
+    assert saved["B"] == saved["C"] and not saved["A"]
+    assert not saved["B"][case.id].release_replay
+    with pytest.raises(ValueError, match="label approval"):
+        review(tmp_path, [case], [shared], "ABC", set())
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        "unknown",
-        "duplicate",
-        "unapproved",
-        "fabricated",
-        "extra",
-        "run",
-        "label",
-        "empty",
-        "wrong_count",
-        "public",
-        "draft",
-        "reviewed",
-        "missing",
-        "type",
-        "signature",
-        "pilot",
-    ],
-)
-def test_reject_audit_batch_without_partial_writes(error, tmp_path, shared, dev, report):
-    case = dev.cases[0]
-    run = report.run
-    labels = {case.id}
-    reviewer = "synthetic"
-    review(tmp_path, [case], [shared], "ABC", labels)
-    path = tmp_path / "audits.json"
-    source = tmp_path / "batch.json"
-    batch = decisions(run, case, shared)
-    first, last = batch["decisions"]
-    match error:
-        case "unknown":
-            last["key"] = "H01-C"
-        case "duplicate":
-            batch["decisions"][1] = first
-        case "unapproved":
-            labels.clear()
-        case "fabricated":
-            last["fingerprint"] = "1" * 64
-        case "extra":
-            last["text"] = "Unexpected raw answer"
-        case "run":
-            batch["run"] = "1" * 32
-        case "label":
-            batch["dataset"] = "different"
-        case "empty":
-            batch["decisions"] = []
-        case "wrong_count":
-            last["supported"] = []
-        case "public":
-            last["release_replay"] = True
-        case "draft" | "reviewed":
-            records = load(path)
-            records[case.id + "-C"]["supported"][0] = True
-            if error == "reviewed":
-                records[case.id + "-C"]["reviewer"] = "someone"
-            write(path, records)
-        case "missing":
-            last.pop("correct_refusal")
-        case "type":
-            last["facts"][0] = "false"
-        case "signature":
-            reviewer = "YOUR_REVIEWER_ID"
-        case "pilot":
-            run = run.model_copy(update={"stage": "pilot"})
-    write(source, batch)
-    before = path.read_bytes()
-    with pytest.raises(ValueError):
-        quality.import_batch(path, source, reviewer, run, [case], [shared], labels)
-    assert path.read_bytes() == before
-
-
-def test_refusal_audit_requires_a_verdict_and_never_credits_missing_facts(
-    tmp_path, dev, pages, report
-):
+def test_a_refusal_needs_a_verdict_and_never_credits_missing_facts(dev, pages):
     case = dev.cases[0]
     query, scope = inputs(case, pages)
-    pair = asyncio.run(compare(Search(), Settings(), False, query, scope, 0))
-    labels = {case.id}
-    review(tmp_path, [case], [pair], "ABC", labels)
-    batch = decisions(report.run, case, pair)
-    assert pair.b.outcome == "abstained"
-    for field, invalid in (
-        ("correct_refusal", None),
-        ("correct_refusal", True),
-        ("facts", [True] * len(case.facts)),
-    ):
-        trial = deepcopy(batch)
-        trial["decisions"][1][field] = invalid
-        write(tmp_path / "batch.json", trial)
-        with pytest.raises(ValueError):
-            quality.import_batch(
-                tmp_path / "audits.json",
-                tmp_path / "batch.json",
-                "reviewer",
-                report.run,
-                [case],
-                [pair],
-                labels,
-            )
-
-
-def test_quality_gate_checks_the_reviewed_retrieval_population(tmp_path, dev, report, monkeypatch):
-    labels = {c.id for c in dev.cases}
-    eligible = sorted(c.id for c in dev.cases if c.expected == "answer")
-    path = tmp_path / "baseline.json"
-    assert not quality.baseline_ready(dev, labels, path)
-    m = {"n": 30, "section_recall_at_8": 0.9, "complete_count": 24, "complete_coverage_at_8": 0.8}
-    frozen = quality.metadata()
-    baseline = {
-        "schema": 1,
-        "encoder": "fixture-words-v3",
-        "encoder_code": frozen["encoder_code"],
-        "source_commit": frozen["commit"],
-        "tokenizer": frozen["settings"]["tokenizer"],
-        "revision": dev.revision,
-        "split_id": report.run.config.split_id,
-        "approved_count": 40,
-        "approved_ids": sorted(labels),
-        "approved_answerable": 30,
-        "scored_ids": eligible,
-        "development_count": 40,
-        "methods": {k: {"overall": m} for k in ("vector", "lexical", "hybrid")},
+    result = asyncio.run(compare(Search(), Settings(), False, query, scope, 0)).b
+    assert result.outcome == "abstained"
+    judged = {
+        "fingerprint": digest(case.fingerprint, result.fingerprint),
+        "reviewer": "tester",
+        "supported": [],
+        "facts": [False] * len(case.facts),
+        "correct_refusal": False,
     }
-    write(path, baseline)
-    assert quality.baseline_ready(dev, labels, path)
-    for change in [
-        {"scored_ids": sorted(labels)[-30:]},
-        {"split_id": "wrong"},
-        {"encoder_code": "obsolete"},
-        {"tokenizer": "wrong"},
-        {"approved_ids": eligible},
-    ]:
-        write(path, baseline | change)
+    Audit(**judged).check(case, result)
+    for change in (
+        {"correct_refusal": None},
+        {"correct_refusal": True},
+        {"facts": [True] * len(case.facts)},
+        {"fingerprint": "1" * 64},
+        {"reviewer": " "},
+    ):
         with pytest.raises(ValueError):
-            quality.baseline_ready(dev, labels, path)
-    m["complete_count"] = 25
-    write(path, baseline)
-    with pytest.raises(ValueError):
-        quality.baseline_ready(dev, labels, path)
-    monkeypatch.setattr(quality, "code_hash", lambda: report.run.config.code)
-    variants = {k: m.model_copy(update={"audited": 40}) for k, m in report.variants.items()}
-    complete = report.model_copy(update={"approved_labels": 40, "variants": variants})
-    assert not quality.blockers(complete, True)
-    assert quality.blockers(complete, False)
-    partial = variants | {"A": variants["A"].model_copy(update={"audited": 39})}
-    assert quality.blockers(complete.model_copy(update={"variants": partial}), True)
+            Audit(**{**judged, **change}).check(case, result)
 
 
 @pytest.fixture(scope="module")

@@ -15,14 +15,13 @@ from apps.api.providers import Settings
 from evals import final
 from evals.__main__ import save
 from evals.compare.runs import RECORDED
-from evals.dataset import HERE, REVISION, approved, load_development
+from evals.dataset import DATA, REVISION, approved, load_development
 from evals.frozen import read_pages
 from evals.recording import board, open_run, record
 from evals.semantic import BUNDLE, SCORES, embed, load_saved, score
 from ingestion.store import connect, publish, stage
-from retrieval.encoders import PREFERRED, Encoder
 from scripts.key_window import run_with_key
-from scripts.quality_run import database, offline_environment
+from scripts.offline_comparison import database, offline_environment
 from scripts.rehearse import docker
 
 ENDINGS = {
@@ -52,9 +51,9 @@ def session(key, tell, stopped, *, max_calls, private=None):
     dev, pages = load_development(), read_pages()
     dev.verify(pages)
     if not BUNDLE.exists():
-        print("Reading the 40 questions with Gemini, in 3 requests", flush=True)
+        print("Embedding the pages and questions with Gemini", flush=True)
         with environment(GEMINI_API_KEY=key):
-            embed(dev, pages, Encoder(PREFERRED, call_limit=3))
+            embed(dev, pages)
     encoder = load_saved(dev, pages)
     print("Starting a temporary local database", flush=True)
     with database() as (owner, serving):
@@ -104,7 +103,7 @@ def main():
         if args.final:
             sealed = final.open_sealed(dev, read_pages(), args.private)
             total = len(final.check_ready(sealed, dev)[1])
-        elif set(RECORDED) <= approved(dev, HERE / "reviews.json"):
+        elif set(RECORDED) <= approved(dev, DATA / "reviews.json"):
             total = len(RECORDED)
         else:
             raise ValueError("Approve the expected answers for the twelve questions first")

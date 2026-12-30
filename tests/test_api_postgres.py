@@ -16,12 +16,12 @@ from apps.api.main import create_app
 from apps.api.providers import Fixture, Settings
 from evals.frozen import read_pages
 from ingestion.corpus import MANIFEST
-from ingestion.encoders import Encoder
 from ingestion.store import active, connect, publish, stage
+from retrieval.encoders import Encoder
 
 ROUTE = "/api/v1/query/stream"
 SCENARIO = MANIFEST["cases"][5]
-TRACE = Path(__file__).parents[1] / "fixtures/phase-3-traces.json"
+TRACE = Path(__file__).parents[1] / "fixtures/scope-traces.json"
 DEMO = TRACE.with_name("walkthrough.json")
 
 
