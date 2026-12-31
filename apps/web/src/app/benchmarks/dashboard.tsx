@@ -86,7 +86,12 @@ export default function Dashboard({ methods, children, population, explained }: 
   if (report) return <Results report={report} methods={methods} population={population} explained={explained}>{children}</Results>;
   return <>
     {report === null ? <p role="status" className="notice">No valid development report is available for this snapshot.</p>
-      : <p role="status" className="my-8">Loading saved measurements…</p>}
+      : <p role="status" className="my-8 needs-script">Loading saved measurements…</p>}
+    <noscript>
+      <style>{".needs-script { display: none }"}</style>
+      <div className="notice"><p>The charts need JavaScript. You can
+        also <a className="link" href="/benchmarks/development.json">download the numbers</a>.</p></div>
+    </noscript>
     {children}
   </>;
 }
