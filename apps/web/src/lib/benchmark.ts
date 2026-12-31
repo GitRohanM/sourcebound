@@ -204,6 +204,10 @@ export const recorded = z.strictObject({
 
 export type Recorded = z.infer<typeof recorded>;
 
+// evals/final.py sets the same two numbers. A shared table of examples keeps them equal.
+const QUESTIONS = 20;
+const MINIMUM = 15; // Fewer usable questions would say little about the app.
+
 // The sealed questions, asked once after the code was frozen. Failed ones stay in the count.
 export const finalTest = z.strictObject({
   schema_version: schema, evaluation: evaluation.optional(),
@@ -211,12 +215,13 @@ export const finalTest = z.strictObject({
   commit, split_id: digest,
   writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
   encoder: z.literal("gemini-embedding-2"),
-  answerable: count, answered: count, unanswerable: count, declined: count, left_out: count,
+  answerable: count, answered: count, unanswerable: count, declined: count,
+  left_out: count.max(QUESTIONS - MINIMUM),
   errors: count, reasons: z.record(z.string(), count.positive()), median_ms: ms,
   answers_checked_by: z.literal("person"), labels_checked_by: z.literal("person"),
   labels_planted: z.literal(4), labels_pointed_out: count.max(4),
 }).refine(attributed).refine(r => (r.schema_version === 2) === Boolean(r.evaluation) &&
-  r.answerable + r.unanswerable + r.left_out === 20 && r.answered <= r.answerable &&
+  r.answerable + r.unanswerable + r.left_out === QUESTIONS && r.answered <= r.answerable &&
   r.declined <= r.unanswerable && r.answered + r.declined + r.errors <= r.answerable + r.unanswerable &&
   Object.values(r.reasons).reduce((sum, n) => sum + n, 0) === r.errors);
 
