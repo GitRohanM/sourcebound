@@ -14,6 +14,7 @@ from google.genai import types
 from google.genai.errors import APIError
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
+from pydantic import ValidationError
 
 from apps.api.budget import Room, path
 from apps.api.contracts import Passage, Query, Span, Turn
@@ -1091,6 +1092,7 @@ HISTORIES = {
     "question",
     [
         "Is it possible to stream events in FastAPI?",
+        "Is it possible to stream one event in FastAPI?",
         "Does it matter which order I declare routes in FastAPI?",
     ],
 )
@@ -1111,7 +1113,10 @@ def test_a_complete_question_is_searched_as_written(question, turns, passages, c
 
 
 @pytest.mark.parametrize("turns", HISTORIES)
-@pytest.mark.parametrize("question", ["What about it?", "Can I use it?", "Is it safe to use it?"])
+@pytest.mark.parametrize(
+    "question",
+    ["What about it?", "Can I use it?", "Can I use it with FastAPI?", "Is it safe to use it?"],
+)
 def test_a_follow_up_uses_only_history_that_still_applies(question, turns, passages, caplog):
     usable = turns == "usable"
     replies = model_replies(passages, rewrite=QUESTION)
@@ -1268,3 +1273,26 @@ def test_compound_coverage_an_ambiguous_question_costs_nothing(passages, caplog)
     events, log, _ = simulate(passages, [], caplog, question=question)
     assert log["outcome"] == "clarification" and "own sentence" in events[-1].message
     assert (log["usage"]["calls"], log["admissions"], log["searches"]) == (0, 0, [])
+
+
+@pytest.mark.parametrize("question", [";", ";,", "?"])
+@pytest.mark.parametrize("turns", ["none", "usable"])
+def test_route_context_an_empty_question_ends_with_one_explanation(
+    question, turns, passages, caplog
+):
+    events, log, _ = simulate(passages, [], caplog, question=question, turns=HISTORIES[turns])
+    assert [e.type for e in events if e.type in ("done", "error")] == ["done"]
+    assert log["outcome"] == "clarification" and "in words" in events[-1].message
+    assert (log["usage"]["calls"], log["admissions"], log["searches"]) == (0, 0, [])
+    assert "error_types" not in log and not any(e.type == "claim" for e in events)
+
+
+def test_route_context_an_empty_selection_is_still_named_first(caplog):
+    events, log, _ = simulate([], [], caplog, question=";", pages=())
+    assert log["outcome"] == "abstained" and "No pages" in events[-1].message
+
+
+@pytest.mark.parametrize("question", ["", "   ", "x" * 1201])
+def test_route_context_blank_and_oversized_questions_never_reach_the_workflow(question):
+    with pytest.raises(ValidationError):
+        Query(question=question, expected_revision=SCOPE.revision)

@@ -7,6 +7,7 @@ together and is left to the grader.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -129,6 +130,17 @@ NEXT_TARGET = re.compile(
 NAMED = re.compile(NAME, FLAGS)
 ARTICLE = re.compile(rf"\b(?:{DET})\b", FLAGS)
 
+# "How do I use it with FastAPI" never says what "it" is. A name after "with" or "in" doesn't
+# help, but one before the action does: "when I have a model, how do I use it in a route".
+FILLER = rf"""(?:{IS}|{DO}|{PRONOUN}|{DET}|how|what|when|where|why|must|may|to|also|still|then|so
+  |and|but|ok|okay|please|just|exactly|best|right|good|way|possible|\w+ly)"""
+NO_SUBJECT = re.compile(
+    rf"""^\W*(?:(?:in|with|for|on|using)\s+[^,?;]+,\s*)?(?:{FILLER}\W+)*
+    (?:{VERBS}|use|run|call|change|test|start|stop|load|save|store|cache|access)
+    \s+(?:it|that|this|these|those|them)\s+
+    (?:with|without|in|inside|on|for|from|to|as|at|by|alongside|instead)\b""",
+    FLAGS,
+)
 # These openings point back at an earlier question.
 POINTS_BACK = re.compile(
     r"""^\W*(?:and\b|what\s+about\b|how\s+about\b|why\W*$
@@ -153,7 +165,10 @@ EMPTY_IT = re.compile(
         |(?:which|what|whether|if|how|when|where|who|that)\s)""",
     FLAGS,
 )
-POINTER = r"(?:it|that|this|those|these|them|one|ones)\b"
+# "One" points back in "use one" and "one of them", but counts something in "one file".
+POINTER = rf"""(?:(?:it|that|this|those|these|them|ones)\b
+  |one\b(?!\s+(?!(?:{IS}|{DO}|{PRONOUN}|{DET}|of|in|on|at|with|without|for|from|to|by|as|per|and
+    |or|which|who|when|if|again|twice|instead|too|now|later|first|here)\b)\w))"""
 # The first action after "is it possible to" has to come with its own target.
 FIRST_ACTION = re.compile(
     rf"""\b(?:to|i|we|you)\s+(?:\w+ly\s+)?(?:
@@ -166,7 +181,9 @@ FIRST_ACTION = re.compile(
     )""",
     FLAGS,
 )
-POINTS_ONLY = re.compile(rf"^\w+\s+{POINTER}|^(?!.*\band\b).*\b{POINTER}\W*$", FLAGS | re.DOTALL)
+POINTS_ONLY = re.compile(
+    rf"^which\s+ones?\b|^\w+\s+{POINTER}|^(?!.*\band\b).*\b{POINTER}\W*$", FLAGS | re.DOTALL
+)
 PLAIN = re.compile(
     rf"""\b(?:{IS}|{DO}|{PRONOUN}|{DET}|be|been|has|have|had|to|for|in|on|at|by|of|as|with|from
     |and|or|if|which|what|whether|how|when|where|who|why|them|not|also|just|then|here)\b""",
@@ -293,7 +310,7 @@ def route(question: str) -> Route:
         return Route.AMBIGUOUS
     # Later requests may point back at the first one: "which class streams, and can I use it".
     first = mask(question)[: split_requests(question)[0].end]
-    if not POINTS_BACK.search(first):
+    if not (POINTS_BACK.search(first) or NO_SUBJECT.match(first)):
         return Route.STANDALONE
     opening = EMPTY_IT.match(first)
     return Route.STANDALONE if opening and has_target(first[opening.end() :]) else Route.FOLLOW_UP
@@ -307,8 +324,20 @@ def has_target(text):
     return len(re.findall(r"[\w\ufffc]+", PLAIN.sub(" ", text))) >= 2
 
 
+def wordless(question):
+    """Punctuation alone asks nothing. Code, operators and symbols such as emoji might."""
+    if any(match.group().strip("\x60 \r\n\t") for match in CODE.finditer(question)):
+        return False
+    return all(
+        char in "\x60_" or (unicodedata.category(char)[0] in "PZC" and char not in "@*%&#/\\")
+        for char in question
+    )
+
+
 def unclear(question: str) -> str | None:
-    """Explain what to change when the separate requests can't be told apart reliably."""
+    """Explain what to change when a question is empty or can't be taken apart reliably."""
+    if wordless(question):
+        return "Please write your question in words, then ask again."
     text = mask(question)
     code, _, rest = text.partition("\x60")
     if rest and len(split_requests(code + rest)) > len(split_requests(code)):
