@@ -261,3 +261,60 @@ def test_compound_coverage_keeps_a_shared_subject_together(question):
 def test_compound_coverage_asks_when_the_wording_allows_both(question):
     assert "own sentence" in unclear(question)
     assert unclear(question.replace(" and is", "? Is")) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is it possible to upload one file in FastAPI?",
+        "Is it possible to use one file?",
+        "Is it possible to send one header twice?",
+        "Does it matter which order I declare one route in?",
+        # The question names what "it" is.
+        "How do I copy a model and change it?",
+        "I use Depends. How do I use it with FastAPI?",
+        "When I have a model, how do I use it in a route?",
+        "Which class streams events and can I use it with FastAPI?",
+        "How do I call `it` with FastAPI?",
+        "What does `use it with FastAPI` print?",
+        "How do I use FastAPI with it installed?",
+    ],
+)
+def test_route_context_is_not_needed_when_the_subject_is_named(question):
+    assert route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Can I use it with FastAPI?",
+        "CAN I USE IT WITH FASTAPI?",
+        "How do I use it with FastAPI?",
+        "How do I use that in FastAPI?",
+        "What is the best way to configure it for production?",
+        "In FastAPI, how do I pass it to a route?",
+        "Can I use it with FastAPI and which class streams events?",
+        "Is it possible to use one?",
+        "Is it possible to use one of them?",
+        "Is it possible to upload one in FastAPI?",
+        "Does it matter which one I use?",
+        "Does it matter which one works with FastAPI?",
+    ],
+)
+def test_route_context_is_needed_when_the_subject_is_missing(question):
+    assert route(question) is Route.FOLLOW_UP
+
+
+@pytest.mark.parametrize(
+    "question", [";", ";,", "?", "...", ", ;\n?", "\u2026", "\u2014 !", "\x60", "\x60 \x60"]
+)
+def test_route_context_punctuation_alone_asks_for_words(question):
+    assert "in words" in unclear(question)
+    assert route(question) is Route.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    "question", ["->", "@", "*", "C++", "\U0001f642", "\u4f60\u597d", "\x60;\x60", "\x60->\x60"]
+)
+def test_route_context_symbols_and_code_are_not_empty(question):
+    assert unclear(question) is None and len(split_requests(question)) == 1
