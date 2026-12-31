@@ -1,6 +1,7 @@
 """Versioned inputs, case checkpoints, and local human review packets."""
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from uuid import uuid4
@@ -20,6 +21,7 @@ from .trial import VARIANTS, Pair, Result, compare
 
 RUNS = ROOT / "data/comparisons"
 PUBLIC = ROOT / "apps/web/public/benchmarks"
+SCORED = ("heldout", "recording")  # Each question counts once, whatever happens.
 PILOT = ("D01", "D14", "D24", "D31", "D36")
 # Chosen before any live run. Eight answerable questions, then four with missing evidence.
 RECORDED = tuple(f"D{i:02}" for i in (1, 5, 8, 11, 14, 22, 25, 29, 31, 34, 36, 37))
@@ -47,6 +49,22 @@ def write(path: Path, payload):
         json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
     )
     temp.replace(path)
+
+
+def write_once(path: Path, payload):
+    """Save a scored result that nothing may replace. Raise FileExistsError if there is one."""
+    path.parent.mkdir(exist_ok=True, parents=True)
+    temp = path.with_name(f"{path.stem}.{uuid4().hex}.tmp")
+    try:
+        with temp.open("x", encoding="utf-8", newline="\n") as file:
+            json.dump(payload, file, indent=2, ensure_ascii=False, sort_keys=True)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        # A link appears complete or not at all. Unlike a rename, it never replaces a file.
+        os.link(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def load(path):
@@ -125,11 +143,12 @@ def binding(run, case, scope):
 def checkpoint(path, run, case, scope, raw=None):
     bound = binding(run, case, scope)
     if raw is not None:
-        write(path, {"binding": bound, "result": raw, "checksum": digest(bound, raw)})
+        save = write_once if run.stage in SCORED else write
+        save(path, {"binding": bound, "result": raw, "checksum": digest(bound, raw)})
     obj = load(path)
     if obj["binding"] != bound or obj["checksum"] != digest(bound, obj["result"]):
         raise ValueError(f"Stale or damaged checkpoint for {case.id}")
-    if run.stage in ("heldout", "recording"):
+    if run.stage in SCORED:
         result = Result.model_validate(obj["result"])
     else:
         result = Pair.model_validate(obj["result"])
@@ -236,7 +255,7 @@ def review(folder, cases, results, variants, approved_ids):
 
 
 def development_pairs(run, folder):
-    if run.stage in ("heldout", "recording"):
+    if run.stage in SCORED:
         raise ValueError("Only development checkpoints can be reviewed here")
     dev = load_development()
     if (

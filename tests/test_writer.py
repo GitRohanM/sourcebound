@@ -1,0 +1,385 @@
+"""Two sessions must never score the same question. Every folder, reply and process here is pretend."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import threading
+from contextlib import contextmanager
+
+import pytest
+import test_final
+from test_recording import Model, Search, attempt, folders, material, saved  # noqa: F401
+
+from apps.api.providers import ProviderLimit, Settings
+from evals import final, recording, writer
+from evals.compare import runs
+from evals.recording import RECORDED, Uncertain
+from evals.writer import Busy, writing
+from ingestion.corpus import ROOT
+from scripts import live_session
+
+WAIT = 30
+sealed = test_final.sealed
+
+
+@pytest.fixture
+def ask(material, folders, monkeypatch):  # noqa: F811
+    """Start a session. Patches are made once, so several threads can call this."""
+    dev, pages = material
+    search = Search(dev, pages)
+    monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
+    monkeypatch.setattr(runs, "read_pages", lambda: pages)
+    cfg = Settings(database_url="postgresql://unused", timeout=5)
+
+    def session(*, failing=(), asked=None, max_calls=36, **options):
+        class Watched(Model):
+            async def search(self, case):
+                if asked is not None:
+                    asked.append(case.id)
+                await super().search(case)
+
+        run, folder = recording.open_run(dev)
+        work = recording.record(
+            cfg,
+            run,
+            folder,
+            dev,
+            pages,
+            max_calls=max_calls,
+            pause=0,
+            model=lambda: Watched(search.cases, failing),
+            **options,
+        )
+        return asyncio.run(work), folder
+
+    return session
+
+
+@contextmanager
+def background(work):
+    """Run in a thread, always wait for it, and pass on what it returned or raised."""
+    result = {}
+
+    def target():
+        try:
+            result["value"] = work()
+        except BaseException as exc:  # noqa: BLE001 - raised again below
+            result["error"] = exc
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    try:
+        yield result
+    finally:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+
+
+def child(root, code):
+    """A separate process that uses the same folder and says when it is ready."""
+    script = f"""
+import json, sys
+from pathlib import Path
+from evals import recording
+from evals.compare import runs
+from evals.dataset import load_development
+from evals.writer import Busy, writing
+root = Path({str(root)!r})
+runs.RUNS = recording.RUNS = root
+{code}
+"""
+    return subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=ROOT,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+    )
+
+
+HOLD = """
+with writing(root):
+    print("held", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def test_writer_lock_keeps_a_paused_session_in_charge(ask):
+    """The first session has chosen its question. The second one must not answer it meanwhile."""
+    chosen, go, first, second = threading.Event(), threading.Event(), [], []
+
+    def pause(_done, _total):
+        chosen.set()
+        assert go.wait(WAIT)
+
+    limited = {"D01": ProviderLimit("private")}
+    with background(lambda: ask(failing=limited, asked=first, tell=pause)) as result:
+        try:
+            assert chosen.wait(WAIT)
+            with pytest.raises(Busy, match="Another session is asking"):
+                ask(asked=second)
+        finally:
+            go.set()
+    outcome, folder = result["value"]
+    assert (outcome, first, second) == ("throttled", ["D01"], [])
+    before = saved(folder)
+    assert attempt(folder, "D01")["costs"]["calls"] == 2
+    later = []
+    assert ask(asked=later)[0] == "complete"
+    assert later == list(RECORDED[1:])
+    assert saved(folder).items() >= before.items()
+    failures = (folder / "failures.json").read_text(encoding="utf8")
+    assert list(json.loads(failures)) == ["D01"] and "private" not in failures
+
+
+def test_writer_lock_works_between_processes_and_ends_with_them(ask, folders):  # noqa: F811
+    holder = child(folders / "runs", HOLD)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        asked = []
+        with pytest.raises(Busy):
+            ask(asked=asked)
+        assert not asked and not list((folders / "runs").glob("*/"))
+    finally:
+        holder.kill()
+        holder.communicate(timeout=WAIT)
+    # The system freed the lock, although its file is still there.
+    assert (folders / "runs" / writer.NAME).exists()
+    assert ask(max_calls=3)[0] == "limit"
+
+
+def test_writer_lock_ending_does_not_settle_an_interrupted_question(
+    ask,
+    material,  # noqa: F811
+    folders,  # noqa: F811
+):
+    _, folder = ask(max_calls=3)
+    code = f"""
+with writing(root):
+    dev = load_development()
+    run = runs.read_run({folder.name!r})[0]
+    from evals.frozen import read_pages
+    case = runs.choose(dev, "recording")[1]
+    recording.start(root / run.id, run, case, runs.inputs(case, read_pages(), run.config.encoder)[1])
+    print("held", flush=True)
+    sys.stdin.readline()
+"""
+    crashed = child(folders / "runs", code)
+    try:
+        assert crashed.stdout.readline().strip() == "held"
+    finally:
+        crashed.kill()
+        crashed.communicate(timeout=WAIT)
+    asked, before = [], saved(folder)
+    for _ in range(2):
+        with pytest.raises(Uncertain, match="1 question was interrupted"):
+            ask(asked=asked)
+    assert not asked and saved(folder) == before
+
+
+@pytest.mark.parametrize("kind", ["threads", "processes"])
+def test_writer_lock_lets_two_first_launches_share_one_run(
+    kind,
+    ask,
+    material,  # noqa: F811
+    folders,  # noqa: F811
+):
+    root = folders / "runs"
+    if kind == "threads":
+        together = threading.Barrier(2)
+
+        def launch():
+            together.wait(WAIT)
+            try:
+                return recording.open_run(material[0])[0].id
+            except Busy:
+                return "busy"
+
+        with background(launch) as one, background(launch) as two:
+            pass
+        found = [one["value"], two["value"]]
+    else:
+        code = """
+dev = load_development()
+print("ready", flush=True)
+sys.stdin.readline()
+try:
+    print(recording.open_run(dev)[0].id)
+except Busy:
+    print("busy")
+"""
+        launched = [child(root, code) for _ in range(2)]
+        try:
+            assert [p.stdout.readline().strip() for p in launched] == ["ready"] * 2
+            for process in launched:
+                process.stdin.write("\n")
+                process.stdin.flush()
+            found = [p.communicate(timeout=WAIT)[0].strip() for p in launched]
+        finally:
+            for process in launched:
+                process.kill()
+    [manifest] = root.glob("*/run.json")
+    run_id = manifest.parent.name
+    assert run_id in found and set(found) <= {run_id, "busy"}
+    assert recording.open_run(material[0])[0].id == run_id
+
+
+def test_writer_lock_a_result_saved_after_the_list_was_made_is_skipped(
+    ask,
+    tmp_path,
+    monkeypatch,
+):
+    """Even if the lock were somehow bypassed, the question is checked again before it is sent."""
+    _, folder = ask(max_calls=6)
+    result = (folder / "D05.json").read_bytes()
+    (folder / "D05.json").unlink()
+    real = recording.start
+
+    def start(where, run, case, scope):
+        real(where, run, case, scope)
+        if case.id == "D05":
+            (where / "D05.json").write_bytes(result)
+
+    monkeypatch.setattr(recording, "start", start)
+    asked = []
+    assert ask(asked=asked)[0] == "complete"
+    assert "D05" not in asked and len(asked) == 10
+    assert (folder / "D05.json").read_bytes() == result and not list(folder.glob("*.started"))
+
+
+@pytest.mark.parametrize("moment", ["asking", "saving"])
+def test_writer_lock_a_second_result_never_replaces_the_first(moment, ask, monkeypatch):
+    _, folder = ask(max_calls=6)
+    path = folder / "D05.json"
+    result = path.read_bytes()
+    path.unlink()
+    if moment == "asking":
+        real = Model.generate
+
+        async def generate(self, question, grade, **options):
+            if not path.exists() and self.cases[question].id == "D05":
+                path.write_bytes(result)
+            return await real(self, question, grade, **options)
+
+        monkeypatch.setattr(Model, "generate", generate)
+    else:
+        link = os.link
+
+        def late(source, target):
+            if not path.exists() and target == path:
+                path.write_bytes(result)
+            link(source, target)
+
+        monkeypatch.setattr(runs.os, "link", late)
+    with pytest.raises(Uncertain, match="The first one was kept"):
+        ask()
+    assert path.read_bytes() == result and not list(folder.glob("*.tmp"))
+    assert (folder / "D05.conflict").exists()
+    # The disagreement stays visible, although the first result is valid.
+    asked = []
+    with pytest.raises(Uncertain, match="1 question has results that disagree"):
+        ask(asked=asked)
+    assert not asked and path.read_bytes() == result
+
+
+def test_writer_lock_a_reason_has_to_match_its_result(ask):
+    _, folder = ask(max_calls=6)
+    notes = folder / "failures.json"
+    for case_id, problem in (("D01", "disagree"), ("D08", "interrupted")):
+        notes.write_text(json.dumps({case_id: {"code": "quota"}}))
+        with pytest.raises(Uncertain, match=problem):
+            ask()
+    notes.unlink()
+    assert ask()[0] == "complete"
+
+
+def test_writer_lock_covers_the_sealed_test_too(sealed, material, monkeypatch, folders):  # noqa: F811
+    test_final.approve(sealed, material)
+    held, go, asked = threading.Event(), threading.Event(), []
+
+    def hold():
+        with writing(recording.RUNS):
+            held.set()
+            assert go.wait(WAIT)
+
+    with background(hold):
+        try:
+            assert held.wait(WAIT)
+            for attempt_ in (
+                lambda: final.open_test(sealed, material[0]),
+                lambda: test_final.run(sealed, material, monkeypatch, asked=asked),
+            ):
+                with pytest.raises(Busy):
+                    attempt_()
+            assert not asked and not sealed.started
+        finally:
+            go.set()
+    assert test_final.run(sealed, material, monkeypatch, asked=asked, max_calls=3) == "limit"
+    assert asked == ["H01"]
+
+
+def test_writer_lock_comes_before_the_first_embedding(tmp_path, monkeypatch):
+    monkeypatch.setattr(live_session, "RUNS", tmp_path)
+    for name in ("load_development", "embed", "database"):
+        monkeypatch.setattr(live_session, name, lambda *_: pytest.fail("Too early"))
+    held, go = threading.Event(), threading.Event()
+
+    def hold():
+        with writing(tmp_path):
+            held.set()
+            assert go.wait(WAIT)
+
+    with background(hold):
+        try:
+            assert held.wait(WAIT)
+            with pytest.raises(Busy, match="Nothing was sent"):
+                live_session.session("key", print, bool, max_calls=3)
+        finally:
+            go.set()
+
+
+def test_writer_lock_continues_inside_but_never_outlives_its_session(tmp_path):
+    async def check():
+        inside, over = asyncio.Event(), asyncio.Event()
+
+        async def leftover():
+            inside.set()
+            await over.wait()
+            with writing(tmp_path):  # A real lock again, not the one that ended.
+                assert writer._LEASE.get()["active"]
+
+        with writing(tmp_path):
+            with writing(tmp_path):
+                pass
+            task = asyncio.create_task(leftover())
+            await asyncio.wait_for(inside.wait(), WAIT)
+        with writing(tmp_path / "other"):
+            pass
+        over.set()
+        await asyncio.wait_for(task, WAIT)
+
+    asyncio.run(check())
+
+
+def test_writer_lock_that_cannot_be_taken_or_used_stops_the_session(ask, monkeypatch):
+    def unsupported(*_args):
+        raise OSError("private")
+
+    asked = []
+    with monkeypatch.context() as patch:
+        patch.setattr(writer, "_lock", unsupported)
+        with pytest.raises(Busy, match="Nothing was sent"):
+            ask(asked=asked)
+    assert not asked
+    # Without safe publishing the result stays uncertain, so the question is not asked again.
+    with monkeypatch.context() as patch:
+        patch.setattr(runs.os, "link", unsupported)
+        with pytest.raises(OSError):
+            ask(asked=asked)
+    assert asked == ["D01"]
+    with pytest.raises(Uncertain, match="1 question was interrupted"):
+        ask(asked=asked)
+    assert asked == ["D01"]

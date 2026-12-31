@@ -299,7 +299,7 @@ def test_an_interrupted_question_is_never_asked_again_silently(
         with pytest.raises((KeyboardInterrupt, OSError)):
             session(material, patch, failing=failing)
     assert recording.save_reason is real_reason
-    [folder] = (folders / "runs").iterdir()
+    [folder] = (folders / "runs").glob("*/")
     assert [p.name for p in folder.glob("*.started")] == ["D05.started"]
     marker = (folder / "D05.started").read_text(encoding="utf8")
     assert not any(c.question in marker for c in material[0].cases)
@@ -534,7 +534,7 @@ def test_nothing_is_recorded_before_its_labels_are_approved(ledger, material, mo
     ledger(D05={"decision": "rejected"})
     with pytest.raises(ValueError, match="Approve the expected answers"):
         session(material, monkeypatch)
-    assert not recording.RUNS.exists()
+    assert not list(recording.RUNS.glob("*/"))
 
 
 def test_readme_claims_a_human_check_only_when_the_record_does():

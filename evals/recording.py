@@ -47,6 +47,7 @@ from .dataset import DATA, HERE, approved, load_development, reviewed_labels, ve
 from .frozen import read_pages
 from .provenance import Evaluation, remember, remembered, standing
 from .provenance import current as current_app
+from .writer import writing
 
 SUMMARY = PUBLIC / "recorded.json"
 REPLAYS = PUBLIC.parent / "replays"
@@ -88,6 +89,11 @@ def ready(dev):
 
 def open_run(dev):
     """Continue the run with this exact setup. A finished run is never repeated for a better score."""
+    with writing(RUNS):
+        return _open_run(dev)
+
+
+def _open_run(dev):
     config = configuration(dev)
     for path in sorted(RUNS.glob("*/run.json")):
         if load(path)["stage"] == "recording":
@@ -121,6 +127,17 @@ def marker(folder, case_id):
     return folder / (case_id + ".started")
 
 
+def conflict(folder, case_id):
+    """Keep the first result and leave a note, so the second one is never forgotten."""
+    marker(folder, case_id).with_suffix(".conflict").touch()
+    raise Uncertain("A question got a second result. The first one was kept, so review the folder")
+
+
+def reasons(folder):
+    path = folder / "failures.json"
+    return load(path) if path.exists() else {}
+
+
 def start(folder, run, case, scope):
     """Note that a question is being asked. The note stays until its outcome is certain."""
     note = {"run": run.id, "case": case.id, "binding": binding(run, case, scope)}
@@ -135,16 +152,22 @@ def start(folder, run, case, scope):
 
 def reconcile(run, folder, cases, pages):
     """Check every saved result before asking anything. Only a valid one settles a question."""
-    damaged = interrupted = 0
+    damaged = interrupted = conflicting = 0
+    failed = reasons(folder)
     for case in cases:
         path = folder / (case.id + ".json")
+        conflicting += marker(folder, case.id).with_suffix(".conflict").exists()
         if not path.exists():
-            interrupted += marker(folder, case.id).exists()
+            # A reason without its result means the session ended between the two.
+            interrupted += marker(folder, case.id).exists() or case.id in failed
             continue
         try:
-            checkpoint(path, run, case, inputs(case, pages, run.config.encoder)[1])
+            result = checkpoint(path, run, case, inputs(case, pages, run.config.encoder)[1])
         except (ValueError, KeyError, TypeError):
             damaged += 1
+            continue
+        if (result.outcome == "error") != (case.id in failed):
+            conflicting += 1
         else:
             # The result was saved just before the interruption, so it counts.
             marker(folder, case.id).unlink(missing_ok=True)
@@ -155,6 +178,9 @@ def reconcile(run, folder, cases, pages):
     if damaged:
         noun = "result is" if damaged == 1 else "results are"
         problems.append(f"{damaged} saved {noun} damaged or from another run")
+    if conflicting:
+        noun = "question has" if conflicting == 1 else "questions have"
+        problems.append(f"{conflicting} {noun} results that disagree")
     if problems:
         raise Uncertain(". ".join(problems) + ". Nothing was sent, and nothing was changed")
 
@@ -196,11 +222,19 @@ def summaries():
 
 
 def save_reason(folder, case_id, reason):
-    path = folder / "failures.json"
-    write(path, {**(load(path) if path.exists() else {}), case_id: reason})
+    saved = reasons(folder)
+    if case_id in saved:
+        conflict(folder, case_id)
+    write(folder / "failures.json", {**saved, case_id: reason})
 
 
-async def ask_each(
+async def ask_each(cfg, run, folder, cases, pages, **options):
+    """Ask while holding the lock, so nothing here can change under this session."""
+    with writing(RUNS):
+        return await _ask_each(cfg, run, folder, cases, pages, **options)
+
+
+async def _ask_each(
     cfg,
     run,
     folder,
@@ -238,7 +272,13 @@ async def ask_each(
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
+            path = folder / (case.id + ".json")
             start(folder, run, case, scope)
+            if path.exists():
+                # It was saved after this session listed its questions. Nothing was sent.
+                marker(folder, case.id).unlink()
+                checkpoint(path, run, case, scope)
+                continue
             with summaries() as seen:
                 result, _ = await Trial(store, live, "B", cfg.timeout).run(query, scope)
             used += result.costs.calls
@@ -247,6 +287,8 @@ async def ask_each(
             if limited and result.costs.calls == 0:
                 marker(folder, case.id).unlink()
                 return "quota"
+            if path.exists():
+                conflict(folder, case.id)
             outcome = result.outcome
             failed = failed + 1 if isinstance(last, Error) else 0
             if failed:
@@ -255,9 +297,10 @@ async def ask_each(
                 save_reason(folder, case.id, reason)
                 kinds = ", ".join(reason.get("error_types", ()))
                 outcome = f"{last.code} ({reason.get('grade_failure') or kinds or 'no details'})"
-            checkpoint(
-                folder / (case.id + ".json"), run, case, scope, result.model_dump(mode="json")
-            )
+            try:
+                checkpoint(path, run, case, scope, result.model_dump(mode="json"))
+            except FileExistsError:
+                conflict(folder, case.id)
             marker(folder, case.id).unlink()
             left = len(unfinished(folder, cases))
             print(f"{len(cases) - left}/{len(cases)}  {case.id}  {outcome}", flush=True)
@@ -272,10 +315,11 @@ async def ask_each(
 
 
 async def record(cfg, run, folder, dev, pages, **options):
-    if run.stage != "recording" or run.config != configuration(dev):
-        raise ValueError("The code or questions changed since this recording started")
-    ready(dev)
-    return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
+    with writing(RUNS):
+        if run.stage != "recording" or run.config != configuration(dev):
+            raise ValueError("The code or questions changed since this recording started")
+        ready(dev)
+        return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
 
 
 def results(run, folder, dev, pages):

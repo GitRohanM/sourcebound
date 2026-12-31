@@ -52,6 +52,8 @@ def sealed(material, tmp_path, monkeypatch):
     recorded = new_run("recording", recording.configuration(dev))
     monkeypatch.setattr(final, "verify_manifest", lambda dev: manifest)
     monkeypatch.setattr(final, "RESULT", tmp_path / "final.json")
+    for module in (final, recording):  # The lock belongs in the test's own folder too.
+        monkeypatch.setattr(module, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(final, "recorded_run", lambda: recorded)
     monkeypatch.setattr(final, "git", lambda *args: "")
     return final.open_sealed(dev, pages, home / "heldout.json")
