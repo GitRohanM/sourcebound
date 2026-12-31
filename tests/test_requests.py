@@ -207,3 +207,57 @@ def test_known_questions_stand_alone_and_unclear_ones_are_ambiguous():
     questions = [*STARTERS.values(), *(case.question for case in load_development().cases)]
     assert {route(question) for question in questions} == {Route.STANDALONE}
     assert route("What does `Depends do, and how do I cache it?") is Route.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("What is the Swagger UI URL", "is OpenAPI enabled by default?"),
+        ("What is the Swagger UI URL", "is ReDoc enabled by default?"),
+        ("What is the Swagger UI URL", "is `openapi_url` set by default?"),
+        ("What is the Swagger UI URL", "is the schema public?"),
+        ("what is the swagger ui url", "is openapi enabled by default?"),
+        ("What does `is it` and `and is X on` print", "is OpenAPI enabled by default?"),
+        ("Where are the docs", "are API keys needed?"),
+        ("Is CORS enabled", "is Swagger UI served locally?"),
+        ("How do I change the docs URL", "is OpenAPI enabled by default?"),
+        ("What value does the header use", "is caching disabled?"),
+    ],
+)
+@pytest.mark.parametrize("joint", [" and ", ", and ", "\nand ", " and also ", "; "])
+def test_compound_coverage_does_not_depend_on_a_comma(first, second, joint):
+    assert parts(first + joint + second) == [first, second]
+    assert unclear(first + joint + second) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which field is required and is Optional by default?",
+        "Which field is required, and is Optional by default?",
+        "Which field is required and is the primary key?",
+        "How do I declare a dependency that yields and is cached?",
+        "How do I declare a field that is required and is Optional by default?",
+        "What is required and is cached automatically?",
+        "What is the value and is cached?",
+        "How and why is the header set and is cached?",
+        "What does `URL and is OpenAPI enabled` print?",
+        "Explain ```\nx is A and is B on\n``` line by line",
+    ],
+)
+def test_compound_coverage_keeps_a_shared_subject_together(question):
+    assert parts(question) == [question]
+    assert unclear(question) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # One field described twice, or a second question? The wording allows both.
+        "Which setting is required and is OpenAPI enabled by default?",
+        "What is the class that is used for streams and is OpenAPI enabled by default?",
+    ],
+)
+def test_compound_coverage_asks_when_the_wording_allows_both(question):
+    assert "own sentence" in unclear(question)
+    assert unclear(question.replace(" and is", "? Is")) is None

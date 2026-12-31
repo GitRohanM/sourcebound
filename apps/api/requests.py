@@ -39,7 +39,7 @@ BREAK = re.compile(
     # After a question mark, anything that ends in another one is a question too.
   | (?<=\?)\s+(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
   | [,;]?\s+and\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
-  | (?P<comma>,)?\s+and\s+(?:also\s+)?(?P<named>(?=(?:{IS})\s+{NAME}\S*\s+\w))
+  | (?P<comma>,)?\s+and\s+(?:also\s+)?(?P<subject>(?=(?:{IS})\s))
     # "Which class streams events, how do I use it?"
   | (?P<splice>,)\s+(?=(?:what|who|why|how|when|where)\s+(?:{IS}|{DO})\s+
         (?:(?:{PRONOUN}|{DET})\b|{NAME}))
@@ -56,6 +56,25 @@ PAIRED = tuple(
         "explain|describe|show|list|name|give|tell",
     )
 )
+# "And is OpenAPI enabled by default" has its own subject. "And is Optional by default" has not:
+# it goes on describing the subject of the first half.
+OWN_SUBJECT = re.compile(
+    rf"""(?:{IS})\s+(?:(?:{DET})\s+)?[^\s,;?]+\s+
+    (?!(?:by|in|for|with|as|of|to|from|at|when|if|or|and|than)\b)[\w\ufffc]""",
+    FLAGS,
+)
+OWN_NAME = re.compile(rf"(?:{IS})\s+{NAME}", FLAGS)
+# After "what is the …" or "how do I …" the subject is already there, so another "is" can only
+# start a new question. After "which field is …" or "a field that is …" it might not.
+COMPLETE = re.compile(
+    rf"""(?:^\W*|,\s+)(?:
+        (?:where|when|why|how|(?:which|what)\s+\S+(?=\s+(?:do|does|did)\b))?\s*
+        (?:{IS}|{DO})\s+\S
+      | (?:what|who)\s+(?:{IS}|{DO})\s+(?!\w+ed\b)\S
+    )""",
+    FLAGS,
+)
+RELATIVE = re.compile(r"\s(?:that|which|who)\s", re.IGNORECASE)
 ASKS = re.compile(
     rf"\W*(?:(?:which|what|who|why|how|{IS}|{DO})\b|(?:when|where)\s+(?:{IS}|{DO})\b)", FLAGS
 )
@@ -170,8 +189,19 @@ def mask(question):
     return CODE.sub(lambda m: "\ufffc" * len(m.group()), question)
 
 
-def clauses(text):
-    """Separate questions and commands."""
+def new_subject(piece, rest, comma):
+    """Decide whether "… and is …" starts a new question. None means that nobody can tell."""
+    if not OWN_SUBJECT.match(rest):
+        return False
+    if COMPLETE.search(piece) and not RELATIVE.search(piece):
+        return True
+    if not OWN_NAME.match(rest):
+        return False
+    return True if comma or not re.search(rf"\b(?:{IS})\b", piece, re.IGNORECASE) else None
+
+
+def clauses(text, unsure=None):
+    """Separate questions and commands. Add the places that could be read both ways to `unsure`."""
     start = 0
     for match in BREAK.finditer(text):
         piece = text[start : match.start()]
@@ -181,10 +211,12 @@ def clauses(text):
         # "How do I title and describe a route" has one object for both verbs.
         if match["command"] is not None and not has_object(piece):
             continue
-        # "Which field is required and is Optional" continues the same request.
-        joined = match["named"] is not None and not match["comma"]
-        if joined and re.search(rf"\b(?:{IS})\b", piece, re.IGNORECASE):
-            continue
+        if match["subject"] is not None:
+            new = new_subject(piece, text[match.end() :], match["comma"])
+            if new is None and unsure is not None:
+                unsure.append(match.start())
+            if not new:
+                continue
         # "If I install two layers, how does it …" needs its first half.
         if match["splice"] and not ASKS.match(piece):
             continue
@@ -285,8 +317,8 @@ def unclear(question: str) -> str | None:
     requests = split_requests(question)
     if len(requests) > MAX_REQUESTS:
         return f"Please ask at most {MAX_REQUESTS} things in one question."
-    for request in requests:
-        piece = text[request.start : request.end]
-        if ASKS.match(piece) and EITHER.search(piece):
-            return "Please write each question as its own sentence, then ask again."
+    pieces = [text[request.start : request.end] for request in requests]
+    list(clauses(text, unsure := []))
+    if unsure or any(ASKS.match(piece) and EITHER.search(piece) for piece in pieces):
+        return "Please write each question as its own sentence, then ask again."
     return None
