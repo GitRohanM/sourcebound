@@ -54,11 +54,11 @@ def environment(**values):
 
 def session(key, tell, stopped, *, max_calls, private=None):
     # Before the first embedding, database or run, so a second session can't send anything.
-    with writing(RUNS):
-        return _session(key, tell, stopped, max_calls=max_calls, private=private)
+    with writing(RUNS) as lock:
+        return _session(lock, key, tell, stopped, max_calls=max_calls, private=private)
 
 
-def _session(key, tell, stopped, *, max_calls, private=None):
+def _session(lock, key, tell, stopped, *, max_calls, private=None):
     dev, pages = load_development(), read_pages()
     dev.verify(pages)
     if not BUNDLE.exists():
@@ -84,18 +84,21 @@ def _session(key, tell, stopped, *, max_calls, private=None):
             daily_tokens=max_calls * 12_500,
             timeout=final.configuration(dev).timeout_seconds,
         )
-        options = {"max_calls": max_calls, "tell": tell, "stopped": stopped}
+        options = {"owner": lock, "max_calls": max_calls, "tell": tell, "stopped": stopped}
         if private:
             sealed = final.open_sealed(dev, pages, private)
             asking = final.ask(cfg, sealed, dev, pages, **options)
         else:
-            run, folder = open_run(dev)
+            run, folder = open_run(dev, owner=lock)
             print("Recording", run.id, flush=True)
             asking = record(cfg, run, folder, dev, pages, **options)
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-            outcome = runner.run(asking)
+            outcome = runner.run(lock.lead(asking))
     if outcome == "complete":
-        page = final.answer_board(sealed, dev, pages) if private else board(run, folder, dev, pages)
+        if private:
+            page = final.answer_board(sealed, dev, pages, owner=lock)
+        else:
+            page = board(run, folder, dev, pages, owner=lock)
         print("Review page:", page)
     return ENDINGS[outcome]
 

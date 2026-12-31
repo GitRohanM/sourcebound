@@ -1,6 +1,7 @@
 """Two sessions must never score the same question. Every folder, reply and process here is pretend."""
 
 import asyncio
+import contextvars
 import json
 import os
 import subprocess
@@ -119,7 +120,7 @@ def test_writer_lock_keeps_a_paused_session_in_charge(ask):
     with background(lambda: ask(failing=limited, asked=first, tell=pause)) as result:
         try:
             assert chosen.wait(WAIT)
-            with pytest.raises(Busy, match="Another session is asking"):
+            with pytest.raises(Busy, match="Another session is at work"):
                 ask(asked=second)
         finally:
             go.set()
@@ -341,27 +342,158 @@ def test_writer_lock_comes_before_the_first_embedding(tmp_path, monkeypatch):
             go.set()
 
 
-def test_writer_lock_continues_inside_but_never_outlives_its_session(tmp_path):
-    async def check():
-        inside, over = asyncio.Event(), asyncio.Event()
+@pytest.mark.parametrize("fresh", [True, False], ids=["fresh", "resumed"])
+@pytest.mark.parametrize("kind", ["task", "thread", "context", "handle"])
+def test_writer_owner_is_not_inherited(kind, fresh, ask, material, monkeypatch):  # noqa: F811
+    """A task, thread or context started by the owner must not ask, whatever it was given."""
+    dev, _ = material
+    if not fresh:
+        assert ask(max_calls=6)[0] == "limit"
+    owned, refused = [], []
+    real = recording.ask_each
 
-        async def leftover():
-            inside.set()
-            await over.wait()
-            with writing(tmp_path):  # A real lock again, not the one that ended.
-                assert writer._LEASE.get()["active"]
+    async def watched(owner, cfg, run, folder, cases, pages, **options):
+        before = saved(folder)
 
-        with writing(tmp_path):
-            with writing(tmp_path):
-                pass
-            task = asyncio.create_task(leftover())
-            await asyncio.wait_for(inside.wait(), WAIT)
-        with writing(tmp_path / "other"):
+        async def intrude(given=None):
+            """The whole session again, with a model that notes every question it sends."""
+            await recording.record(
+                cfg,
+                run,
+                folder,
+                dev,
+                pages,
+                owner=given,
+                max_calls=36,
+                pause=0,
+                model=lambda: pytest.fail("Another session was let in"),
+            )
+
+        def alone():
+            asyncio.run(intrude())
+
+        started = {
+            "task": lambda: asyncio.create_task(intrude()),
+            "thread": lambda: asyncio.to_thread(alone),
+            "context": lambda: asyncio.create_task(intrude(), context=contextvars.copy_context()),
+            "handle": lambda: asyncio.create_task(intrude(owner)),
+        }[kind]
+        with pytest.raises(Busy, match="Nothing was sent"):
+            await asyncio.wait_for(started(), WAIT)
+        refused.append(kind)
+        with pytest.raises(Busy):
+            await asyncio.wait_for(asyncio.to_thread(recording.open_run, dev), WAIT)
+        assert saved(folder) == before and not list(folder.glob("*.started"))
+        return await real(owner, cfg, run, folder, cases, pages, **options)
+
+    monkeypatch.setattr(recording, "ask_each", watched)
+    outcome, folder = ask(asked=owned)
+    assert (outcome, refused) == ("complete", [kind])
+    assert owned == list(RECORDED[0 if fresh else 2 :]) and len(saved(folder)) == 12
+
+
+def test_writer_owner_leads_one_task_and_ends_with_its_session(tmp_path):
+    """The live script locks in ordinary code, then hands the lock to the task that asks."""
+
+    async def work(owner, *, fail=None):
+        owner.check(tmp_path)
+        with writing(tmp_path, owner) as same:
+            assert same is owner
+        # Not even the owner gets in without its proof.
+        with pytest.raises(Busy), writing(tmp_path):
             pass
-        over.set()
-        await asyncio.wait_for(task, WAIT)
+        with pytest.raises(Busy):
+            await asyncio.create_task(check(owner))
+        with pytest.raises(Busy):
+            await asyncio.to_thread(owner.check, tmp_path)
+        with pytest.raises(Busy):
+            owner.check(tmp_path / "other")
+        if fail:
+            raise fail
+        return "done"
 
-    asyncio.run(check())
+    async def check(owner):
+        owner.check(tmp_path)
+
+    for fail in (None, OSError("private"), asyncio.CancelledError(), KeyboardInterrupt()):
+        with writing(tmp_path) as owner:
+            owner.check(tmp_path)
+            with asyncio.Runner() as runner:
+                if fail:
+                    with pytest.raises(type(fail)):
+                        runner.run(owner.lead(work(owner, fail=fail)))
+                else:
+                    assert runner.run(owner.lead(work(owner))) == "done"
+                    with pytest.raises(Busy):  # Only one task is ever chosen.
+                        runner.run(owner.lead(work(owner)))
+            owner.check(tmp_path)
+        with pytest.raises(Busy):
+            owner.check(tmp_path)
+        with pytest.raises(Busy):
+            asyncio.run(owner.lead(work(owner)))
+
+
+@pytest.mark.parametrize("private", [False, True], ids=["recording", "final"])
+def test_writer_owner_runs_the_whole_live_script(
+    private,
+    sealed,
+    material,  # noqa: F811
+    folders,  # noqa: F811
+    monkeypatch,
+):
+    """Everything real but the pages, the database and Gemini. The lock must not stop its owner."""
+    dev, pages = material
+    test_final.approve(sealed, material)
+    search = Search(sealed.data if private else dev, pages)
+    monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
+    monkeypatch.setattr(recording, "Live", lambda cfg, store, guided: Model(search.cases))
+    busy = []
+
+    @contextmanager
+    def database():
+        with pytest.raises(Busy):
+            recording.open_run(dev)
+        busy.append(True)
+        yield "postgresql://owner", "postgresql://serving"
+
+    @contextmanager
+    def connect():
+        yield None
+
+    sleep = asyncio.sleep
+    monkeypatch.setattr(recording.asyncio, "sleep", lambda _seconds: sleep(0))
+    for name, stand_in in {
+        "RUNS": recording.RUNS,
+        "BUNDLE": folders,
+        "database": database,
+        "connect": connect,
+        "load_saved": lambda *_: None,
+        "stage": lambda *_: None,
+        "publish": lambda *_args, **_options: None,
+        "save": lambda *_: None,
+        "score": lambda *_: {"methods": {}},
+    }.items():
+        monkeypatch.setattr(live_session, name, stand_in)
+    monkeypatch.setattr(final, "open_sealed", lambda *_: sealed)
+    if not private:
+        monkeypatch.setattr(live_session, "score", lambda *_: {"methods": {}})
+        monkeypatch.setattr(live_session, "connect", scoring_connection)
+    said = live_session.session(
+        "", lambda *_: None, bool, max_calls=60, private=folders if private else None
+    )
+    assert said == live_session.ENDINGS["complete"] and busy == [True]
+    page = sealed.home / "final-answers.html" if private else recording.BOARD
+    assert page.exists()
+
+
+@contextmanager
+def scoring_connection():
+    class Connection:
+        @contextmanager
+        def transaction(self, *, force_rollback):
+            yield
+
+    yield Connection()
 
 
 def test_writer_lock_that_cannot_be_taken_or_used_stops_the_session(ask, monkeypatch):

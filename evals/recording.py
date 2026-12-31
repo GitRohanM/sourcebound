@@ -29,16 +29,20 @@ from .compare.runs import (
     PUBLIC,
     RECORDED,
     RUNS,
-    approved_replay,
+    Uncertain,
     binding,
     blank_audit,
+    bundle,
     checkpoint,
     choose,
     code_hash,
     inputs,
+    inspect_run,
     load,
+    marker,
     new_run,
     read_run,
+    reasons,
     review,
     write,
 )
@@ -87,9 +91,9 @@ def ready(dev):
         raise ValueError("Approve the expected answers for all twelve questions first")
 
 
-def open_run(dev):
+def open_run(dev, *, owner=None):
     """Continue the run with this exact setup. A finished run is never repeated for a better score."""
-    with writing(RUNS):
+    with writing(RUNS, owner):
         return _open_run(dev)
 
 
@@ -119,23 +123,10 @@ def pending(run, folder, dev):
     return unfinished(folder, choose(dev, run.stage))
 
 
-class Uncertain(ValueError):
-    """A question may have been asked without a saved result. Asking again could hide a failure."""
-
-
-def marker(folder, case_id):
-    return folder / (case_id + ".started")
-
-
 def conflict(folder, case_id):
     """Keep the first result and leave a note, so the second one is never forgotten."""
     marker(folder, case_id).with_suffix(".conflict").touch()
     raise Uncertain("A question got a second result. The first one was kept, so review the folder")
-
-
-def reasons(folder):
-    path = folder / "failures.json"
-    return load(path) if path.exists() else {}
 
 
 def start(folder, run, case, scope):
@@ -152,37 +143,11 @@ def start(folder, run, case, scope):
 
 def reconcile(run, folder, cases, pages):
     """Check every saved result before asking anything. Only a valid one settles a question."""
-    damaged = interrupted = conflicting = 0
-    failed = reasons(folder)
-    for case in cases:
-        path = folder / (case.id + ".json")
-        conflicting += marker(folder, case.id).with_suffix(".conflict").exists()
-        if not path.exists():
-            # A reason without its result means the session ended between the two.
-            interrupted += marker(folder, case.id).exists() or case.id in failed
-            continue
-        try:
-            result = checkpoint(path, run, case, inputs(case, pages, run.config.encoder)[1])
-        except (ValueError, KeyError, TypeError):
-            damaged += 1
-            continue
-        if (result.outcome == "error") != (case.id in failed):
-            conflicting += 1
-        else:
-            # The result was saved just before the interruption, so it counts.
+    checked = inspect_run(run, folder, cases, pages, complete=False)
+    for case, result in zip(cases, checked.results, strict=True):
+        if result:
+            # The result was saved just before an interruption, so it counts.
             marker(folder, case.id).unlink(missing_ok=True)
-    problems = []
-    if interrupted:
-        noun = "question was" if interrupted == 1 else "questions were"
-        problems.append(f"{interrupted} {noun} interrupted, so a call may have been used")
-    if damaged:
-        noun = "result is" if damaged == 1 else "results are"
-        problems.append(f"{damaged} saved {noun} damaged or from another run")
-    if conflicting:
-        noun = "question has" if conflicting == 1 else "questions have"
-        problems.append(f"{conflicting} {noun} results that disagree")
-    if problems:
-        raise Uncertain(". ".join(problems) + ". Nothing was sent, and nothing was changed")
 
 
 class Summaries(logging.Handler):
@@ -228,13 +193,8 @@ def save_reason(folder, case_id, reason):
     write(folder / "failures.json", {**saved, case_id: reason})
 
 
-async def ask_each(cfg, run, folder, cases, pages, **options):
-    """Ask while holding the lock, so nothing here can change under this session."""
-    with writing(RUNS):
-        return await _ask_each(cfg, run, folder, cases, pages, **options)
-
-
-async def _ask_each(
+async def ask_each(
+    owner,
     cfg,
     run,
     folder,
@@ -252,7 +212,10 @@ async def _ask_each(
     Only a denial before the first call leaves a question to ask later. A rate limit after one is
     that question's result. It ends the session, and so do two failures in a row, so an outage
     cannot use up the questions that are left.
+
+    Only the owner of the lock can call this, and it is checked again before every question.
     """
+    owner.check(RUNS)
     reconcile(run, folder, cases, pages)
     store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
     await store.pool.open()
@@ -269,6 +232,7 @@ async def _ask_each(
                 await asyncio.sleep(max(0, started + pause - monotonic()))
             if stopped():
                 return "stopped"
+            owner.check(RUNS)
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
@@ -314,22 +278,23 @@ async def _ask_each(
         await store.pool.close()
 
 
-async def record(cfg, run, folder, dev, pages, **options):
-    with writing(RUNS):
+async def record(cfg, run, folder, dev, pages, *, owner=None, **options):
+    with writing(RUNS, owner) as lock:
         if run.stage != "recording" or run.config != configuration(dev):
             raise ValueError("The code or questions changed since this recording started")
         ready(dev)
-        return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
+        return await ask_each(lock, cfg, run, folder, choose(dev, run.stage), pages, **options)
+
+
+def checked_run(run, folder, dev, pages):
+    if run.stage != "recording" or run.config.dataset != dev.fingerprint:
+        raise ValueError("Expected a recording of the current questions")
+    return inspect_run(run, folder, choose(dev, run.stage), pages)
 
 
 def results(run, folder, dev, pages):
-    if run.stage != "recording" or run.config.dataset != dev.fingerprint:
-        raise ValueError("Expected a recording of the current questions")
-    cases = choose(dev, run.stage)
-    return cases, [
-        checkpoint(folder / (c.id + ".json"), run, c, inputs(c, pages, run.config.encoder)[1])
-        for c in cases
-    ]
+    checked = checked_run(run, folder, dev, pages)
+    return checked.cases, checked.results
 
 
 def correct(case, result, audit):
@@ -393,9 +358,10 @@ def import_reviews(run, folder, dev, pages, source, reviewer):
     if batch.run != run.id:
         raise ValueError("This file belongs to a different recording")
     refuse_planted(batch.planted, planted_rows(dev, pages))
-    cases, found = results(run, folder, dev, pages)
-    labels = approved(dev, DATA / "reviews.json")
-    save_audits(folder, run, cases, found, labels, batch, reviewer, release=True)
+    with writing(RUNS):
+        cases, found = results(run, folder, dev, pages)
+        labels = approved(dev, DATA / "reviews.json")
+        save_audits(folder, run, cases, found, labels, batch, reviewer, release=True)
 
 
 class Summary(Strict):
@@ -431,6 +397,12 @@ class Summary(Strict):
 
 
 def publish(run, folder, dev, pages):
+    # Nothing can change between the check and the last file, so both see the same results.
+    with writing(RUNS):
+        return _publish(run, folder, dev, pages)
+
+
+def _publish(run, folder, dev, pages):
     labels = approved(dev, DATA / "reviews.json")
     cases, found = results(run, folder, dev, pages)
     audits = review(folder, cases, found, ("B",), labels)["B"]
@@ -463,7 +435,11 @@ def publish(run, folder, dev, pages):
         labels_checked_by=attribution.labels_checked_by(folder, run, cases),
         correct=[c.id for c in good],
     )
-    bundles = {c.id: approved_replay(run, folder, c.id, "B") for c in good}
+    bundles = {
+        c.id: bundle(run, c, "B", r, audits[c.id], pages)
+        for c, r in zip(cases, found, strict=True)
+        if c in good
+    }
     for old in REPLAYS.glob("*.json"):
         old.unlink()
     for case_id, payload in bundles.items():
@@ -592,18 +568,19 @@ def write_page(path, rows, seed, **page):
     return path
 
 
-def board(run, folder, dev, pages):
-    cases, found = results(run, folder, dev, pages)
-    return write_page(
-        BOARD,
-        answer_rows(cases, found, pages) + planted_rows(dev, pages),
-        run.id,
-        mode="answers",
-        title="Check the recorded answers",
-        key="sourcebound-answers-" + run.id,
-        file="sourcebound-recorded.json",
-        head={"format": "sourcebound-recorded-v2", "run": run.id},
-    )
+def board(run, folder, dev, pages, *, owner=None):
+    with writing(RUNS, owner):
+        cases, found = results(run, folder, dev, pages)
+        return write_page(
+            BOARD,
+            answer_rows(cases, found, pages) + planted_rows(dev, pages),
+            run.id,
+            mode="answers",
+            title="Check the recorded answers",
+            key="sourcebound-answers-" + run.id,
+            file="sourcebound-recorded.json",
+            head={"format": "sourcebound-recorded-v2", "run": run.id},
+        )
 
 
 def main():
@@ -619,16 +596,16 @@ def main():
         parser.error("Use --import-reviews and --reviewer together")
     run, folder = read_run(args.run_id)
     dev, pages = load_development(), read_pages()
-    if args.board:
-        print(board(run, folder, dev, pages))
-    elif args.import_reviews:
-        try:
+    try:
+        if args.board:
+            print(board(run, folder, dev, pages))
+        elif args.import_reviews:
             import_reviews(run, folder, dev, pages, args.import_reviews, args.reviewer)
-        except (OSError, ValueError) as exc:
-            parser.error(f"Nothing imported. {exc}")
-        print("Imported")
-    else:
-        print(publish(run, folder, dev, pages))
+            print("Imported")
+        else:
+            print(publish(run, folder, dev, pages))
+    except (OSError, ValueError) as exc:
+        parser.error(f"Nothing changed. {exc}")
 
 
 if __name__ == "__main__":
