@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import random
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,6 +28,7 @@ from .compare.runs import (
     RECORDED,
     RUNS,
     approved_replay,
+    binding,
     blank_audit,
     checkpoint,
     choose,
@@ -102,6 +104,52 @@ def pending(run, folder, dev):
     return unfinished(folder, choose(dev, run.stage))
 
 
+class Uncertain(ValueError):
+    """A question may have been asked without a saved result. Asking again could hide a failure."""
+
+
+def marker(folder, case_id):
+    return folder / (case_id + ".started")
+
+
+def start(folder, run, case, scope):
+    """Note that a question is being asked. The note stays until its outcome is certain."""
+    note = {"run": run.id, "case": case.id, "binding": binding(run, case, scope)}
+    try:
+        with marker(folder, case.id).open("x", encoding="utf-8") as file:
+            file.write(json.dumps(note))
+            file.flush()
+            os.fsync(file.fileno())
+    except FileExistsError:
+        raise Uncertain("Another session is asking this question. Nothing was sent") from None
+
+
+def reconcile(run, folder, cases, pages):
+    """Check every saved result before asking anything. Only a valid one settles a question."""
+    damaged = interrupted = 0
+    for case in cases:
+        path = folder / (case.id + ".json")
+        if not path.exists():
+            interrupted += marker(folder, case.id).exists()
+            continue
+        try:
+            checkpoint(path, run, case, inputs(case, pages, run.config.encoder)[1])
+        except (ValueError, KeyError, TypeError):
+            damaged += 1
+        else:
+            # The result was saved just before the interruption, so it counts.
+            marker(folder, case.id).unlink(missing_ok=True)
+    problems = []
+    if interrupted:
+        noun = "question was" if interrupted == 1 else "questions were"
+        problems.append(f"{interrupted} {noun} interrupted, so a call may have been used")
+    if damaged:
+        noun = "result is" if damaged == 1 else "results are"
+        problems.append(f"{damaged} saved {noun} damaged or from another run")
+    if problems:
+        raise Uncertain(". ".join(problems) + ". Nothing was sent, and nothing was changed")
+
+
 class Summaries(logging.Handler):
     """Keep the workflow's latest summary. It has categories and timings, never questions or replies."""
 
@@ -158,9 +206,11 @@ async def ask_each(
 ):
     """Ask every unfinished question once and save its outcome, failures included.
 
-    Only a quota stop leaves a question to try again. Two failures in a row end the session, so an
-    outage cannot use up the questions that are left.
+    Only a denial before the first call leaves a question to ask later. A rate limit after one is
+    that question's result. It ends the session, and so do two failures in a row, so an outage
+    cannot use up the questions that are left.
     """
+    reconcile(run, folder, cases, pages)
     store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
     await store.pool.open()
     used, failed, started = 0, 0, None
@@ -179,11 +229,14 @@ async def ask_each(
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
+            start(folder, run, case, scope)
             with summaries() as seen:
                 result, _ = await Trial(store, live, "B", cfg.timeout).run(query, scope)
             used += result.costs.calls
             last = result.events[-1]
-            if isinstance(last, Error) and last.code == "quota":
+            limited = isinstance(last, Error) and last.code == "quota"
+            if limited and result.costs.calls == 0:
+                marker(folder, case.id).unlink()
                 return "quota"
             outcome = result.outcome
             failed = failed + 1 if isinstance(last, Error) else 0
@@ -196,8 +249,11 @@ async def ask_each(
             checkpoint(
                 folder / (case.id + ".json"), run, case, scope, result.model_dump(mode="json")
             )
+            marker(folder, case.id).unlink()
             left = len(unfinished(folder, cases))
             print(f"{len(cases) - left}/{len(cases)}  {case.id}  {outcome}", flush=True)
+            if limited and left:
+                return "throttled"
             if failed == 2 and left:
                 return "failures"
         tell(len(cases), len(cases))

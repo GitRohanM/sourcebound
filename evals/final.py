@@ -411,6 +411,10 @@ def status(sealed):
             f"Approved: {len(cases)}",
             f"Questions asked: {len(cases) - left} of {len(cases)}",
         ]
+        notes = sealed.folder / "failures.json"
+        reasons = load(notes) if notes.exists() else {}
+        if failed := sum((sealed.folder / (name + ".json")).exists() for name in reasons):
+            lines.append(f"Saved as failed: {failed}")
     return "\n".join(lines)
 
 

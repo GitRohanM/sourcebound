@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from apps.api.contracts import Passage
 from apps.api.evidence import Answer, Draft, Grade, Part
 from apps.api.grading import GradeIssue, GradingError
-from apps.api.providers import Fixture, Quota, Settings
+from apps.api.providers import Fixture, ProviderLimit, Quota, Settings
 from apps.api.workflow import LOG
 from evals import final, recording, semantic
 from evals.compare import runs
@@ -78,6 +78,7 @@ class Search:
 
     async def retrieve(self, scope, query, text, attempt, model):
         case = self.cases[query.question]
+        await model.search(case)
         wanted = {f.section for f in case.facts} or {None}
         rows = []
         for source in scope.pages:
@@ -90,16 +91,26 @@ class Search:
 class Model(Fixture):
     mode = "live"
 
-    def __init__(self, cases, failing=()):
+    def __init__(self, cases, failing=(), *, stage="grade"):
         super().__init__()
         self.cases, self.failing = cases, dict(failing)
         self.models = []
+        self.stage = stage
+
+    def spend(self, stage, case):
+        """Count the call, then fail. A denied question fails before any call is counted."""
+        if case.id in self.failing and self.stage == "denied":
+            raise self.failing[case.id]
+        self.usage.calls += 1
+        if case.id in self.failing and self.stage == stage:
+            raise self.failing[case.id]
+
+    async def search(self, case):
+        self.spend("embed", case)
 
     async def grade(self, question, rows, gaps):
         case = self.cases[question]
-        self.usage.calls += 2
-        if case.id in self.failing:
-            raise self.failing[case.id]
+        self.spend("grade", case)
         if case.expected != "answer":
             return Grade(parts=[Part(topic=case.missing[0], evidence=[])])
         spans = []
@@ -120,12 +131,12 @@ class Model(Fixture):
         )
 
     async def generate(self, question, grade, *, fallback=False):
-        self.usage.calls += 1
+        self.spend("write", self.cases[question])
         facts = self.cases[question].facts
         return Answer(claims=[Draft(text=f.claim, references=[i]) for i, f in enumerate(facts)])
 
 
-def session(material, monkeypatch, *, failing=(), max_calls=36):
+def session(material, monkeypatch, *, failing=(), max_calls=36, stage="grade"):
     dev, pages = material
     search = Search(dev, pages)
     monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
@@ -142,7 +153,7 @@ def session(material, monkeypatch, *, failing=(), max_calls=36):
             pages,
             max_calls=max_calls,
             pause=0,
-            model=lambda: Model(search.cases, failing),
+            model=lambda: Model(search.cases, failing, stage=stage),
         )
     )
     return outcome, run, folder
@@ -189,20 +200,145 @@ def test_the_list_is_fixed_and_balanced(material):
     assert [c.expected == "answer" for c in cases] == [True] * 8 + [False] * 4
 
 
-def test_limits_and_quota_pause_without_repeating_finished_questions(
+def saved(folder):
+    return {p.name: p.read_bytes() for p in folder.glob("D*")}
+
+
+def attempt(folder, case_id):
+    return json.loads((folder / f"{case_id}.json").read_text(encoding="utf8"))["result"]
+
+
+def test_limits_and_denials_pause_without_repeating_finished_questions(
     material, folders, monkeypatch
 ):
     outcome, run, folder = session(material, monkeypatch, max_calls=7)
     assert outcome == "limit" and len(recording.pending(run, folder, material[0])) == 10
-    before = {p.name: p.read_bytes() for p in folder.glob("D*.json")}
-    outcome, again, _ = session(material, monkeypatch, failing={"D11": Quota()})
-    assert outcome == "quota" and again.id == run.id
-    assert recording.pending(run, folder, material[0])[0].id == "D11"
+    before = saved(folder)
+    denied = {"failing": {"D11": Quota()}, "stage": "denied"}
+    for _ in range(2):
+        # Refused here, before any call, so the question was never asked.
+        outcome, again, _ = session(material, monkeypatch, **denied)
+        assert outcome == "quota" and again.id == run.id
+        assert recording.pending(run, folder, material[0])[0].id == "D11"
+        assert not list(folder.glob("*.started")) and not (folder / "failures.json").exists()
     assert session(material, monkeypatch)[0] == "complete"
     assert all((folder / name).read_bytes() == data for name, data in before.items())
     # A finished recording is never run again to look for a better score.
     outcome, same, _ = session(material, monkeypatch, failing={i: Quota() for i in RECORDED})
     assert outcome == "complete" and same.id == run.id
+
+
+@pytest.mark.parametrize(
+    ("stage", "error", "calls"),
+    [("embed", Quota, 1), ("grade", ProviderLimit, 2), ("write", ProviderLimit, 3)],
+)
+@pytest.mark.parametrize("case_id", ["D01", "D11"])
+def test_a_rate_limit_after_a_call_is_the_only_result_of_that_question(
+    stage, error, calls, case_id, material, folders, monkeypatch
+):
+    limited = {"failing": {case_id: error("private")}, "stage": stage}
+    outcome, run, folder = session(material, monkeypatch, **limited)
+    assert outcome == "throttled"
+    result = attempt(folder, case_id)
+    assert result["events"][-1]["code"] == "quota" and result["costs"]["calls"] == calls
+    assert json.loads((folder / "failures.json").read_text())[case_id]["code"] == "quota"
+    before = saved(folder)
+    for _ in range(2):
+        # The provider works again, but the first attempt still counts.
+        assert session(material, monkeypatch)[0] == "complete"
+        assert saved(folder).items() >= before.items()
+    everything = saved(folder)
+    assert len(everything) == 12 and "private" not in (folder / "failures.json").read_text()
+    recording.import_reviews(run, folder, *material, decisions(run, folder, material), "tester")
+    for _ in range(2):
+        summary = recording.publish(run, folder, *material)
+        assert (summary.answered + summary.declined, summary.errors) == (11, 1)
+        assert case_id not in summary.correct
+    assert saved(folder) == everything
+
+
+def test_a_rate_limit_on_the_last_question_still_finishes_the_recording(
+    material, folders, monkeypatch
+):
+    last = RECORDED[-1]
+    outcome, run, folder = session(material, monkeypatch, failing={last: ProviderLimit()})
+    assert outcome == "complete" and not recording.pending(run, folder, material[0])
+    assert attempt(folder, last)["costs"]["calls"] == 2
+    recording.import_reviews(run, folder, *material, decisions(run, folder, material), "tester")
+    assert recording.publish(run, folder, *material).errors == 1
+
+
+@pytest.mark.parametrize("moment", ["asking", "reason", "result", "check"])
+def test_an_interrupted_question_is_never_asked_again_silently(
+    moment, material, folders, monkeypatch
+):
+    asked = []
+    real_checkpoint, real_reason = recording.checkpoint, recording.save_reason
+
+    def stop(*args):
+        raise OSError("private")
+
+    def checkpoint(path, run, case, scope, raw=None):
+        if case.id == "D05" and raw is not None:
+            if moment == "check":
+                real_checkpoint(path, run, case, scope, raw)
+            stop()
+        return real_checkpoint(path, run, case, scope, raw)
+
+    class Watched(Model):
+        async def search(self, case):
+            asked.append(case.id)
+            await super().search(case)
+
+    with monkeypatch.context() as patch:
+        failing = {"D05": KeyboardInterrupt() if moment == "asking" else ProviderLimit()}
+        if moment in ("result", "check"):
+            patch.setattr(recording, "checkpoint", checkpoint)
+        if moment == "reason":
+            patch.setattr(recording, "save_reason", stop)
+        with pytest.raises((KeyboardInterrupt, OSError)):
+            session(material, patch, failing=failing)
+    assert recording.save_reason is real_reason
+    [folder] = (folders / "runs").iterdir()
+    assert [p.name for p in folder.glob("*.started")] == ["D05.started"]
+    marker = (folder / "D05.started").read_text(encoding="utf8")
+    assert not any(c.question in marker for c in material[0].cases)
+    monkeypatch.setitem(globals(), "Model", Watched)
+    if moment == "check":
+        # The result was saved and is valid, so it counts and the leftover marker goes.
+        assert session(material, monkeypatch)[0] == "complete"
+        assert not list(folder.glob("*.started")) and "D05" not in asked and len(asked) == 10
+        return
+    before = saved(folder)
+    for _ in range(2):
+        with pytest.raises(recording.Uncertain, match="1 question was interrupted"):
+            session(material, monkeypatch)
+    assert not asked and saved(folder) == before
+
+
+def test_a_damaged_or_foreign_result_stops_before_anything_is_asked(material, folders, monkeypatch):
+    _, _, folder = session(material, monkeypatch, max_calls=7)
+    path = folder / "D05.json"
+    good = path.read_text(encoding="utf8")
+    data = json.loads(good)
+    for text in (good[:50], json.dumps({**data, "binding": "0" * 64}), "{}"):
+        path.write_text(text, encoding="utf8")
+        before = saved(folder)
+        with pytest.raises(recording.Uncertain, match="1 saved result is damaged"):
+            session(material, monkeypatch)
+        assert saved(folder) == before
+    path.write_text(good, encoding="utf8")
+    assert session(material, monkeypatch)[0] == "complete"
+
+
+def test_two_sessions_cannot_ask_the_same_question(material, folders, monkeypatch):
+    dev, pages = material
+    run, folder = recording.open_run(dev)
+    case = dev.cases[0]
+    scope = runs.inputs(case, pages, PREFERRED)[1]
+    recording.start(folder, run, case, scope)
+    with pytest.raises(recording.Uncertain):
+        recording.start(folder, run, case, scope)
 
 
 def test_a_failed_question_saves_its_reason_but_no_private_text(material, folders, monkeypatch):

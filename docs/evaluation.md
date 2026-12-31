@@ -85,7 +85,7 @@ Start Docker Desktop, run the command and paste a Gemini key into the window tha
 uv run --locked --all-extras python -m scripts.live_session
 ```
 
-It uses a temporary local database and about 35 Gemini requests. A quota stop keeps finished answers, and so do two failures in a row. The next run continues from there. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
+It uses a temporary local database and about 35 Gemini requests. A session can stop early and continue later, and finished answers are kept. A question waits for the next session only if it was refused before its first request. A rate limit after that is the question's result: it is saved as failed, counted, and never asked again. Two failures in a row also end the session. A finished recording is never repeated for a better score. Changing the API or evaluation code starts a new recording.
 
 Check the answers in `data/answer-review.html`, save the file, then import and publish it. The page mixes in four wrong answers, and the import is refused unless all of them are rejected. Replace `RUN_ID`, `FILE` and the handle.
 
@@ -93,6 +93,8 @@ Check the answers in `data/answer-review.html`, save the file, then import and p
 uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews FILE --reviewer YOUR_HANDLE
 uv run --locked --all-extras python -m evals.recording RUN_ID --publish
 ```
+
+While a question is being asked, its folder has a file ending in `.started`. If that file is still there afterwards, the session was interrupted and nobody can tell whether the question used a request. The next session then refuses to start, and so it does if a saved result is damaged. Keep the folder as it is. Deleting the file would ask the question a second time and could hide a failure.
 
 Failures count in the score, and `failures.json` in the folder for that run says why each one happened. It never contains questions or replies. The published record says whether a person or an AI did the checking, and the site takes its wording from that.
 
