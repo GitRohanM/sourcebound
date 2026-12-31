@@ -31,6 +31,8 @@ def origin(value):
 
 def configuration(api):
     settings = json.loads((ROOT / "vercel.json").read_text(encoding="utf8"))
+    # Only the public replay site follows main. A pilot is always published separately.
+    settings["git"]["deploymentEnabled"] = False
     settings.update(buildCommand="", installCommand="", outputDirectory="public")
     headers = settings["headers"][0]["headers"]
     policy = next(item for item in headers if item["key"] == "Content-Security-Policy")
