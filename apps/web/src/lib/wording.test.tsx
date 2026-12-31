@@ -1,10 +1,9 @@
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import app from "../../../../evals/data/evaluation.json";
 import attribution from "../../../../evals/data/attribution.json";
-import development from "../../../../evals/data/development.json";
 import finalRun from "../../../../evals/data/final.json";
-import reviews from "../../../../evals/data/reviews.json";
 import recordedRun from "../../public/benchmarks/recorded.json";
 import { evaluation, finalTest, recorded, searchReviewer, standing } from "./benchmark";
 import { finalWords, recordedWords } from "./wording";
@@ -36,8 +35,12 @@ test("a published result cannot be given another reviewer", () => {
 });
 
 test("the search test follows today's reviews, not the recording's", () => {
+  // Read, not imported: the site's own build never receives these two files.
+  const data = (name: string) => JSON.parse(readFileSync("../../evals/data/" + name + ".json", "utf8"));
+  const development: { cases: { id: string; expected: string }[] } = data("development");
+  const reviews: Record<string, { reviewer: string }> = data("reviews");
   const answerable = development.cases.filter(c => c.expected === "answer").map(c => c.id);
-  const names = new Set(answerable.map(id => (reviews as Record<string, { reviewer: string }>)[id]!.reviewer));
+  const names = new Set(answerable.map(id => reviews[id]!.reviewer));
   const kinds = new Set([...names].map(name => name === "claude (AI)" ? "ai" : "person"));
   expect(searchReviewer).toBe(kinds.size > 1 ? "mixed" : [...kinds][0]);
   expect(attribution.search_labels).toBe(searchReviewer);
