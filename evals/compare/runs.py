@@ -147,20 +147,36 @@ def binding(run, case, scope):
     return digest(run.model_dump(), case.fingerprint, scope.pages)
 
 
-def checkpoint(path, run, case, scope, raw=None):
-    bound = binding(run, case, scope)
+def checkpoint_checksum(record):
+    parts = (record["binding"], record["result"])
+    if "failure_digest" in record:
+        parts += (record["failure_digest"],)
+    return digest(*parts)
+
+
+def checkpoint(path, run, case, scope, raw=None, *, reason=None):
     if raw is not None:
         save = write_once if run.stage in SCORED else write
-        save(path, {"binding": bound, "result": raw, "checksum": digest(bound, raw)})
+        # Keep diagnostic details local. Bind their digest to the write-once result.
+        record = {"binding": binding(run, case, scope), "result": raw}
+        if reason is not None:
+            record["failure_digest"] = digest(reason)
+        record["checksum"] = checkpoint_checksum(record)
+        save(path, record)
+    return read_checkpoint(path, run, case, scope)[0]
+
+
+def read_checkpoint(path, run, case, scope):
+    bound = binding(run, case, scope)
     obj = load(path)
-    if obj["binding"] != bound or obj["checksum"] != digest(bound, obj["result"]):
+    if obj["binding"] != bound or obj["checksum"] != checkpoint_checksum(obj):
         raise ValueError(f"Stale or damaged checkpoint for {case.id}")
     if run.stage in SCORED:
         result = Result.model_validate(obj["result"])
     else:
         result = Pair.model_validate(obj["result"])
     result.check(scope)
-    return result
+    return result, obj.get("failure_digest")
 
 
 class Uncertain(ValueError):
@@ -245,15 +261,20 @@ def inspect_run(run, folder, cases, pages, *, complete=True) -> Checked:
         else:
             try:
                 scope = inputs(case, pages, run.config.encoder)[1]
-                result = checkpoint(path, run, case, scope)
+                result, detail = read_checkpoint(path, run, case, scope)
             except (ValueError, KeyError, TypeError):
                 problems["damaged"] += 1
         if result:
             last = result.events[-1]
             if not isinstance(last, Error):
-                disputed |= case.id in noted
-            elif not older and not explains(reason, last.code):
+                disputed |= case.id in noted or detail is not None
+            elif not older and (
+                not explains(reason, last.code) or (detail is not None and digest(reason) != detail)
+            ):
                 problems["reason"] += 1
+            elif detail is None:
+                # Legacy checkpoints can establish the error code, never a more specific cause.
+                noted[case.id] = {"code": last.code}
         problems["conflict"] += disputed
         found.append(result)
     said = []

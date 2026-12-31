@@ -960,6 +960,7 @@ for pair, asked in (
     ("with-comma", "What is the Swagger UI URL, and is OpenAPI enabled by default?"),
     ("without-comma", "What is the Swagger UI URL and is OpenAPI enabled by default?"),
     ("comma-only", "What is the Swagger UI URL, is OpenAPI enabled by default?"),
+    ("no-space", "What is the Swagger UI URL?is OpenAPI enabled by default?"),
     ("wrapped", "1. What is the Swagger UI URL?\n2. Is OpenAPI enabled by\n   default?"),
 ):
     PAIRS[pair] = (
@@ -1326,6 +1327,25 @@ def test_separators_never_turn_half_an_answer_into_a_whole_one(joint, reply, pas
     assert any(e.type == "claim" for e in events) == (reply == "complete")
 
 
+@pytest.mark.parametrize(
+    ("first", "rest"),
+    [
+        ("What is the Swagger UI URL", ", can you show me how to disable OpenAPI?"),
+        ("What is the Swagger UI URL", ", could you explain how to disable the docs?"),
+        ("Which URL serves the docs", " and is authentication required?"),
+    ],
+)
+def test_answering_only_the_first_question_fails_grading(first, rest, passages, caplog):
+    replies = [sdk_reply(json.dumps({"parts": [decision(first)]}))]
+    events, log, _ = simulate(passages, replies, caplog, question=first + rest)
+    assert (log["outcome"], log["grade_failure"], log["usage"]["calls"]) == (
+        "grader",
+        "omitted_topic",
+        2,
+    )
+    assert not any(e.type == "claim" for e in events)
+
+
 @pytest.mark.parametrize("question", ["How does it work?", "Tell me more", "Thanks!"])
 @pytest.mark.parametrize("turns", HISTORIES)
 def test_vague_questions_cost_nothing_on_a_normal_invitation(question, turns, passages, caplog):
@@ -1336,7 +1356,15 @@ def test_vague_questions_cost_nothing_on_a_normal_invitation(question, turns, pa
     assert (log["usage"]["calls"], log["searches"]) == (0, [])
 
 
-@pytest.mark.parametrize("question", ["How do I:\n- ;\n- ,", "How do I:\n- upload a file\n- ;"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do I:\n- ;\n- ,",
+        "How do I:\n- upload a file\n- ;",
+        "1. What is the Swagger UI URL?\n2.",
+        "- What is the Swagger UI URL?\n- ",
+    ],
+)
 def test_empty_items_are_clarified_once_and_cost_nothing(question, passages, caplog):
     events, log, _ = simulate(passages, unused, caplog, question=question)
     assert [e.type for e in events if e.type in ("done", "error")] == ["done"]

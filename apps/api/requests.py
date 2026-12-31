@@ -42,7 +42,7 @@ BREAK = rf"""
   | (?:(?<=[?;])|;)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?={CLAUSE}|{TELL}|(?:{IS}|{DO})\s+\S)
     # After a question mark, anything that ends in another one is a question too.
   | (?<=\?)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
-  | (?<=\?)(?=(?-i:Wh|How|Is|Are|Can|Do|Explain|Describe|Show|Tell)\w*\s)
+  | (?<=\?)(?=\w+\s)(?={START})
   | [,;]?\s+{AND}\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
   | (?P<comma>,)?\s+{AND}\s+(?:also\s+)?(?P<subject>(?=(?:{IS}|{DO})\s))
     # "What is the URL, is it public?"
@@ -58,7 +58,7 @@ BREAK = rf"""
 NUMBERED = re.compile(rf"\s+{ITEM}\s+(?={START}) | {BREAK}", FLAGS)
 BREAK = re.compile(BREAK, FLAGS)
 FIRST_ITEM = re.compile(rf"\s*{ITEM}\s+")
-LIST_LINE = re.compile(rf"(?:^|\n)[ \t]*{ITEM}[ \t]+")
+LIST_LINE = re.compile(rf"(?:^|\n)[ \t]*{ITEM}(?:[ \t]+|(?=\r?\n|$))")
 # Something was asked: at the start, after a lead-in, or in an earlier sentence.
 ASKED = re.compile(
     rf"""(?:^\W*(?:{ITEM}\s+)?|[.!?:\n]\s*)(?:{COMMAND}|(?:{IS}|{DO})\s
@@ -98,6 +98,13 @@ OWN_SUBJECT = re.compile(
     FLAGS,
 )
 OWN_NAME = re.compile(rf"(?:{IS})\s+{NAME}", FLAGS)
+# "Is authentication required" has its own subject even after "Which URL serves the docs".
+# An adverb in "is also required" or "is usually enabled" doesn't supply a subject.
+OWN_STATE = re.compile(
+    rf"""(?:{IS})\s+(?:(?:{DET})\s+)?(?!(?:{DET}|not|also|still|always|never|\w+ly)\b)
+    [\w\ufffc.-]+\s+(?:required|optional|enabled|disabled|allowed|supported|available|public|private)\b""",
+    FLAGS,
+)
 # "Is OpenAPI in the default installation" asks where something is. "Is cached in Redis" has no
 # subject: the word after "is" describes one.
 PLACED = re.compile(
@@ -182,6 +189,7 @@ VERB_FIRST = re.compile(rf"(?:{DO})\s+(?:{PREDICATE}|\w+ing\s+work\b)", FLAGS)
 CONDITION = re.compile(r"\W*(?:what|how\s+about|what\s+about)\s+(?:if|when)\b", re.IGNORECASE)
 TAG = re.compile(
     r"""(?:can|could|do|would|will)\s+(?:you|we|i)\s+(?:please\s+)?(?:know|tell|explain|help|say|show)\b
+        (?:\s+(?:me|us))?(?:\s+please)?[.!?,\s]*$
       | (?:is|are|was|does|do|did|can|will|would|should)\s+(?:it|that|this|they|i|we|you)
         (?:\s+(?:possible|ok|okay|right|correct|true|allowed|matter))?\W*$""",
     FLAGS,
@@ -234,8 +242,10 @@ SHOWN = re.compile(
 )
 # "What is GET" names an HTTP method, but "where do I get it" and "how do I PUT it" don't.
 METHOD = re.compile(
-    r"\b(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\b(?!\s+(?:it|that|this|them|one)\b)"
+    r"\b(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\b"
+    r"(?!\s+(?i:it|that|this|them|one)\b)"
 )
+METHOD_VERB = re.compile(r"\b(?:i|we|you|it|they|to)\s+$", re.IGNORECASE)
 # Words that name nothing by themselves. "How does it work" and "tell me more" have no others.
 VAGUE = re.compile(
     r"""\b(?:\w+n['\u2019]t|works?|working|do|done|doing|means?|meant|needs?|needed|examples?|more|less
@@ -327,7 +337,7 @@ def new_subject(piece, rest, comma):
         return True if complete else (None if OWN_NAME.match(rest) else False)
     if complete:
         return True
-    if not OWN_NAME.match(rest):
+    if not (OWN_NAME.match(rest) or OWN_STATE.match(rest)):
         return False
     return True if comma or not re.search(rf"\b(?:{IS})\b", piece, re.IGNORECASE) else None
 
@@ -509,8 +519,10 @@ def route(question: str) -> Route:
 
 def named(text):
     """List the words that name something. Operators and symbols count, punctuation doesn't."""
-    if re.search(r"[a-z]{2}", text):  # In a question typed in capitals, "GET" is just a verb.
-        text = METHOD.sub("\ufffc", text)
+    # In "WHAT DO I GET?" GET is a verb. "GET?" and "WHAT IS GET?" name a method.
+    text = METHOD.sub(
+        lambda m: m.group() if METHOD_VERB.search(text, 0, m.start()) else "\ufffc", text
+    )
     left = VAGUE.sub(" ", PLAIN.sub(" ", text)).split()
     return [word for word in left if not wordless(word)]
 
@@ -543,9 +555,13 @@ def unclear(question: str) -> str | None:
         # Without the closing mark, nobody can say where the code ends and the question goes on.
         return "Please close the code in your question with a backtick, then ask again."
     requests = split_requests(question)
-    starts = [mark.end() for mark in LIST_LINE.finditer(text)]
-    after = [LIST_LINE.search(text, start) for start in starts]
-    items = [question[a : b.start() if b else None] for a, b in zip(starts, after, strict=True)]
+    marks = list(LIST_LINE.finditer(text))
+    # A single "*" is an operator. In a list a final bare marker is an empty item,
+    # even when the API has already trimmed the space after it.
+    if len(marks) == 1 and marks[0].group().strip() == text.strip():
+        marks = []
+    ends = [m.start() for m in marks[1:]] + [len(text)] if marks else []
+    items = [question[m.end() : end] for m, end in zip(marks, ends, strict=True)]
     if not requests or any(wordless(item) for item in items):
         return "Please write every item of your list in words, then ask again."
     if len(requests) > MAX_REQUESTS:

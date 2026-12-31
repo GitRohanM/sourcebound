@@ -97,13 +97,26 @@ def open_run(dev, *, owner=None):
         return _open_run(dev)
 
 
-def _open_run(dev):
-    config = configuration(dev)
+def matching_run(config):
     for path in sorted(RUNS.glob("*/run.json")):
         if load(path)["stage"] == "recording":
             run, folder = read_run(path.parent.name)
             if run.config == config:
                 return run, folder
+
+
+def check_recording(dev, pages):
+    """Read-only preflight. Don't create a run until the local inputs are available."""
+    ready(dev)
+    if existing := matching_run(configuration(dev)):
+        run, folder = existing
+        inspect_run(run, folder, choose(dev, run.stage), pages, complete=False)
+
+
+def _open_run(dev):
+    config = configuration(dev)
+    if existing := matching_run(config):
+        return existing
     ready(dev)
     run = new_run("recording", config)
     folder = RUNS / run.id
@@ -255,6 +268,7 @@ async def ask_each(
                 conflict(folder, case.id)
             outcome = result.outcome
             failed = failed + 1 if isinstance(last, Error) else 0
+            reason = None
             if failed:
                 # Save the reason first. Once the outcome is saved, the question is never asked again.
                 reason = seen.reason(last)
@@ -262,7 +276,7 @@ async def ask_each(
                 kinds = ", ".join(reason.get("error_types", ()))
                 outcome = f"{last.code} ({reason.get('grade_failure') or kinds or 'no details'})"
             try:
-                checkpoint(path, run, case, scope, result.model_dump(mode="json"))
+                checkpoint(path, run, case, scope, result.model_dump(mode="json"), reason=reason)
             except FileExistsError:
                 conflict(folder, case.id)
             marker(folder, case.id).unlink()

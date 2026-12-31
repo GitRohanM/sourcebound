@@ -272,11 +272,11 @@ class AnswerBatch(Strict):
     planted: list[Decision] = Field(min_length=len(WRONG_ANSWERS), max_length=len(WRONG_ANSWERS))
 
 
-def results(sealed, pages):
+def results(sealed, pages, *, complete=True):
     if not sealed.started:
         raise ValueError("The final test has not been run yet")
     run = Run.model_validate(load(sealed.folder / "run.json"))
-    return run, inspect_run(run, sealed.folder, usable(sealed), pages)
+    return run, inspect_run(run, sealed.folder, usable(sealed), pages, complete=complete)
 
 
 def answer_board(sealed, dev, pages, *, owner=None):
@@ -391,7 +391,7 @@ def _publish(sealed, pages):
         unanswerable=sum(c.expected != "answer" for c in cases),
         declined=sum(c.expected != "answer" for c in good),
         errors=len(failed),
-        reasons=dict(Counter(r.get("grade_failure", r["code"]) for r in failed)),
+        reasons=dict(Counter(r.get("grade_failure") or r["code"] for r in failed)),
         median_ms=round(median(r.terminal_ms for r in found)),
         answers_checked_by=checked_by({a.reviewer for a in audits.values()}),
         labels_checked_by=attribution.labels_checked_by(sealed.folder, run, cases),

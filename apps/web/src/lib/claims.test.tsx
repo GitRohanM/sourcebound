@@ -6,7 +6,7 @@ import publicFinal from "../../../../evals/data/final.json";
 import scores from "../../../../evals/data/semantic.json";
 import report from "../../public/benchmarks/development.json";
 import publicRecording from "../../public/benchmarks/recorded.json";
-import { discrepancies, regions, type Data, type Seen } from "../../e2e/claims";
+import { discrepancies, regions, scoreTargets, type Data, type Seen } from "../../e2e/claims";
 import { pinned } from "../../e2e/pinned";
 import { developmentReport, evaluation, finalTest, recorded, standing, type Reviewer } from "./benchmark";
 import { finalWords, recordedWords } from "./wording";
@@ -113,11 +113,17 @@ test.each(Object.entries(cases))("report-aware pages stay truthful with %s", asy
 });
 
 test("report-aware rows keep a real zero and leave out what was not measured", async () => {
-  const zero = await render(data({}));
+  const measured = data({});
+  const zero = await render(measured);
+  const fixed = ["#final-title", "#recorded-title", "#search-title"];
+  expect(scoreTargets(measured.report)).toEqual([...fixed, "#second-title"]);
   expect(zero.rows.second).toMatch(/^0 of 19/);
   for (const recovery of ["none", "unreviewed", "unscored", "uncounted"] as const) {
-    const page = await render(data({ recovery }));
+    const shown = data({ recovery });
+    expect(scoreTargets(shown.report)).toEqual(fixed);
+    const page = await render(shown);
     expect(page.rows.second).toBe("");
+    expect(page.headings.second).not.toBe("");
   }
 });
 

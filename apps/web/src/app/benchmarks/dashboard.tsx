@@ -21,12 +21,12 @@ type Loaded = Development | null | undefined;  // Null when it can't be used, un
 const Report = createContext<Loaded>(undefined);
 
 /** Loads the numbers for the interactive parts below. The text around them never waits for this. */
-export function Measurements({ run, children }: { run: string; children: ReactNode }) {
+export function Measurements({ run, integrity, children }: { run: string; integrity: string; children: ReactNode }) {
   const [report, setReport] = useState<Loaded>();
   useEffect(() => {
-    // A local static file only. If it's missing or invalid, the rest of the page still works.
+    // Even the same run can be re-reviewed. Only display the file used to build this page.
     const request = new AbortController();
-    fetch("/benchmarks/development.json", { signal: request.signal, redirect: "error" })
+    fetch("/benchmarks/development.json", { signal: request.signal, redirect: "error", integrity })
       .then(response => { if (!response.ok) throw new Error("Report unavailable"); return response.json(); })
       .then(json => {
         const found = developmentReport.parse(json);
@@ -35,7 +35,7 @@ export function Measurements({ run, children }: { run: string; children: ReactNo
       })
       .catch(() => { if (!request.signal.aborted) setReport(null); });
     return () => request.abort();
-  }, [run]);
+  }, [run, integrity]);
   return <Report value={report}>{children}</Report>;
 }
 
