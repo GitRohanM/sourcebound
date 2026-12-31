@@ -676,3 +676,77 @@ def test_boundary_cases_leave_one_question_whole(question):
 )
 def test_boundary_cases_ask_when_both_readings_fit(question):
     assert "own sentence" in unclear(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is GET?",
+        "What does PUT do?",
+        "How do I use GET?",
+        "What is `GET`?",
+        "What does `put` do?",
+        "Is GET better than PUT?",
+        "Is it possible to use GET with FastAPI?",
+        "What does GET mean, and when do I use PUT?",
+        "Can I use one `UploadFile` with FastAPI?",
+        "Is it possible to upload one `UploadFile` with FastAPI?",
+        "Is it possible to upload two files with FastAPI?",
+        "Can I use one file with FastAPI?",
+        "If I have a dependency, can I use one with yield?",
+        "What does this do: x = 1",
+        "What does this mean: 422 Unprocessable Entity",
+        "What does this do: `it`",
+    ],
+)
+def test_technical_subject_stands_alone(question):
+    assert route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Where do I put it?",
+        "Where do I PUT it?",
+        "How do I get one?",
+        "What does it get?",
+        "HOW DO I GET IT?",
+        "WHAT DO I GET?",
+        "Can I use one with FastAPI?",
+        "Can I use one in production?",
+        "Can I use one of them with FastAPI?",
+        "How do I use another one with `Depends`?",
+        "Is it possible to upload one with `Depends`?",
+        "What does this do: it?",
+        "What is this: ?",
+        "Can I use this: with FastAPI?",
+        "How do I use it on http://localhost:8000?",
+    ],
+)
+def test_technical_subject_that_is_missing_makes_a_follow_up(question):
+    assert route(question) is Route.FOLLOW_UP
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do I:\n- ;\n- ,",
+        "How do I:\n- ,\n- ;",
+        "How do I:\r\n1. ;\r\n2. ...",
+        "How do I:\n- upload a file\n- ;",
+        "How do I:\n- ;\n- upload a file",
+        "- What is yield?\n- ,\n- What is Depends?",
+        "1. ;",
+    ],
+)
+def test_empty_items_need_words(question):
+    assert "every item" in unclear(question)
+    assert route(question) is Route.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["How do I:\n- upload a file\n- use `;`", "What do these do?\n- `;`\n- `,`"],
+)
+def test_empty_items_do_not_include_code(question):
+    assert unclear(question) is None
