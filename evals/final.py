@@ -12,6 +12,8 @@ from pydantic import Field, model_validator
 from apps.api.contracts import Digest, Strict
 from ingestion.corpus import ROOT, digest
 
+from . import attribution
+from .attribution import checked_by
 from .compare.report import Commit, Run, RunID
 from .compare.runs import checkpoint, git, inputs, load, new_run, read_run, review, write
 from .dataset import (
@@ -31,7 +33,6 @@ from .recording import (
     Summary,
     answer_rows,
     ask_each,
-    checked_by,
     configuration,
     correct,
     fact_excerpt,
@@ -242,8 +243,10 @@ def check_ready(sealed, dev):
 def open_test(sealed, dev):
     config, cases = check_ready(sealed, dev)
     if not sealed.started:
+        run = new_run("heldout", config)
         remember(sealed.folder, dev)
-        write(sealed.folder / "run.json", new_run("heldout", config).model_dump(mode="json"))
+        attribution.freeze(sealed.folder, run, cases, sealed.reviews())
+        write(sealed.folder / "run.json", run.model_dump(mode="json"))
     return Run.model_validate(load(sealed.folder / "run.json")), cases
 
 
@@ -378,7 +381,7 @@ def publish(sealed, pages):
         reasons=dict(Counter(r.get("grade_failure", r["code"]) for r in failed)),
         median_ms=round(median(r.terminal_ms for r in found)),
         answers_checked_by=checked_by({a.reviewer for a in audits.values()}),
-        labels_checked_by=checked_by({r.reviewer for r in sealed.reviews().values()}),
+        labels_checked_by=attribution.labels_checked_by(sealed.folder, run, cases),
         labels_planted=len(WRONG_LABELS),
         labels_pointed_out=len(sealed.pointed_out),
     )
@@ -395,6 +398,7 @@ def validate_final():
     if not RESULT.exists():
         return "missing"
     final = Final.model_validate(load(RESULT))
+    attribution.check_result(final)
     state = standing(final.evaluation, current())
     if state == "current" and final.split_id != verify_manifest(load_development())["split_id"]:
         raise ValueError("The final result names today's app but used different questions")

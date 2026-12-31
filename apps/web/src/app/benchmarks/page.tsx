@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { benchmark } from "@/split";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { developmentReport, recovery, semantic } from "@/lib/benchmark";
+import { developmentReport, recovery, searchReviewer, semantic } from "@/lib/benchmark";
 import { finalScore, recordedScore } from "@/lib/examples";
+import { by } from "@/lib/wording";
 import { Tested } from "@/components/tested";
 import Dashboard from "./dashboard";
 
@@ -21,7 +22,6 @@ function retrieval() {
 const final = finalScore();
 const score = recordedScore();
 const total = score.answerable + score.unanswerable;
-const person = score.answers_checked_by === "person";
 // The older record has no commit. The final test only started because the app still matched this recording.
 const sameApp = !score.commit && final.recording === score.run_id;
 
@@ -29,7 +29,6 @@ const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 const methods = retrieval();
 const offline = developmentReport.parse(read("public/benchmarks/development.json"));
 const rescued = recovery(offline, "B_to_C");
-const labels = score.labels_checked_by === "ai" ? "an AI" : "a person";
 // These two misses are explained in words, so the words have to match the saved scores.
 const saved = read("../../evals/data/semantic.json") as { methods: { hybrid: { missing_sections: object } } };
 const explained = Object.keys(saved.methods.hybrid.missing_sections).join() === "D24,D30";
@@ -37,17 +36,17 @@ const explained = Object.keys(saved.methods.hybrid.missing_sections).join() === 
 const tests = [
   { name: "Final test", href: "#final-title", value: final.right, total: final.asked,
     asks: "Does the app handle questions it was never built around?",
-    facts: ["Checked by a person, with an AI’s help", "Gemini 3.5 Flash-Lite",
+    facts: [final.words.reviewer, "Gemini 3.5 Flash-Lite",
       (final.historical ? "Earlier version " : "Current version ") + final.commit.slice(0, 7)],
     limit: "Small, and its questions are used up." },
-  { name: "Earlier recording", href: "#recorded-title", value: score.correct.length, total,
+  { name: score.words.title, href: "#recorded-title", value: score.correct.length, total,
     asks: "Does it handle questions that helped shape it?",
-    facts: [person ? "Answers checked by a person" : "Answers checked by an AI", "Expected answers checked by " + labels,
+    facts: ["Answers checked by " + by[score.answers_checked_by], "Expected answers checked by " + by[score.labels_checked_by],
       "Gemini 3.5 Flash-Lite", score.historical ? "Earlier version" : "Current version"],
     limit: "An easier test, because the app was built around these." },
   { name: "Search", href: "#search-title", value: methods.find(m => m.name === "hybrid")!.count, total: 30,
     asks: "Do the first eight results hold everything needed?",
-    facts: ["Expected answers checked by " + labels, "Gemini Embedding 2", "Current version, repeated on every change"],
+    facts: ["Expected answers checked by " + by[searchReviewer], "Gemini Embedding 2", "Current version, repeated on every change"],
     limit: "Says nothing about the written answer." },
   ...rescued ? [{ name: "Second search", href: "#second-title", value: rescued.count, total: rescued.total,
     asks: "Does searching again rescue questions it wrongly declined?",
@@ -86,8 +85,7 @@ export default function Page() {
       <h2 id="final-title">Final test: {final.right} of {final.asked} handled correctly</h2>
       <Tested commit={final.commit} historical={final.historical} />
       <p>These questions stayed sealed while I built the app, so they couldn’t shape it. Once the code was frozen,
-        Gemini was asked each one once. Every reply the app gave was right. The other two questions got no reply,
-        because a request to Gemini failed and the app didn’t try again. They count as wrong.</p>
+        Gemini was asked each one once. {final.words.outcome}</p>
       {final.historical && <p className="mt-4">The app has changed since then, so this score describes that version,
         not today’s. The questions have been used, so testing today’s version fairly needs new ones.</p>}
       <dl className="facts mt-4">
@@ -95,21 +93,16 @@ export default function Page() {
         <div><dt>Declined correctly</dt><dd>{final.declined} of {final.unanswerable} the docs can’t answer</dd></div>
         <div><dt>Typical time</dt><dd>{(final.median_ms / 1000).toFixed(1)} seconds, in a local test run</dd></div>
       </dl>
-      <p className="mt-4">I checked the expected answers before the run and the app’s replies after it. Claude, an AI,
-        explained the technical parts in plain words. Each time, four wrong answers were mixed in to test my attention.
-        Among the expected answers I found two, and Claude pointed out the other two. Among the replies I found all four.</p>
+      <p className="mt-4">{final.words.review}</p>
     </section>
     <section aria-labelledby="recorded-title">
-      <h2 id="recorded-title">Earlier recording: {score.correct.length} of {total} {person ? "handled correctly" : "passed an AI check"}</h2>
+      <h2 id="recorded-title">{score.words.title}: {score.correct.length} of {total} {score.words.verdict}</h2>
       {score.commit && <Tested commit={score.commit} historical={score.historical} />}
       <p>These questions helped shape the app, and the demo replays the ones it got right. They were chosen before the
-        run, and Gemini was asked each one once. {person
-        ? "I compared every answer with its quotes by hand, with four wrong ones mixed in here too."
-        : "Another AI, Claude, compared every answer with its quotes. No person has checked them yet, so this score is provisional."} {score.errors === 1 ? "One question failed" : score.errors + " questions failed"} before getting
-        an answer, and {score.errors === 1 ? "it counts" : "they count"} as wrong.{score.labels_checked_by === "ai" && " So far only an AI has checked the expected answers for this test and the ones below."}{sameApp && score.historical && " This is the same earlier version of the app as in the final test."}</p>
+        run, and Gemini was asked each one once. {score.words.review} {score.words.outcome} {score.words.labels}{sameApp && score.historical && " This is the same earlier version of the app as in the final test."}</p>
       <dl className="facts mt-4">
-        <div><dt>{person ? "Answered correctly" : "Answers that passed"}</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
-        <div><dt>{person ? "Declined correctly" : "Refusals that passed"}</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>
+        <div><dt>{score.words.answered}</dt><dd>{score.answered} of {score.answerable} the docs can answer</dd></div>
+        <div><dt>{score.words.declined}</dt><dd>{score.declined} of {score.unanswerable} the docs can’t answer</dd></div>
         <div><dt>Typical time</dt><dd>{(score.median_ms / 1000).toFixed(1)} seconds, in a local test run</dd></div>
       </dl>
       <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>

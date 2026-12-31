@@ -7,9 +7,10 @@ import pytest
 from pydantic import ValidationError
 
 from apps.api import grading, providers
-from evals import final, provenance, recording
+from evals import attribution, final, provenance, recording
 from evals.dataset import load_development
 from evals.provenance import APP, SEARCH, describe, differences, standing
+from evals.review import AI_REVIEWER
 from ingestion.corpus import ROOT
 
 
@@ -121,3 +122,44 @@ def test_missing_incompatible_and_older_results_are_told_apart(dev, tmp_path, mo
     broken = {**fresh, "evaluation": {**fresh["evaluation"], "digest": "0" * 64}}
     with pytest.raises(ValidationError, match="doesn't match its parts"):
         state(broken)
+
+
+@pytest.mark.parametrize("module, model", [(final, "Final"), (recording, "Summary")])
+def test_published_results_keep_the_reviewers_they_were_published_with(module, model):
+    path = final.RESULT if module is final else recording.SUMMARY
+    saved = json.loads(path.read_text(encoding="utf8"))
+    record = getattr(module, model).model_validate(saved)
+    attribution.check_result(record)
+    # Later reviews can't upgrade an old result, and nobody can relabel it by hand.
+    other = {"ai": "person", "person": "ai"}
+    for field in ("answers_checked_by", "labels_checked_by"):
+        changed = record.model_copy(update={field: other[saved[field]]})
+        with pytest.raises(ValueError, match="names the wrong reviewer"):
+            attribution.check_result(changed)
+    with pytest.raises(ValueError, match="needs a pinned record"):
+        attribution.check_result(record.model_copy(update={"run_id": "0" * 32}))
+
+
+def test_the_search_test_follows_todays_reviews(dev, tmp_path, monkeypatch):
+    attribution.check_search(dev)
+    rows = {
+        c.id: {"reviewer": "tester", "decision": "approved", "fingerprint": c.fingerprint}
+        for c in dev.cases
+    }
+    monkeypatch.setattr(attribution, "DATA", tmp_path)
+
+    def check(claim):
+        (tmp_path / "reviews.json").write_text(json.dumps(rows))
+        public = json.loads((ROOT / "evals/data/attribution.json").read_text())
+        (tmp_path / "attribution.json").write_text(json.dumps({**public, "search_labels": claim}))
+        monkeypatch.setattr(attribution, "PUBLIC", tmp_path / "attribution.json")
+        attribution.check_search(dev)
+
+    check("person")
+    with pytest.raises(ValueError, match='Set search_labels to "person"'):
+        check("ai")
+    rows["D01"]["reviewer"] = AI_REVIEWER
+    check("mixed")
+    # D40 can't be answered from the pages, so the search test never uses it.
+    rows["D01"]["reviewer"], rows["D40"]["reviewer"] = "tester", AI_REVIEWER
+    check("person")
