@@ -3,11 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import app from "../../../../evals/data/evaluation.json";
 import attribution from "../../../../evals/data/attribution.json";
-import finalRun from "../../../../evals/data/final.json";
-import recordedRun from "../../public/benchmarks/recorded.json";
 import { evaluation, finalTest, recorded, searchReviewer, standing } from "./benchmark";
 import { finalWords, recordedWords } from "./wording";
 
+// A pinned copy, so a newly published result can't break these tests or inherit this story.
+const { final: finalRun, recorded: recordedRun } = JSON.parse(readFileSync("../../tests/fixtures/first-results.json", "utf8"));
 const now = evaluation.parse(app);
 const zero = "0".repeat(64);
 const older = { ...now, digest: zero, parts: { ...now.parts, app: zero } };

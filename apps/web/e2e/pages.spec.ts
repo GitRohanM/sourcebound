@@ -5,12 +5,14 @@ import report from "../public/benchmarks/development.json" with { type: "json" }
 import indexes from "../../../retrieval/indexes.json" with { type: "json" };
 import recorded from "../public/benchmarks/recorded.json" with { type: "json" };
 import final from "../../../evals/data/final.json" with { type: "json" };
+import app from "../../../evals/data/evaluation.json" with { type: "json" };
+import attribution from "../../../evals/data/attribution.json" with { type: "json" };
+import semantic from "../../../evals/data/semantic.json" with { type: "json" };
+import { discrepancies, regions, type Seen } from "./claims.ts";
 
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
 
-const person = recorded.answers_checked_by === "person";
-const finalScore = final.answered + final.declined + " of " + (final.answerable + final.unanswerable);
 
 // The page-removal example sits below the recorded answers.
 async function openScripted(page: Page) {
@@ -63,27 +65,9 @@ test("all six static routes work without external traffic", async ({ page, baseU
     if (route === "benchmarks") {
       const stats = page.locator(".pair-stats");
       await expect(stats).toContainText(report.comparisons.B_to_C.changed + " / " + report.cases);
-      const tests = page.getByRole("region", { name: "Four tests, four different questions" });
-      for (const [name, value, limit] of [
-        ["Final test", finalScore, "used up"], ["Earlier recording", recorded.correct.length + " of 12", "built around these"],
-        ["Search", "28 of 30", "written answer"], ["Second search", "0 of 19", "not how good answers are"],
-      ]) {
-        const row = tests.getByRole("listitem").filter({ has: page.getByRole("link", { name, exact: true }) });
-        await expect(row).toContainText(value!);
-        await expect(row).toContainText(limit!);
-      }
-      await tests.getByRole("link", { name: "Second search" }).click();
-      await expect(page.getByRole("heading", { name: "A second search didn’t help" })).toBeInViewport();
-      await page.getByText("The two questions the combined search missed").click();
-      await expect(page.getByText(/D30 asks for a number limit/)).toBeVisible();
-      const sealed = page.getByRole("region", { name: "Final test: " + finalScore + " handled correctly" });
-      // This result predates fingerprints, so it can only belong to the version it names.
-      await expect(sealed).toContainText("Historical · evaluated at " + final.commit.slice(0, 7));
-      await expect(sealed).toContainText("not today’s");
-      await expect(sealed.getByText("Answered correctly").locator("..")).toContainText(final.answered + " of " + final.answerable);
-      await expect(sealed.getByText("Declined correctly").locator("..")).toContainText(final.declined + " of " + final.unanswerable);
-      const earlier = page.getByRole("region", { name: "Earlier recording: " + recorded.correct.length + " of 12 " + (person ? "handled correctly" : "passed an AI check") });
-      await expect(earlier.getByText(person ? "Answered correctly" : "Answers that passed").locator("..")).toContainText(recorded.answered + " of 8");
+      // The ledger links to the section that explains each score.
+      await page.locator('#tests-title ~ ul a[href="#search-title"]').click();
+      await expect(page.locator("#search-title")).toBeInViewport();
       for (const name of ["Gemini only", "Keywords only", "Both combined"]) {
         await expect(page.getByRole("rowheader", { name, exact: true })).toBeVisible();
       }
@@ -132,19 +116,33 @@ test("keyboard citations open exact quotes and preserve the original scope after
   expect(traffic).toEqual([]);
 });
 
-test("pages claim a person's check only when the record says so", async ({ page }) => {
+test("every page describes the saved results and their reviewers truthfully", async ({ page }) => {
+  const text = async (selector: string) => {
+    const item = page.locator(selector);
+    return await item.count() ? await item.first().innerText({ timeout: 1000 }) : "";
+  };
+  // Closed details have no inner text, but they are still part of the page.
+  const content = async (selector: string) => {
+    const item = page.locator(selector);
+    return await item.count() ? await item.first().textContent() ?? "" : "";
+  };
+  await page.goto("/");
+  const home = await content(".example-foot");
+  await page.goto("/about/");
+  const about = await content("main");
   await page.goto("/benchmarks/");
-  const earlier = page.getByRole("region", { name: /^Earlier recording/ });
-  await expect(earlier.getByText(/by hand/)).toHaveCount(person ? 1 : 0);
-  await expect(earlier.getByText(/No person has checked/)).toHaveCount(person ? 0 : 1);
-  await expect(earlier.getByText(/only an AI has checked the expected answers/)).toHaveCount(recorded.labels_checked_by === "ai" ? 1 : 0);
-  // A person needed help with the final test, so the page has to say so.
-  await expect(page.getByRole("region", { name: /^Final test/ })).toContainText("Claude pointed out the other two");
+  await expect(page.locator("#second-title")).toBeVisible();
+  const seen: Seen = { home, about, rows: {}, headings: {}, sections: {} } as never;
+  for (const name of regions) {
+    seen.rows[name] = await content(`#tests-title ~ ul > li:has(h3 a[href="#${name}-title"])`);
+    seen.headings[name] = await text(`#${name}-title`);
+    seen.sections[name] = await content(`section:has(> #${name}-title)`);
+  }
+  expect(discrepancies(seen, { app, final, recorded, attribution, semantic, report })).toEqual([]);
 });
 
 test("every recorded answer opens its exact quotes and every refusal names the gap", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText(finalScore + " final test questions were handled correctly by an earlier version")).toBeVisible();
   await expect(page.getByRole("button", { name: /Open citation/ }).first()).toBeVisible();
   await page.getByRole("tab", { name: "Declined" }).click();
   await expect(page.getByText(/do not establish/)).toBeVisible();

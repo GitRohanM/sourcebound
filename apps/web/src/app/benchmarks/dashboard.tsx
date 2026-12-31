@@ -94,7 +94,7 @@ export default function Dashboard({ methods, children, population, explained }: 
 function Retrieval({ methods, explained }: Pick<Props, "methods" | "explained">) {
   const found = (name: string) => methods.find(m => m.name === name)!.count;
   return <section>
-    <h2 id="search-title">Gemini search beat keywords</h2>
+    <h2 id="search-title">{found("vector") > found("lexical") ? "Gemini search beat keywords" : "Gemini search didn’t beat keywords"}</h2>
     <p>This test looks at whether the first eight results hold everything needed to answer each of 30 questions. Gemini search did
       for {found("vector")}, keywords for {found("lexical")}. The app combines both and managed {found("hybrid")}.</p>
     <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so the app still uses both: keywords catch exact names."
@@ -121,7 +121,7 @@ function Retrieval({ methods, explained }: Pick<Props, "methods" | "explained">)
   </section>;
 }
 
-function Results({ report, methods, population, explained, children }: Props & { report: Development }) {
+export function Results({ report, methods, population, explained, children }: Props & { report: Development }) {
   const { run, cases, variants } = report;
   const offline = run.config.generator === "extractive-v1";
   const keys = Object.keys(variants) as Variant[];

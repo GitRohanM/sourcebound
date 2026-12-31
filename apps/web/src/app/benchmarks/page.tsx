@@ -69,7 +69,7 @@ export default function Page() {
     <p className="intro">What testing showed, and what changed because of it. These are small tests, so read them
       as evidence, not proof.</p>
     <section aria-labelledby="tests-title" className="ledger">
-      <h2 id="tests-title">Four tests, four different questions</h2>
+      <h2 id="tests-title">{tests.length === 4 ? "Four tests, four" : "Three tests, three"} different questions</h2>
       <p>These scores can’t be added up or compared with each other. Each one measures something else.</p>
       <ul>{tests.map(test => <li key={test.name}>
         <p className="ledger-score"><strong>{test.value}</strong> of {test.total}</p>

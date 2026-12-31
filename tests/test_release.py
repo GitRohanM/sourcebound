@@ -159,7 +159,8 @@ def test_uploads_leave_out_keys_and_private_records(tmp_path):
     web = ROOT / "apps/web"
     imported = {
         (path.parent / name).resolve()
-        for path in (web / "src").rglob("*.ts*")
+        for folder in ("src", "e2e")
+        for path in (web / folder).rglob("*.ts*")
         for name in re.findall(r'from "(\.\.?/[^"]+\.json)"', path.read_text(encoding="utf8"))
     }
     outside = {p.relative_to(ROOT).as_posix() for p in imported if web not in p.parents}
