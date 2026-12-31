@@ -116,6 +116,39 @@ test("keyboard citations open exact quotes and preserve the original scope after
   expect(traffic).toEqual([]);
 });
 
+test("Back closes an open source and stays on the page", async ({ page }) => {
+  await page.goto("/sources/");
+  await page.goto("/chat/");
+  const trigger = page.getByRole("button", { name: /Open citation 1/ });
+  const panel = page.getByRole("dialog");
+  for (const close of [() => page.goBack(), () => page.keyboard.press("Escape"),
+    () => page.getByRole("button", { name: "Close panel" }).click()]) {
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    await close();
+    await expect(panel).toHaveCount(0);
+    await expect(page).toHaveURL(/\/chat\/$/);
+    await expect(trigger).toBeFocused();
+  }
+  // However the panel was closed, it leaves no extra steps behind.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sources\/$/);
+});
+
+test("benchmarks explain themselves without JavaScript", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL: baseURL! });
+  const page = await context.newPage();
+  await page.goto("/benchmarks/");
+  await expect(page.locator("#final-title")).toBeVisible();
+  await expect(page.getByText("Loading saved measurements")).toBeHidden();
+  // Text search skips this element, so find the message by its place.
+  const message = page.locator("noscript .notice p");
+  await expect(message).toBeVisible();
+  await expect(message).toHaveText("The charts need JavaScript. You can also download the numbers.");
+  await expect(message.locator("a")).toHaveAttribute("href", "/benchmarks/development.json");
+  await context.close();
+});
+
 test("every page describes the saved results and their reviewers truthfully", async ({ page }) => {
   const text = async (selector: string) => {
     const item = page.locator(selector);
