@@ -87,9 +87,9 @@ def ready(dev):
         raise ValueError("Approve the expected answers for all twelve questions first")
 
 
-def open_run(dev):
+def open_run(dev, *, owner=None):
     """Continue the run with this exact setup. A finished run is never repeated for a better score."""
-    with writing(RUNS):
+    with writing(RUNS, owner):
         return _open_run(dev)
 
 
@@ -228,13 +228,8 @@ def save_reason(folder, case_id, reason):
     write(folder / "failures.json", {**saved, case_id: reason})
 
 
-async def ask_each(cfg, run, folder, cases, pages, **options):
-    """Ask while holding the lock, so nothing here can change under this session."""
-    with writing(RUNS):
-        return await _ask_each(cfg, run, folder, cases, pages, **options)
-
-
-async def _ask_each(
+async def ask_each(
+    owner,
     cfg,
     run,
     folder,
@@ -252,7 +247,10 @@ async def _ask_each(
     Only a denial before the first call leaves a question to ask later. A rate limit after one is
     that question's result. It ends the session, and so do two failures in a row, so an outage
     cannot use up the questions that are left.
+
+    Only the owner of the lock can call this, and it is checked again before every question.
     """
+    owner.check(RUNS)
     reconcile(run, folder, cases, pages)
     store = Store(cfg.database_url.get_secret_value(), cache_queries=False)
     await store.pool.open()
@@ -269,6 +267,7 @@ async def _ask_each(
                 await asyncio.sleep(max(0, started + pause - monotonic()))
             if stopped():
                 return "stopped"
+            owner.check(RUNS)
             started = monotonic()
             query, scope = inputs(case, pages, encoder)
             live = model() if model else Live(cfg, store, guided=True)
@@ -314,12 +313,12 @@ async def _ask_each(
         await store.pool.close()
 
 
-async def record(cfg, run, folder, dev, pages, **options):
-    with writing(RUNS):
+async def record(cfg, run, folder, dev, pages, *, owner=None, **options):
+    with writing(RUNS, owner) as lock:
         if run.stage != "recording" or run.config != configuration(dev):
             raise ValueError("The code or questions changed since this recording started")
         ready(dev)
-        return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
+        return await ask_each(lock, cfg, run, folder, choose(dev, run.stage), pages, **options)
 
 
 def results(run, folder, dev, pages):
@@ -592,7 +591,12 @@ def write_page(path, rows, seed, **page):
     return path
 
 
-def board(run, folder, dev, pages):
+def board(run, folder, dev, pages, *, owner=None):
+    with writing(RUNS, owner):
+        return _board(run, folder, dev, pages)
+
+
+def _board(run, folder, dev, pages):
     cases, found = results(run, folder, dev, pages)
     return write_page(
         BOARD,

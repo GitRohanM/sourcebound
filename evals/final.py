@@ -241,8 +241,8 @@ def check_ready(sealed, dev):
     return config, cases
 
 
-def open_test(sealed, dev):
-    with writing(RUNS):
+def open_test(sealed, dev, *, owner=None):
+    with writing(RUNS, owner):
         return _open_test(sealed, dev)
 
 
@@ -256,10 +256,10 @@ def _open_test(sealed, dev):
     return Run.model_validate(load(sealed.folder / "run.json")), cases
 
 
-async def ask(cfg, sealed, dev, pages, **options):
-    with writing(RUNS):
-        run, cases = open_test(sealed, dev)
-        return await ask_each(cfg, run, sealed.folder, cases, pages, **options)
+async def ask(cfg, sealed, dev, pages, *, owner=None, **options):
+    with writing(RUNS, owner) as lock:
+        run, cases = open_test(sealed, dev, owner=lock)
+        return await ask_each(lock, cfg, run, sealed.folder, cases, pages, **options)
 
 
 # The answers, checked by a person and reported in full whatever they show.
@@ -289,7 +289,12 @@ def results(sealed, pages):
     )
 
 
-def answer_board(sealed, dev, pages):
+def answer_board(sealed, dev, pages, *, owner=None):
+    with writing(RUNS, owner):
+        return _answer_board(sealed, dev, pages)
+
+
+def _answer_board(sealed, dev, pages):
     run, cases, found = results(sealed, pages)
     rows = answer_rows(cases, found, pages) + planted_rows(dev, pages, WRONG_ANSWERS)
     cited = [q["quote"].strip() for r in rows for claim in r["claims"] for q in claim["quotes"]]
