@@ -829,3 +829,36 @@ def test_polite_endings_never_swallow_the_next_question():
     first = "How do I upload a file? Can you show me an example?"
     assert parts(first + " What is yield?") == [first, "What is yield?"]
     assert parts(first + "\nWhat is yield?") == [first, "What is yield?"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What happens with /items?is active=true in FastAPI?",
+        "What does /items?is active return?",
+        "Why does http://127.0.0.1:8000/items?show all=1 return a 422?",
+        "What does https://example.com/items?can edit=true send?",
+        "How do I read a query like ?show all=true in FastAPI?",
+        "What does /items?skip=0 do?",
+    ],
+)
+def test_an_address_keeps_its_question_mark(question):
+    assert parts(question) == [question]
+    assert unclear(question) is None and route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("What is at /docs?", "is it public?"),
+        ("What is at /docs?", "is OpenAPI enabled?"),
+        ("What is at /docs?", "is authentication required?"),
+        ("What is at /docs?", "how do I disable it?"),
+        ("What does /items return?", "is it async?"),
+        ("Can I use GET and/or POST?", "is there a default?"),
+        ("What does /items?skip=0 do?", "is it public?"),
+    ],
+)
+def test_a_question_right_after_an_address_still_counts(first, second):
+    assert parts(first + second) == [first, second]
+    assert parts(first + " " + second) == [first, second]

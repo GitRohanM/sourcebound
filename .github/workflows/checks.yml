@@ -101,6 +101,16 @@ jobs:
         run: node node_modules/@playwright/test/cli.js install --with-deps chromium --only-shell
       - name: Test static routes, citations and intercepted streams
         run: npm run test:e2e
+      - name: Build the public site from only the files that Vercel keeps
+        working-directory: .
+        run: |
+          copy="$(mktemp -d)"
+          git archive HEAD | tar -x -C "$copy"
+          git ls-files -z -ci --exclude-from=.vercelignore | (cd "$copy" && xargs -0 rm --)
+          cp -R apps/web/node_modules "$copy/apps/web/"
+          cd "$copy"
+          bash -c "$(node -p 'require("./vercel.json").buildCommand')"
+          test -s apps/web/out/index.html
       - name: Check the signed-out replay with live requests disabled
         env:
           NEXT_PUBLIC_API_ORIGIN: ""

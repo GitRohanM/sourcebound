@@ -4,7 +4,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    autoDeployTrigger: "off"
+    autoDeployTrigger: checksPass
     healthCheckPath: /ready
     envVars:
       - key: SOURCEBOUND_API_DATABASE_URL
