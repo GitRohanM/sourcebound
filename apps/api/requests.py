@@ -44,7 +44,9 @@ BREAK = rf"""
   | (?<=\?)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
   | (?<=\?)(?=(?-i:Wh|How|Is|Are|Can|Do|Explain|Describe|Show|Tell)\w*\s)
   | [,;]?\s+{AND}\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
-  | (?P<comma>,)?\s+{AND}\s+(?:also\s+)?(?P<subject>(?=(?:{IS})\s))
+  | (?P<comma>,)?\s+{AND}\s+(?:also\s+)?(?P<subject>(?=(?:{IS}|{DO})\s))
+    # "What is the URL, is it public?"
+  | (?P<bare>,)\s+(?=(?:{IS}|{DO})\s+\S)
     # "Which class streams events, how do I use it?"
   | (?P<splice>,)\s+(?=(?:what|who|why|how|when|where)\s+(?:{IS}|{DO})\s+
         (?:(?:{PRONOUN}|{DET})\b|{NAME}))
@@ -96,6 +98,14 @@ OWN_SUBJECT = re.compile(
     FLAGS,
 )
 OWN_NAME = re.compile(rf"(?:{IS})\s+{NAME}", FLAGS)
+# "Is OpenAPI in the default installation" asks where something is. "Is cached in Redis" has no
+# subject: the word after "is" describes one.
+PLACED = re.compile(
+    rf"""(?:{IS})\s+(?!(?:\w+(?:ed|able|ible|ing|ly|ous|ive|ful)|a?sync|required|optional|valid|safe|true
+      |false|null|part|set|sent|built|shown|kept|open|new|not|also|only|still|then)\b)
+    [^\s,;?]+\s+(?:in|on|at|from|for)\b""",
+    FLAGS,
+)
 # After "what is the …" or "how do I …" the subject is already there, so another "is" can only
 # start a new question. After "which field is …" or "a field that is …" it might not.
 COMPLETE = re.compile(
@@ -108,6 +118,7 @@ COMPLETE = re.compile(
     FLAGS,
 )
 RELATIVE = re.compile(r"\s(?:that|which|who)\s", re.IGNORECASE)
+SUBORDINATE = re.compile(r"\s(?:if|when|while|where|because|unless)\s", re.IGNORECASE)
 ASKS = re.compile(
     rf"""\W*(?:(?:which|what|who|why|how|(?:what|who|how|where|when)s|{IS}|{DO})\b
       |(?:when|where)\s+(?:{IS}|{DO})\b)""",
@@ -150,6 +161,29 @@ NEXT_ACTION = re.compile(
     (?:,?\s+and|;)\s+(?:(?:also|then|\w+ly)\s+)*(?={ACTION})
   | ,\s+(?:then\s+)?(?={ACTION}[^?;]*\sand\s+(?:(?:also|then)\s+)*{ACTION})
     """,
+    FLAGS,
+)
+# "Does fastapi enable OpenAPI" has a subject before its verb. "Can run background tasks" and
+# "does not buffer" have none. Capital letters don't matter here.
+PREDICATE = rf"""(?:{VERBS}|accept|affect|apply|be|block|cache|call|change|close|exist|expect|expose
+  |follow|happen|have|inherit|keep|know|let|load|matter|mean|need|read|respect|run|save|show|start
+  |stop|store|stream|support|take|use|work|write)\b"""
+NO_NAME = rf"(?:{DET}|{PRONOUN}|not|also|then|only|still|even|either|always|never|be|have|\w+ly)\b"
+OWN_VERB = re.compile(
+    rf"""(?:{DO})\s+(?!{NO_NAME})
+    (?:(?!(?:and|or|in|on|at|by|for|from|to|with|of|as)\b)[\w\ufffc.-]+\s+){{1,3}}?{PREDICATE}""",
+    FLAGS,
+)
+# After a complete question, any two words will do: "does nginx buffer it".
+OWN_WORDS = re.compile(rf"(?:{DO})\s+(?!{NO_NAME})[\w\ufffc.-]+\s+\S", FLAGS)
+VERB_FIRST = re.compile(rf"(?:{DO})\s+(?:{PREDICATE}|\w+ing\s+work\b)", FLAGS)
+# "What if I use a proxy, is OpenAPI on" needs its first half. "…, do you know?" and "…, is that
+# possible?" ask nothing new.
+CONDITION = re.compile(r"\W*(?:what|how\s+about|what\s+about)\s+(?:if|when)\b", re.IGNORECASE)
+TAG = re.compile(
+    r"""(?:can|could|do|would|will)\s+(?:you|we|i)\s+(?:please\s+)?(?:know|tell|explain|help|say|show)\b
+      | (?:is|are|was|does|do|did|can|will|would|should)\s+(?:it|that|this|they|i|we|you)
+        (?:\s+(?:possible|ok|okay|right|correct|true|allowed|matter))?\W*$""",
     FLAGS,
 )
 BARE_VERBS = re.compile(r"\w+(?:\s*,\s*\w+)*")
@@ -270,13 +304,32 @@ def mask(question):
 
 def new_subject(piece, rest, comma):
     """Decide whether "… and is …" starts a new question. None means that nobody can tell."""
+    complete = COMPLETE.search(piece) and not RELATIVE.search(piece)
+    if re.match(rf"(?:{DO})\s", rest, re.IGNORECASE):
+        if complete and not SUBORDINATE.search(piece):
+            return bool(OWN_WORDS.match(rest))
+        if not OWN_VERB.match(rest):
+            return False
+        # "Which class is async and can run …" goes on describing the class.
+        return False if VERB_FIRST.match(rest) else None
     if not OWN_SUBJECT.match(rest):
-        return False
-    if COMPLETE.search(piece) and not RELATIVE.search(piece):
+        if not PLACED.match(rest):
+            return False
+        return True if complete else (None if OWN_NAME.match(rest) else False)
+    if complete:
         return True
     if not OWN_NAME.match(rest):
         return False
     return True if comma or not re.search(rf"\b(?:{IS})\b", piece, re.IGNORECASE) else None
+
+
+def after_comma(piece, rest):
+    """Decide whether "…, is …" starts a new question. A lead-in needs what follows it."""
+    if not ASKS.match(piece) or CONDITION.match(piece) or TAG.match(rest):
+        return False
+    if re.match(CLAUSE, rest, FLAGS):
+        return True
+    return new_subject(piece, rest, True)
 
 
 def after_asking(piece, rest):
@@ -299,19 +352,24 @@ def sections(text):
         return [(0, len(text))]
     ends = [mark.start() for mark in marks[1:]] + [len(text)]
     items = [(mark.end(), end) for mark, end in zip(marks, ends, strict=True)]
-    # Text after the last item is not part of it.
+    # An item goes on in the next line, like any other text. If it asks something itself, then
+    # the usual rules find the next question. If not ("upload a file"), a question ends the item.
     start, end = items[-1]
-    after = text.find("\n", start, end)
-    rest = (after, end) if after >= 0 and text[after:end].strip() else None
-    if rest:
-        items[-1] = (start, after)
+    rest = None
+    for line in re.finditer(r"\s*\n\s*(?:(?:and|or|but|also)\s+)*", text[start:end], re.IGNORECASE):
+        item, after = text[start : start + line.start()], text[start + line.end() : end]
+        if ASKED.search(item):
+            break
+        if INVERTED.match(after) and not UNFINISHED.search(item):
+            items[-1], rest = (start, start + line.start()), (start + line.end(), end)
+            break
     opening = text[: marks[0].start()].rstrip()
     if any(re.match(START, text[a:b].lstrip(), FLAGS) for a, b in items):
         own = ASKED.search(opening) and not opening.endswith(":")
         return [*([(0, len(opening))] if own else []), *items, *([rest] if rest else [])]
     shared = rf"(?:{DO})\s+(?:i|we|you)\W*$|\b(?:{IS}|{DO})\s+(?:these|the\s+following|each)\b"
-    if not rest and ASKED.search(opening) and re.search(shared, opening, FLAGS):
-        return items
+    if ASKED.search(opening) and re.search(shared, opening, FLAGS):
+        return [*items, *([rest] if rest else [])]
     return [(0, len(text))]
 
 
@@ -338,8 +396,13 @@ def _clauses(text, unsure):
         # "How do I title and describe a route" has one object for both verbs.
         if match["command"] is not None and not has_object(piece):
             continue
-        if match["subject"] is not None:
-            new = new_subject(piece, text[match.end() :], match["comma"])
+        if match["subject"] is not None or match["bare"]:
+            rest = text[match.end() :]
+            new = (
+                after_comma(piece, rest)
+                if match["bare"]
+                else new_subject(piece, rest, match["comma"])
+            )
             if new is None and unsure is not None:
                 unsure.append(match.start())
             if not new:

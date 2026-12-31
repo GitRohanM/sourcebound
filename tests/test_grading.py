@@ -956,11 +956,25 @@ PAIRS = {
 }
 # No frozen page says whether OpenAPI is on by default, so only this invented passage does.
 INVENTED = "Invented for a test. OpenAPI is enabled by default."
-for pair, joint in (("with-comma", ", and "), ("without-comma", " and ")):
+for pair, asked in (
+    ("with-comma", "What is the Swagger UI URL, and is OpenAPI enabled by default?"),
+    ("without-comma", "What is the Swagger UI URL and is OpenAPI enabled by default?"),
+    ("comma-only", "What is the Swagger UI URL, is OpenAPI enabled by default?"),
+    ("wrapped", "1. What is the Swagger UI URL?\n2. Is OpenAPI enabled by\n   default?"),
+):
     PAIRS[pair] = (
-        f"What is the Swagger UI URL{joint}is OpenAPI enabled by default?",
+        asked,
         ("the Swagger UI URL", "first-steps", "interactive-api-docs", "http://127.0.0.1:8000/docs"),
-        ("OpenAPI enabled by default", "first-steps", "invented", INVENTED),
+        ("OpenAPI enabled by", "first-steps", "invented", INVENTED),
+    )
+for pair, asked, topic in (
+    ("lowercase", "and does fastapi enable OpenAPI by default?", "enable OpenAPI by default"),
+    ("place", "and is OpenAPI in the default installation?", "OpenAPI in the default installation"),
+):
+    PAIRS[pair] = (
+        f"What is the Swagger UI URL {asked}",
+        PAIRS["with-comma"][1],
+        (topic, "first-steps", "invented", INVENTED),
     )
 
 
@@ -1265,7 +1279,7 @@ def test_compound_coverage_declines_when_the_real_pages_say_nothing(library, cap
     unsupported = lambda g: [g[0], {**g[1], "evidence": []}]
     events, log, _ = ask_pair("without-comma", library, caplog, unsupported)
     assert (log["outcome"], log["usage"]["calls"]) == ("abstained", 2)
-    assert "OpenAPI enabled by default" in events[-1].message
+    assert "OpenAPI enabled by" in events[-1].message
 
 
 def test_compound_coverage_an_ambiguous_question_costs_nothing(passages, caplog):
