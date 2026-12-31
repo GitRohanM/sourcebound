@@ -4,6 +4,7 @@ import pytest
 
 from apps.api.requests import MAX_REQUESTS, split_requests, unclear
 from apps.api.starters import STARTERS
+from evals.dataset import load_development
 
 
 def parts(question):
@@ -37,6 +38,29 @@ def test_punctuation_does_not_change_the_requests(joint):
         ("What is stored and where is it kept?", "where is it kept?"),
         ("What does Depends do, and how do I cache it?", "how do I cache it?"),
         ("What does Depends do and does it cache results?", "does it cache results?"),
+        # A named subject
+        ("Which class streams? Is RequestError used here?", "Is RequestError used here?"),
+        ("Which class streams? is streaming buffered?", "is streaming buffered?"),
+        ("Which class streams; is `X` used here?", "is `X` used here?"),
+        ("Which class streams and is `X` used here?", "is `X` used here?"),
+        ("Which class streams? And the error class?", "the error class?"),
+        ("What is `x`? In the tutorial, how do I set it?", "In the tutorial, how do I set it?"),
+        ("Which class streams, how do I use it?", "how do I use it?"),
+        # Another command
+        ("Which class streams and explain the error.", "explain the error."),
+        ("Which class streams, and please show me the error.", "please show me the error."),
+        ("Explain streaming\nand describe the errors.", "describe the errors."),
+        # Another action
+        ("How do I copy a stored model and convert it to JSON?", "convert it to JSON?"),
+        ("HOW DO I COPY A MODEL AND CONVERT THE RESULT?", "CONVERT THE RESULT?"),
+        ("How can I require an ID and\ndeclare a query?", "declare a query?"),
+        ("How do I check a body; cache the result?", "cache the result?"),
+        ("Explain how to read a file and then close it.", "close it."),
+        (
+            "How do I read r\u00e9sum\u00e9 text and convert the \U0001f680?",
+            "convert the \U0001f680?",
+        ),
+        ("How do I copy the model and copy the file?", "copy the file?"),
     ],
 )
 def test_explicit_second_requests_are_found(question, second):
@@ -44,11 +68,30 @@ def test_explicit_second_requests_are_found(question, second):
 
 
 @pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("What are the URLs for the docs and the schema?", ["the docs", "the schema?"]),
+        ("What are the urls for swagger ui and the schema?", ["swagger ui", "the schema?"]),
+        ("What are the defaults for `a and b` and `c`?", ["`a and b`", "`c`?"]),
+        (
+            "List the URLs for the docs, the schema, and ReDoc.",
+            ["the docs", "the schema", "ReDoc."],
+        ),
+        (
+            "How do I copy a model, convert it to JSON, and return it?",
+            ["How do I copy a model", "convert it to JSON", "return it?"],
+        ),
+    ],
+)
+def test_targets_and_actions_keep_their_own_words(question, expected):
+    assert parts(question) == expected
+
+
+@pytest.mark.parametrize(
     "question",
     [
         # One request with a list, or two question words
         "What status and detail does the missing item produce?",
-        "How do I copy a stored model and convert it to JSON?",
         "How and why does the dependency run once?",
         "Which headers can and should I send?",
         # Words that continue the same request
@@ -57,6 +100,24 @@ def test_explicit_second_requests_are_found(question, second):
         "What happens on a timeout and when the client disconnects?",
         "When both models exist, which one wins?",
         "I use Depends. How do I disable caching?",
+        "How do I create, read, and update the model?",
+        "How do I read and write files?",
+        "How do I limit read and write timeouts?",
+        "How do I share state between requests and across the app?",
+        "How do I set the status code and headers the client sees?",
+        "How do I log the request and data it contains?",
+        "How do I title and describe a route?",
+        "How can I change some fields and leave the rest untouched?",
+        "How do I declare a path parameter and a query parameter?",
+        "Which arguments name and describe a tag?",
+        "Which field is required and is Optional by default?",
+        "What are the names of the request and response models?",
+        "What are the types of errors the client and the server raise?",
+        "What are the rules for traffic between the client and the server?",
+        "If I install two layers, how does it order them?",
+        "How do I set the header, which is required?",
+        "How do I set the header, which FastAPI adds by default?",
+        "Which class streams events? Thanks!",
         # Code
         "What does `a; how do I b` print?",
         "What does `x and which y` do?",
@@ -68,12 +129,19 @@ def test_one_request_stays_whole(question):
     assert unclear(question) is None
 
 
-def test_starters_are_clear():
-    assert not any(unclear(question) for question in STARTERS.values())
-    assert len(split_requests(STARTERS["dev-06"])) == 2
+def test_known_questions_are_clear_and_split_only_where_two_things_are_asked():
+    questions = STARTERS | {case.id: case.question for case in load_development().cases}
+    assert len(questions) == 48
+    assert not any(unclear(question) for question in questions.values())
+    several = {key for key, question in questions.items() if len(split_requests(question)) > 1}
+    assert several == {"dev-05", "dev-06", "dev-07"} | {f"D{n}" for n in range(24, 36)}
+    assert all(len(split_requests(questions[key])) == 2 for key in several)
 
 
 def test_an_uncertain_split_asks_the_person():
+    # A second question, or a remark about the first one? Nobody can tell.
+    assert "own sentence" in unclear("Which class streams, which exception handles bad bodies?")
+    assert unclear("When both models exist, which one wins?") is None
     assert "backtick" in unclear("What does `Depends do, and how do I cache it?")
     assert unclear("What does `Depends do?") is None  # One request either way
     many = " and ".join(["what is a header"] * (MAX_REQUESTS + 1))

@@ -18,10 +18,14 @@ UNTRUSTED = re.compile(
 class Part(Strict):
     topic: PartName
     evidence: list[Span] = Field(max_length=5)
+    # The separate request this part belongs to, when the server found several.
+    request: int | None = None
 
 
 class Grade(Strict):
     parts: list[Part] = Field(min_length=1, max_length=8)
+    # Every request the answer has to cite. Empty when the question is a single request.
+    required: list[int] = Field(default_factory=list)
 
 
 class Draft(Strict):
@@ -76,11 +80,13 @@ def select(grade: Grade, rows: list[Passage], scope: Scope):
         selected.append(best)
         missing -= covers[best.id]
     kept = {p.id for p in selected}
-    trimmed = Grade(
-        parts=[
-            Part(topic=p.topic, evidence=[e for e in p.evidence if e.passage_id in kept])
-            for p in grade.parts
-        ]
+    trimmed = grade.model_copy(
+        update={
+            "parts": [
+                p.model_copy(update={"evidence": [e for e in p.evidence if e.passage_id in kept]})
+                for p in grade.parts
+            ]
+        }
     )
     return selected, trimmed
 
@@ -90,7 +96,7 @@ def merge_grades(old: Grade, update: Grade) -> Grade:
     if {p.topic for p in update.parts} != missing or len(update.parts) != len(missing):
         raise BadEvidence("Retry changed the requested parts")
     by_topic = {p.topic: p for p in update.parts}
-    return Grade(parts=[by_topic.get(p.topic, p) for p in old.parts])
+    return Grade(parts=[by_topic.get(p.topic, p) for p in old.parts], required=old.required)
 
 
 def timeout_excerpts(grade: Grade, rows: list[Passage], scope: Scope) -> list[Citation]:
@@ -111,8 +117,9 @@ def timeout_excerpts(grade: Grade, rows: list[Passage], scope: Scope) -> list[Ci
 
 def validate_answer(answer: Answer, grade: Grade, rows: list[Passage], scope: Scope):
     """Validate the entire answer before emitting even one combined-answer claim."""
-    indexed = [(part.topic, span) for part in grade.parts for span in part.evidence]
+    indexed = [(part, span) for part in grade.parts for span in part.evidence]
     covered = set()
+    requests = set()
     claims = []
     for draft in answer.claims:
         citations = []
@@ -121,11 +128,12 @@ def validate_answer(answer: Answer, grade: Grade, rows: list[Passage], scope: Sc
         for ref in dict.fromkeys(draft.references):
             if not 0 <= ref < len(indexed):
                 raise BadEvidence("Unknown evidence")
-            topic, span = indexed[ref]
+            part, span = indexed[ref]
             validate_span(span, rows, scope)
-            covered.add(topic)
+            covered.add(part.topic)
+            requests.add(part.request)
             citations.append(Citation(id=f"c{ref + 1}", **span.model_dump()))
         claims.append((draft.text, citations))
-    if covered != {p.topic for p in grade.parts}:
+    if covered != {p.topic for p in grade.parts} or not requests.issuperset(grade.required):
         raise BadEvidence("Incomplete answer")
     return claims
