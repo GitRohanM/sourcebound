@@ -318,3 +318,105 @@ def test_route_context_punctuation_alone_asks_for_words(question):
 )
 def test_route_context_symbols_and_code_are_not_empty(question):
     assert unclear(question) is None and len(split_requests(question)) == 1
+
+
+@pytest.mark.parametrize(
+    "joint",
+    [
+        "\n",
+        "\n\n",
+        "\r\n",
+        ". ",
+        "! ",
+        " & ",
+        " + ",
+        " plus ",
+        " / ",
+        " as well as ",
+        " - ",
+        " -- ",
+        "?",
+        "?\n- ",
+    ],
+)
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("What is Depends", "What is yield"),
+        ("How do I add CORS", "How do I add middleware?"),
+        ("Explain Depends", "Explain yield."),
+        ("In FastAPI, what is Depends", "Can I cache it?"),
+        ("Whats a dependency", "Whats a sub-dependency?"),
+    ],
+)
+def test_separators_never_hide_a_question(first, second, joint):
+    found = [part.rstrip("?.!") for part in parts(first + joint + second)]
+    assert found == [first, second.rstrip("?.!")]
+    assert unclear(first + joint + second) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("1. What is Depends 2. What is yield", ["What is Depends", "What is yield"]),
+        ("1) What is Depends\n2) What is yield", ["What is Depends", "What is yield"]),
+        ("- What is Depends\n- What is yield", ["What is Depends", "What is yield"]),
+        ("Two things:\n* What is Depends\n* Explain yield", ["What is Depends", "Explain yield"]),
+        # The opening belongs to every item, like the subject of a plural question.
+        ("How do I:\n- upload a file\n- set a header", ["upload a file", "set a header"]),
+        ("What do these do?\n1. Depends\n2. yield", ["Depends", "yield"]),
+        (
+            "What is `a`?\n- What is `b`?\n- What is `c`?",
+            ["What is `a`?", "What is `b`?", "What is `c`?"],
+        ),
+        ("Whats a model and whats a schema?", ["Whats a model", "whats a schema?"]),
+        (
+            "What's the URL and is OpenAPI on by default?",
+            ["What's the URL", "is OpenAPI on by default?"],
+        ),
+        (
+            "How do I upload a file, set a header, and return JSON?",
+            ["How do I upload a file", "set a header", "return JSON?"],
+        ),
+        # The app's own advice for a question that can be read both ways
+        (
+            "Which setting is required. Is OpenAPI enabled by default.",
+            ["Which setting is required.", "Is OpenAPI enabled by default."],
+        ),
+    ],
+)
+def test_separators_in_lists_keep_each_item(question, expected):
+    assert parts(question) == expected
+    assert unclear(question) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # Background, then one question
+        "I use Depends. How do I disable caching?",
+        "My upload fails\nHow do I fix it?",
+        "My upload fails with 422. Why?",
+        "I have a model. It has a field. How do I hide it?",
+        "I have:\n- a model\n- a route\nHow do I connect them?",
+        "How do I send this body:\n- name\n- price",
+        "I read the docs. What is Depends. It confuses me.",
+        "Hi. What is Depends?",
+        # A sentence that only wraps onto the next line
+        "Can you tell me\nhow to upload a file?",
+        "What happens\nwhen the client disconnects?",
+        "How do I upload a file\nin the background?",
+        "What does the page say about\nhow requests are validated?",
+        # Not separators
+        "How & why does it run once in FastAPI?",
+        "What is the limit, e.g. is 1 GB fine?",
+        "What does Python 3.12. mean here?",
+        "How do I set read/write timeouts?",
+        "How do I annotate arguments and return types?",
+        "What does `a / how do I` print?",
+        "Explain ```\n- what is a\n- what is b\n``` line by line",
+    ],
+)
+def test_separators_leave_one_question_whole(question):
+    assert parts(question) == [question]
+    assert unclear(question) is None
