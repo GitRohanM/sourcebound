@@ -20,6 +20,14 @@ export type Data = {
   };
 };
 export const regions = ["final", "recorded", "search", "second"] as const;
+
+// Each section is always present. Only a measured recovery rate gets a score link.
+export function scoreTargets(report: Data["report"]) {
+  const declined = report.variants.B.scores?.false_refusals?.count ?? 0;
+  const measured = declined > 0 && report.comparisons.B_to_C.recovered !== null;
+  return regions.filter(name => name !== "second" || measured).map(name => "#" + name + "-title");
+}
+
 type Region = (typeof regions)[number];
 // Plain text, read by element ID or link target. A missing row or region is an empty string.
 export type Seen = { home: string; about: string } & Record<"rows" | "headings" | "sections", Record<Region, string>>;

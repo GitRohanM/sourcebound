@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 import pytest
 import test_final
-from test_recording import Model, Search, attempt, folders, material, saved  # noqa: F401
+from test_recording import Model, Search, attempt, everything, folders, material, saved  # noqa: F401
 
 from apps.api.providers import ProviderLimit, Settings
 from evals import final, recording, writer
@@ -322,9 +322,57 @@ def test_writer_lock_covers_the_sealed_test_too(sealed, material, monkeypatch, f
     assert asked == ["H01"]
 
 
-def test_writer_lock_comes_before_the_first_embedding(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", [[], ["--final"]])
+def test_zero_budget_never_reaches_setup(mode, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["live_session", *mode, "--max-calls", "0"])
+    monkeypatch.setattr(live_session, "load_development", lambda: pytest.fail("Too early"))
+    with pytest.raises(SystemExit) as stopped:
+        live_session.main()
+    assert stopped.value.code == 2 and "between 3 and 60" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="between 3 and 60"):
+        live_session.session("", print, bool, max_calls=0)
+
+
+@pytest.mark.parametrize("private", [False, True], ids=["recording", "final"])
+def test_disputes_stop_before_loading_vectors_or_writing_scores(
+    private,
+    sealed,
+    material,  # noqa: F811
+    folders,  # noqa: F811
+    monkeypatch,
+):
+    dev, _ = material
+    monkeypatch.setattr(live_session, "RUNS", recording.RUNS)
+    monkeypatch.setattr(live_session, "BUNDLE", folders / "missing.gz")
+    for name in ("load_saved", "database", "save"):
+        monkeypatch.setattr(live_session, name, lambda *_: pytest.fail("Too early"))
+    if private:
+        test_final.approve(sealed, material)
+        final.open_test(sealed, dev)
+        monkeypatch.setattr(final, "open_sealed", lambda *_: sealed)
+        conflict = sealed.folder / "H01.conflict"
+    else:
+        _, folder = recording.open_run(dev)
+        conflict = folder / "D01.conflict"
+    conflict.touch()
+    before = everything(folders)
+    with pytest.raises(Uncertain, match="disagree"):
+        live_session.session("", print, bool, max_calls=3, private=folders if private else None)
+    assert everything(folders) == before
+
+
+def test_missing_vectors_never_trigger_embedding_or_create_a_run(folders, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(live_session, "RUNS", recording.RUNS)
+    monkeypatch.setattr(live_session, "BUNDLE", folders / "missing.gz")
+    monkeypatch.setattr(live_session, "database", lambda: pytest.fail("Too early"))
+    with pytest.raises(ValueError, match="Restore fixtures"):
+        live_session.session("", print, bool, max_calls=3)
+    assert not list(recording.RUNS.glob("*/run.json"))
+
+
+def test_writer_lock_comes_before_loading_vectors(tmp_path, monkeypatch):
     monkeypatch.setattr(live_session, "RUNS", tmp_path)
-    for name in ("load_development", "embed", "database"):
+    for name in ("load_development", "load_saved", "database"):
         monkeypatch.setattr(live_session, name, lambda *_: pytest.fail("Too early"))
     held, go = threading.Event(), threading.Event()
 
@@ -464,7 +512,7 @@ def test_writer_owner_runs_the_whole_live_script(
     monkeypatch.setattr(recording.asyncio, "sleep", lambda _seconds: sleep(0))
     for name, stand_in in {
         "RUNS": recording.RUNS,
-        "BUNDLE": folders,
+        "BUNDLE": folders / "held-vectors.gz",
         "database": database,
         "connect": connect,
         "load_saved": lambda *_: None,
@@ -474,6 +522,7 @@ def test_writer_owner_runs_the_whole_live_script(
         "score": lambda *_: {"methods": {}},
     }.items():
         monkeypatch.setattr(live_session, name, stand_in)
+    live_session.BUNDLE.touch()
     monkeypatch.setattr(final, "open_sealed", lambda *_: sealed)
     if not private:
         monkeypatch.setattr(live_session, "score", lambda *_: {"methods": {}})

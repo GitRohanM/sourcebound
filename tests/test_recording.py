@@ -279,12 +279,12 @@ def test_an_interrupted_question_is_never_asked_again_silently(
     def stop(*args):
         raise OSError("private")
 
-    def checkpoint(path, run, case, scope, raw=None):
+    def checkpoint(path, run, case, scope, raw=None, *, reason=None):
         if case.id == "D05" and raw is not None:
             if moment == "check":
-                real_checkpoint(path, run, case, scope, raw)
+                real_checkpoint(path, run, case, scope, raw, reason=reason)
             stop()
-        return real_checkpoint(path, run, case, scope, raw)
+        return real_checkpoint(path, run, case, scope, raw, reason=reason)
 
     class Watched(Model):
         async def search(self, case):
@@ -656,6 +656,10 @@ DISPUTES = {
         "missing or wrong reason",
     ),
     "missing reason": (lambda f: (f / "failures.json").unlink(), "missing or wrong reason"),
+    "different detail": (
+        lambda f: change_reason(f, lambda d: {"D11": {**d["D11"], "error_types": ["Other"]}}),
+        "missing or wrong reason",
+    ),
     "no code": (lambda f: change_reason(f, lambda d: {"D11": {}}), "missing or wrong reason"),
     "wrong stage": (
         lambda f: change_reason(

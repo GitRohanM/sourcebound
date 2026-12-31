@@ -579,6 +579,19 @@ URL = "What is the Swagger UI URL"
         (f"{URL} and is OpenAPI enabled by default?", [URL, "is OpenAPI enabled by default?"]),
         (f"{URL}, and is OpenAPI enabled by default?", [URL, "is OpenAPI enabled by default?"]),
         (f"{URL}, is it public?", [URL, "is it public?"]),
+        (f"{URL}?is OpenAPI enabled?", [f"{URL}?", "is OpenAPI enabled?"]),
+        (
+            f"{URL}, can you show me how to disable OpenAPI?",
+            [URL, "can you show me how to disable OpenAPI?"],
+        ),
+        (
+            f"{URL}, could you explain how to disable the docs?",
+            [URL, "could you explain how to disable the docs?"],
+        ),
+        (
+            "Which URL serves the docs and is authentication required?",
+            ["Which URL serves the docs", "is authentication required?"],
+        ),
         (f"{URL}, does fastapi set it?", [URL, "does fastapi set it?"]),
         ("How do I add CORS, are cookies allowed?", ["How do I add CORS", "are cookies allowed?"]),
         # Capital letters don't decide.
@@ -660,6 +673,10 @@ def test_boundary_cases_keep_the_opening_with_a_wrapped_list():
         "What happens if a route is async and does blocking work?",
         "How do I write tests that call the app and can run in parallel?",
         "How do I upload a file, is it possible?",
+        "Which URL serves the docs, do you know?",
+        "Which URL serves the docs, could you tell me please?",
+        "Which field is public and is also required?",
+        "Which field is public and is usually enabled?",
     ],
 )
 def test_boundary_cases_leave_one_question_whole(question):
@@ -672,6 +689,7 @@ def test_boundary_cases_leave_one_question_whole(question):
     [
         "Which class streams events and does fastapi enable OpenAPI?",
         "Which setting is required and is OpenAPI in the default installation?",
+        "Which setting is required and is authentication enabled?",
     ],
 )
 def test_boundary_cases_ask_when_both_readings_fit(question):
@@ -682,6 +700,11 @@ def test_boundary_cases_ask_when_both_readings_fit(question):
     "question",
     [
         "What is GET?",
+        "GET?",
+        "PUT",
+        "WHAT IS GET?",
+        "WHAT DOES PUT DO?",
+        "HOW DO I USE GET?",
         "What does PUT do?",
         "How do I use GET?",
         "What is `GET`?",
@@ -712,6 +735,9 @@ def test_technical_subject_stands_alone(question):
         "What does it get?",
         "HOW DO I GET IT?",
         "WHAT DO I GET?",
+        "WHERE DO I PUT IT?",
+        "WHERE DO WE PUT THIS?",
+        "HOW DO I GET ONE?",
         "Can I use one with FastAPI?",
         "Can I use one in production?",
         "Can I use one of them with FastAPI?",
@@ -737,6 +763,11 @@ def test_technical_subject_that_is_missing_makes_a_follow_up(question):
         "How do I:\n- ;\n- upload a file",
         "- What is yield?\n- ,\n- What is Depends?",
         "1. ;",
+        "1. What is the Swagger UI URL?\n2.",
+        "- What is the Swagger UI URL?\n- ",
+        "* What is the Swagger UI URL?\r\n  *",
+        "1)\n2) What is yield?",
+        "How do I:\n- upload a file\n-\n- save it",
     ],
 )
 def test_empty_items_need_words(question):

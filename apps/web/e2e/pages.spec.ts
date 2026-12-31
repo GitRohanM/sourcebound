@@ -8,7 +8,7 @@ import final from "../../../evals/data/final.json" with { type: "json" };
 import app from "../../../evals/data/evaluation.json" with { type: "json" };
 import attribution from "../../../evals/data/attribution.json" with { type: "json" };
 import semantic from "../../../evals/data/semantic.json" with { type: "json" };
-import { discrepancies, regions, type Seen } from "./claims.ts";
+import { discrepancies, regions, scoreTargets, type Seen } from "./claims.ts";
 
 const api = "http://127.0.0.1:8198";
 const docs = { revision: manifest.revision, documents: manifest.documents.map(({ headings, ...rest }) => rest) };
@@ -224,21 +224,22 @@ test("benchmarks explain themselves without JavaScript", async ({ browser, baseU
   await expect(message).toBeVisible();
   await expect(message).toHaveText("The charts need JavaScript. You can also download the numbers.");
   await expect(message.locator("a")).toHaveAttribute("href", "/benchmarks/development.json");
-  expect(await followScores(page)).toBe(4);
+  await followScores(page);
   await context.close();
 });
 
 /** Follow every score link. Each one has to lead to one heading, on screen, with text below it. */
 async function followScores(page: Page) {
-  const links = await page.locator("#tests-title ~ ul h3 a").all();
-  for (const link of links) {
+  const links = page.locator("#tests-title ~ ul h3 a");
+  const hrefs = await links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
+  expect(hrefs.sort()).toEqual(scoreTargets(report).sort());
+  for (const link of await links.all()) {
     const target = page.locator((await link.getAttribute("href"))!);
     await expect(target).toHaveCount(1);
     await link.click();
     await expect(target).toBeInViewport();
     expect((await target.locator("xpath=..").innerText()).length).toBeGreaterThan(300);
   }
-  return links.length;
 }
 
 const reports: [string, (route: Route, wait: Promise<void>) => Promise<void>, boolean][] = [
@@ -247,6 +248,11 @@ const reports: [string, (route: Route, wait: Promise<void>) => Promise<void>, bo
   ["is not JSON", route => route.fulfill({ contentType: "application/json", body: "{" }), false],
   ["breaks its own rules", route => route.fulfill({ json: { ...report, cases: 10 } }), false],
   ["describes another run", route => route.fulfill({ json: { ...report, run: { ...report.run, id: "f".repeat(32) } } }), false],
+  ["changes measurements for the same run", route => {
+    const stale = structuredClone(report);
+    stale.variants.C.retries = stale.variants.C.retries === 0 ? 1 : 0;
+    return route.fulfill({ json: stale });
+  }, false],
   ["arrives late", async (route, wait) => { await wait; await route.continue(); }, true],
 ];
 for (const [state, answer, works] of reports) {
@@ -261,7 +267,10 @@ for (const [state, answer, works] of reports) {
     await target.evaluate(node => { (node as HTMLElement).dataset.kept = "yes"; });
     if (works) {
       await expect(page.getByText("Loading saved measurements")).toBeVisible();
-      expect(await followScores(page)).toBe(4);
+      await followScores(page);
+      // The last score link may be Search when no recovery rate was measured.
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeInViewport();
       release();
       await expect(page.locator(".pair-stats")).toBeVisible();
       await expect(target).toBeInViewport();
@@ -271,7 +280,7 @@ for (const [state, answer, works] of reports) {
       await expect(page.getByRole("link", { name: "Download report" })).toBeVisible();
     }
     await expect(page.locator(".recharts-bar").first()).toBeAttached();
-    expect(await followScores(page)).toBe(4);
+    await followScores(page);
     await expect(target).toHaveAttribute("data-kept", "yes");
     const ids = await page.locator("[id]").evaluateAll(nodes => nodes.map(node => node.id));
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);

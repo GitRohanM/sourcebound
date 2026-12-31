@@ -17,8 +17,8 @@ from evals.__main__ import save
 from evals.compare.runs import RECORDED, RUNS
 from evals.dataset import DATA, REVISION, approved, load_development
 from evals.frozen import read_pages
-from evals.recording import board, open_run, record
-from evals.semantic import BUNDLE, SCORES, embed, load_saved, score
+from evals.recording import board, check_recording, open_run, record
+from evals.semantic import BUNDLE, SCORES, load_saved, score
 from evals.writer import writing
 from ingestion.store import connect, publish, stage
 from scripts.key_window import run_with_key
@@ -52,8 +52,13 @@ def environment(**values):
                 os.environ[name] = value
 
 
+def check_limit(max_calls):
+    if not 3 <= max_calls <= 60:
+        raise ValueError("Choose between 3 and 60 calls")
+
+
 def session(key, tell, stopped, *, max_calls, private=None):
-    # Before the first embedding, database or run, so a second session can't send anything.
+    check_limit(max_calls)
     with writing(RUNS) as lock:
         return _session(lock, key, tell, stopped, max_calls=max_calls, private=private)
 
@@ -61,10 +66,16 @@ def session(key, tell, stopped, *, max_calls, private=None):
 def _session(lock, key, tell, stopped, *, max_calls, private=None):
     dev, pages = load_development(), read_pages()
     dev.verify(pages)
-    if not BUNDLE.exists():
-        print("Embedding the pages and questions with Gemini", flush=True)
-        with environment(GEMINI_API_KEY=key):
-            embed(dev, pages)
+    # Check a resumed session under the writer lock, before any setup or score writes.
+    if private:
+        sealed = final.open_sealed(dev, pages, private)
+        final.check_ready(sealed, dev)
+        if sealed.started:
+            final.results(sealed, pages, complete=False)
+    else:
+        check_recording(dev, pages)
+    if not BUNDLE.is_file():
+        raise ValueError("Restore fixtures/semantic-vectors.json.gz from Git. Nothing was sent")
     encoder = load_saved(dev, pages)
     print("Starting a temporary local database", flush=True)
     with database() as (owner, serving):
@@ -86,7 +97,6 @@ def _session(lock, key, tell, stopped, *, max_calls, private=None):
         )
         options = {"owner": lock, "max_calls": max_calls, "tell": tell, "stopped": stopped}
         if private:
-            sealed = final.open_sealed(dev, pages, private)
             asking = final.ask(cfg, sealed, dev, pages, **options)
         else:
             run, folder = open_run(dev, owner=lock)
@@ -109,9 +119,11 @@ def main():
     parser.add_argument("--private", type=Path, default=final.SEALED, help="Path to heldout.json")
     parser.add_argument("--max-calls", type=int, help="Most Gemini calls for answers")
     args = parser.parse_args()
-    max_calls = args.max_calls or (60 if args.final else 36)
-    if not 3 <= max_calls <= 60:
-        parser.error("Choose between 3 and 60 calls")
+    max_calls = (60 if args.final else 36) if args.max_calls is None else args.max_calls
+    try:
+        check_limit(max_calls)
+    except ValueError as exc:
+        parser.error(str(exc))
     dev = load_development()
     try:
         if args.final:

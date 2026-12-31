@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { benchmark } from "@/split";
 import Link from "next/link";
@@ -27,7 +28,9 @@ const sameApp = !score.commit && final.recording === score.run_id;
 
 const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 const methods = retrieval();
-const offline = developmentReport.parse(read("public/benchmarks/development.json"));
+const source = readFileSync("public/benchmarks/development.json");
+const offline = developmentReport.parse(JSON.parse(source.toString("utf8")));
+const integrity = "sha256-" + createHash("sha256").update(source).digest("base64");
 const rescued = recovery(offline, "B_to_C");
 // These two misses are explained in words, so the words have to match the saved scores.
 const saved = read("../../evals/data/semantic.json") as { methods: { hybrid: { missing_sections: object } } };
@@ -166,7 +169,7 @@ export default function Page() {
         also <a className="link" href="/benchmarks/development.json">download the numbers</a>.</p></div>
     </noscript>
     <Retrieval />
-    <Measurements run={run.id}>
+    <Measurements run={run.id} integrity={integrity}>
       <SecondSearch />
       <section>
         <h2>Search stays inside the pages you pick</h2>
