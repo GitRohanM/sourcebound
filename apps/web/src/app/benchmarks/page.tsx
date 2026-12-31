@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { benchmark } from "@/split";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Download } from "lucide-react";
 import { developmentReport, recovery, searchReviewer, semantic } from "@/lib/benchmark";
 import { finalScore, recordedScore } from "@/lib/examples";
-import { by } from "@/lib/wording";
+import { by, ms, ratio } from "@/lib/wording";
 import { Tested } from "@/components/tested";
-import Dashboard from "./dashboard";
+import { Chart, Comparison, Measurements, RawNumbers } from "./dashboard";
 
 export const metadata = { title: "Benchmarks" };
 
@@ -54,6 +54,10 @@ const tests = [
     limit: "Shows how the step behaves, not how good answers are." }] : [],
 ];
 
+const methodsByName = { vector: "Gemini only", lexical: "Keywords only", hybrid: "Both combined" };
+const { run } = offline;
+const scripted = run.config.generator === "extractive-v1";
+
 const population = <table>
   <caption>Development questions guided changes. Held-out questions stayed sealed until the final test.</caption>
   <thead><tr><th scope="col">Type</th><th scope="col">Development</th><th scope="col">Held out</th><th scope="col">Total</th></tr></thead>
@@ -62,6 +66,55 @@ const population = <table>
   <tfoot><tr><th scope="row">All questions</th><td>{benchmark.development}</td>
     <td>{benchmark.heldout}</td><td>{benchmark.total}</td></tr></tfoot>
 </table>;
+
+// Everything here comes from the saved files at build time, so it shows without JavaScript. The ledger
+// above links to both sections, and they have to exist before any chart does.
+function Retrieval() {
+  const found = (name: string) => methods.find(m => m.name === name)!.count;
+  return <section aria-labelledby="search-title">
+    <h2 id="search-title">{found("vector") > found("lexical") ? "Gemini search beat keywords" : "Gemini search didn’t beat keywords"}</h2>
+    <p>This test looks at whether the first eight results hold everything needed to answer each of 30 questions. Gemini search did
+      for {found("vector")}, keywords for {found("lexical")}. The app combines both and managed {found("hybrid")}.</p>
+    <p className="mt-3">{found("vector") > found("hybrid") ? "Combining them came out slightly behind Gemini alone. A gap this small could be chance, so the app still uses both: keywords catch exact names."
+      : "Combining them did at least as well as either one alone."}</p>
+    <Chart rows={methods.map(row => ({ ...row, name: methodsByName[row.name] }))}
+      labels={["Average share found", "Questions with everything found"]} percent />
+    <table><caption>Top eight results · 30 answerable development questions</caption>
+      <thead><tr><th scope="col">Search</th><th scope="col">Recall@8</th><th scope="col">Everything found</th></tr></thead>
+      <tbody>{methods.map(row => <tr key={row.name}>
+        <th scope="row">{methodsByName[row.name]}</th>
+        <td>{row.first.toFixed(1)}%</td><td>{ratio({ count: row.count, total: 30 })}</td></tr>)}</tbody>
+    </table>
+    {explained && <details><summary>The two questions the combined search missed</summary>
+      <p>Both need two sections, and only one made the first eight.</p>
+      <ul className="misses">
+        <li><strong>D24 asks for two web addresses.</strong> The missing section was second by meaning but only
+          thirteenth by keywords, so the combined list put it ninth.</li>
+        <li><strong>D30 asks for a number limit and a text pattern.</strong> The missing section was ninth by
+          meaning, and keywords didn’t find it at all.</li>
+      </ul>
+      <p>In an offline trial, counting meaning more than keywords fixed the first one and lost nothing. The app doesn’t
+        do that yet, because one question isn’t much to go on.</p>
+    </details>}
+  </section>;
+}
+
+function SecondSearch() {
+  return <section aria-labelledby="second-title">
+    <h2 id="second-title">{offline.decision.retry ? "When a second search helps" : "A second search didn’t help"}</h2>
+    <p>If the first search missed part of a question, the app could search once more for just that part.
+      It did so on {offline.variants.C.retries} of {offline.cases} questions and
+      changed {offline.comparisons.B_to_C.changed || "none"} of the results.{rescued && <> It
+      rescued {rescued.count || "none"} of the {rescued.total} questions the app had wrongly declined.</>} The median cost
+      was {ms(offline.comparisons.B_to_C.added_terminal_ms.p50)} per question
+      {offline.decision.retry ? "." : ", so it stays off."}</p>
+    {scripted && <p className="mt-3">This one was an offline test. Simple text matching stood in for Gemini, so it
+      shows how the step behaves, not how good Gemini’s answers are.</p>}
+    <p className="mt-3">A second search is not the same as asking Gemini again after a failed request. This test says
+      nothing about that.</p>
+    <Comparison />
+  </section>;
+}
 
 export default function Page() {
   return <div className="frame work reports">
@@ -107,13 +160,30 @@ export default function Page() {
       </dl>
       <Link className="link mt-4" href="/chat/">Read the answers <ArrowRight size={16} /></Link>
     </section>
-    <Dashboard methods={methods} population={population} explained={explained}>
+    <noscript>
+      <style>{".needs-script { display: none }"}</style>
+      <div className="notice"><p>The charts need JavaScript. You can
+        also <a className="link" href="/benchmarks/development.json">download the numbers</a>.</p></div>
+    </noscript>
+    <Retrieval />
+    <Measurements run={run.id}>
+      <SecondSearch />
       <section>
         <h2>Search stays inside the pages you pick</h2>
         <p>Across 120 test searches, nothing came back from a page outside the selection. To make sure the test
           would notice a leak, the page filter was removed on purpose. Question D31 then pulled in text from the
           wrong pages and the test failed, as it should. Every change to the code repeats both checks.</p>
       </section>
-    </Dashboard>
+      <section>
+        <h2>Methods and raw numbers</h2>
+        <details><summary>How the questions are split</summary>{population}</details>
+        <RawNumbers />
+        <p className="my-4 text-sm">{scripted ? "Offline test" : "Saved provider run"}{run.stage === "pilot" && " pilot"}
+          {" · "}{run.config.timing} connections · Docs snapshot <code>{run.config.corpus.slice(0, 12)}</code>
+          {" · "}Run <code>{run.id.slice(0, 12)}</code> · Commit <code>{run.commit.slice(0, 10)}</code>{run.dirty && " with local changes"}</p>
+        <a className="link" href="/benchmarks/development.json" download>
+          <Download size={16} /> Download report (JSON)</a>
+      </section>
+    </Measurements>
   </div>;
 }

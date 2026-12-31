@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import sample from "../../../fixtures/walkthrough.json" with { type: "json" };
 import manifest from "../../../fixtures/manifest.json" with { type: "json" };
 import report from "../public/benchmarks/development.json" with { type: "json" };
@@ -135,6 +135,84 @@ test("Back closes an open source and stays on the page", async ({ page }) => {
   await expect(page).toHaveURL(/\/sources\/$/);
 });
 
+test("Forward opens the same source again and leaves no hidden steps", async ({ page }) => {
+  await page.goto("/sources/");
+  await page.goto("/chat/");
+  await openScripted(page);
+  const trigger = page.getByRole("button", { name: /Open citation 2/ });
+  const panel = page.getByRole("dialog");
+  await trigger.click();
+  const title = await panel.getByRole("heading", { level: 2 }).innerText();
+  const quote = await panel.locator("mark").innerText();
+  const shut = async () => {
+    await expect(panel).toHaveCount(0);
+    await expect(page).toHaveURL(/\/chat\/$/);
+    await expect(trigger).toBeFocused();
+  };
+  for (const close of [() => page.goBack(), () => page.keyboard.press("Escape"),
+    () => page.getByRole("button", { name: "Close panel" }).click(),
+    // On a phone the panel covers the page, so there is nothing beside it to click.
+    () => test.info().project.name === "phone" ? page.goBack() : page.mouse.click(5, 5)]) {
+    await close();
+    await shut();
+    await page.goForward();
+    await expect(panel).toHaveCount(1);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(panel.locator("mark")).toHaveText(quote);
+    await expect(panel.locator("mark")).toBeInViewport();
+    await expect(panel.getByRole("button", { name: "Close panel" })).toBeFocused();
+  }
+  // Two close actions at once go back only one step.
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLElement>('[aria-label="Close panel"]')!;
+    button.click();
+    button.click();
+  });
+  await shut();
+  const state = await page.evaluate(() => JSON.stringify(history.state));
+  expect(state).not.toContain(quote.slice(0, 20));
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sources\/$/);
+});
+
+test("Forward tells repeated answers apart and never opens a source that is gone", async ({ page }) => {
+  await page.goto("/chat/");
+  await openScripted(page);
+  await page.getByRole("button", { name: "Replay question" }).click();
+  const turns = page.getByRole("article");
+  await expect(turns).toHaveCount(2);
+  const panel = page.getByRole("dialog");
+  // The same answer twice. Each panel returns to its own button.
+  for (const [turn, name] of [[turns.last(), "Open citation 1"], [turns.first(), "Open citation 1"], [turns.last(), "Open citation 2"]] as const) {
+    const trigger = turn.getByRole("button", { name });
+    await trigger.click();
+    await expect(panel).toHaveCount(1);
+    await page.goBack();
+    await page.goForward();
+    await expect(panel).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  // The home page shows another answer in the same place.
+  await page.goto("/");
+  await page.getByRole("button", { name: /Open citation/ }).first().click();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("tab", { name: "Declined" }).click();
+  await page.goForward();
+  await expect(page.getByText(/do not establish/)).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("tab", { name: "Answered" }).click();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("link", { name: "See how it was tested" }).click();
+  await expect(page.locator("h1")).toHaveText("Benchmarks");
+  await page.goBack();
+  await expect(page.locator("h1")).toContainText("Ask FastAPI");
+  await expect(panel).toHaveCount(0);
+});
+
 test("benchmarks explain themselves without JavaScript", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL: baseURL! });
   const page = await context.newPage();
@@ -146,7 +224,67 @@ test("benchmarks explain themselves without JavaScript", async ({ browser, baseU
   await expect(message).toBeVisible();
   await expect(message).toHaveText("The charts need JavaScript. You can also download the numbers.");
   await expect(message.locator("a")).toHaveAttribute("href", "/benchmarks/development.json");
+  expect(await followScores(page)).toBe(4);
   await context.close();
+});
+
+/** Follow every score link. Each one has to lead to one heading, on screen, with text below it. */
+async function followScores(page: Page) {
+  const links = await page.locator("#tests-title ~ ul h3 a").all();
+  for (const link of links) {
+    const target = page.locator((await link.getAttribute("href"))!);
+    await expect(target).toHaveCount(1);
+    await link.click();
+    await expect(target).toBeInViewport();
+    expect((await target.locator("xpath=..").innerText()).length).toBeGreaterThan(300);
+  }
+  return links.length;
+}
+
+const reports: [string, (route: Route, wait: Promise<void>) => Promise<void>, boolean][] = [
+  ["is missing", route => route.fulfill({ status: 404 }), false],
+  ["can't be reached", route => route.abort(), false],
+  ["is not JSON", route => route.fulfill({ contentType: "application/json", body: "{" }), false],
+  ["breaks its own rules", route => route.fulfill({ json: { ...report, cases: 10 } }), false],
+  ["describes another run", route => route.fulfill({ json: { ...report, run: { ...report.run, id: "f".repeat(32) } } }), false],
+  ["arrives late", async (route, wait) => { await wait; await route.continue(); }, true],
+];
+for (const [state, answer, works] of reports) {
+  test(`benchmark links work when the report ${state}`, async ({ page }) => {
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/benchmarks/development.json", route => answer(route, wait));
+    await page.goto("/benchmarks/#second-title");
+    const target = page.locator("#second-title");
+    await expect(target).toBeInViewport();
+    // Mark the heading, to notice if loading replaces it.
+    await target.evaluate(node => { (node as HTMLElement).dataset.kept = "yes"; });
+    if (works) {
+      await expect(page.getByText("Loading saved measurements")).toBeVisible();
+      expect(await followScores(page)).toBe(4);
+      release();
+      await expect(page.locator(".pair-stats")).toBeVisible();
+      await expect(target).toBeInViewport();
+    } else {
+      await expect(page.locator(".notice")).toHaveText(/interactive comparison isn’t available/);
+      await expect(page.locator(".pair-stats")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Download report" })).toBeVisible();
+    }
+    await expect(page.locator(".recharts-bar").first()).toBeAttached();
+    expect(await followScores(page)).toBe(4);
+    await expect(target).toHaveAttribute("data-kept", "yes");
+    const ids = await page.locator("[id]").evaluateAll(nodes => nodes.map(node => node.id));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+}
+
+test("a link straight to any score lands on it", async ({ page }) => {
+  for (const name of regions) {
+    await page.goto("/");
+    await page.goto(`/benchmarks/#${name}-title`, { waitUntil: "networkidle" });
+    await expect(page.locator(".recharts-bar").first()).toBeAttached();
+    await expect(page.locator(`#${name}-title`)).toBeInViewport();
+  }
 });
 
 test("every page describes the saved results and their reviewers truthfully", async ({ page }) => {
@@ -250,7 +388,7 @@ test("reports from a different revision are withheld", async ({ page }) => {
     json: { ...report, run: { ...report.run, config: { ...report.run.config, corpus: "0".repeat(64) } } },
   }));
   await page.goto("/benchmarks/");
-  await expect(page.getByRole("status")).toContainText("No valid development report");
+  await expect(page.getByRole("status")).toContainText("interactive comparison isn’t available");
   await expect(page.getByText(/Time to final event/)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Search stays inside the pages you pick" })).toBeVisible();
 });
@@ -545,10 +683,17 @@ test("beta timeout opens verified source quotes without generating an answer", {
   await expect(page.getByText(/Retrieved excerpt/)).toHaveCount(0);
   await button("See quote in context · Handling Errors").click();
   await expect(page.locator("mark")).toContainText("RequestValidationError");
+  await page.goBack();
+  await expect(page.locator("mark")).toHaveCount(0);
+  await page.goForward();
+  await expect(page.locator("mark")).toContainText("RequestValidationError");
   await page.keyboard.press("Escape");
   await expect(button("Helpful")).toHaveCount(0);
   await button("Clear chat and switch to Replay").click();
   await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/chat\/$/);
   await expect(page.getByText("Source quotes only")).toHaveCount(0);
   expect(questions).toHaveLength(1);
   expect(votes).toHaveLength(0);

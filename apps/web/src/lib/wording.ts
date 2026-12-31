@@ -85,3 +85,7 @@ export function recordedWords(result: Recorded, historical: boolean, search: Rev
       : labels === "mixed" ? "A person checked some of the expected answers for this test and an AI checked the rest." : "",
   };
 }
+
+export const ms = (value: number | null) => value === null ? "—" : value.toFixed(1) + " ms";
+export const ratio = (f?: { count: number; total: number } | null) => f?.total
+  ? (100 * f.count / f.total).toFixed(1) + "% (" + f.count + "/" + f.total + ")" : "—";

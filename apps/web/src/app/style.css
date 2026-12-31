@@ -206,6 +206,8 @@ mark { background: #ffdc90; color: var(--ink); }
 .pair-stats dd { margin-top: .15rem; color: var(--brand); text-align: left; font: 600 1.35rem var(--serif); }
 @media (max-width: 48rem) { .pair-stats { grid-template-columns: 1fr 1fr; } }
 .chart { margin-block: 1.8rem; }
+/* As tall as the chart that replaces it: one line of labels and the plot. */
+.chart-wait { height: calc(1.25rem + 215px); }
 .chart span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-right: .35rem; background: var(--brand); }
 .chart span + span::before { background: var(--orange); }
 .prose.frame { max-width: 45rem; }
