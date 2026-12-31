@@ -15,7 +15,7 @@ from ingestion.corpus import ROOT, digest
 from . import attribution
 from .attribution import checked_by
 from .compare.report import Commit, Run, RunID
-from .compare.runs import checkpoint, git, inputs, load, new_run, read_run, review, write
+from .compare.runs import RUNS, checkpoint, git, inputs, load, new_run, read_run, review, write
 from .dataset import (
     DATA,
     Dataset,
@@ -43,6 +43,7 @@ from .recording import (
     write_page,
 )
 from .review import private_set, save_reviews
+from .writer import writing
 
 SEALED = ROOT.parent / "sourcebound-private/heldout.json"
 RESULT = DATA / "final.json"
@@ -241,6 +242,11 @@ def check_ready(sealed, dev):
 
 
 def open_test(sealed, dev):
+    with writing(RUNS):
+        return _open_test(sealed, dev)
+
+
+def _open_test(sealed, dev):
     config, cases = check_ready(sealed, dev)
     if not sealed.started:
         run = new_run("heldout", config)
@@ -251,8 +257,9 @@ def open_test(sealed, dev):
 
 
 async def ask(cfg, sealed, dev, pages, **options):
-    run, cases = open_test(sealed, dev)
-    return await ask_each(cfg, run, sealed.folder, cases, pages, **options)
+    with writing(RUNS):
+        run, cases = open_test(sealed, dev)
+        return await ask_each(cfg, run, sealed.folder, cases, pages, **options)
 
 
 # The answers, checked by a person and reported in full whatever they show.

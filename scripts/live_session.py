@@ -14,11 +14,12 @@ import psycopg
 from apps.api.providers import Settings
 from evals import final
 from evals.__main__ import save
-from evals.compare.runs import RECORDED
+from evals.compare.runs import RECORDED, RUNS
 from evals.dataset import DATA, REVISION, approved, load_development
 from evals.frozen import read_pages
 from evals.recording import board, open_run, record
 from evals.semantic import BUNDLE, SCORES, embed, load_saved, score
+from evals.writer import writing
 from ingestion.store import connect, publish, stage
 from scripts.key_window import run_with_key
 from scripts.offline_comparison import database, offline_environment
@@ -52,6 +53,12 @@ def environment(**values):
 
 
 def session(key, tell, stopped, *, max_calls, private=None):
+    # Before the first embedding, database or run, so a second session can't send anything.
+    with writing(RUNS):
+        return _session(key, tell, stopped, max_calls=max_calls, private=private)
+
+
+def _session(key, tell, stopped, *, max_calls, private=None):
     dev, pages = load_development(), read_pages()
     dev.verify(pages)
     if not BUNDLE.exists():

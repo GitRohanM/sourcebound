@@ -94,7 +94,9 @@ uv run --locked --all-extras python -m evals.recording RUN_ID --import-reviews F
 uv run --locked --all-extras python -m evals.recording RUN_ID --publish
 ```
 
-While a question is being asked, its folder has a file ending in `.started`. If that file is still there afterwards, the session was interrupted and nobody can tell whether the question used a request. The next session then refuses to start, and so it does if a saved result is damaged. Keep the folder as it is. Deleting the file would ask the question a second time and could hide a failure.
+Only one session can ask questions at a time. A second one stops before it sends anything. This works for sessions that share the same `data/comparisons` folder, so always run them from one copy of the project.
+
+While a question is being asked, its folder has a file ending in `.started`. If that file is still there afterwards, the session was interrupted and nobody can tell whether the question used a request. The next session then refuses to start. It also refuses if a saved result is damaged, or if a question got two results that disagree. The first result is always the one that is kept. Keep the folder as it is. Deleting the file would ask the question a second time and could hide a failure.
 
 Failures count in the score, and `failures.json` in the folder for that run says why each one happened. It never contains questions or replies. The published record says whether a person or an AI did the checking, and the site takes its wording from that. Who checked the expected answers is saved in the run's folder before the first question, so a later review never changes an older result. The two results published before that rule are pinned in `evals/data/attribution.json`. The search scores are measured again on every change, so their `search_labels` entry in that file follows today's reviews.
 
