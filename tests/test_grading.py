@@ -1310,3 +1310,13 @@ def test_separators_never_turn_half_an_answer_into_a_whole_one(joint, reply, pas
     wanted = ("answered", 3) if reply == "complete" else ("grader", 2)
     assert (log["outcome"], log["usage"]["calls"]) == wanted
     assert any(e.type == "claim" for e in events) == (reply == "complete")
+
+
+@pytest.mark.parametrize("question", ["How does it work?", "Tell me more", "Thanks!"])
+@pytest.mark.parametrize("turns", HISTORIES)
+def test_vague_questions_cost_nothing_on_a_normal_invitation(question, turns, passages, caplog):
+    replies = model_replies(passages, rewrite=QUESTION)
+    options = {"question": question, "turns": HISTORIES[turns]}
+    events, log, _ = simulate(passages, replies, caplog, **options)
+    assert log["outcome"] == "clarification" and events[-1].type == "done"
+    assert (log["usage"]["calls"], log["searches"]) == (0, [])

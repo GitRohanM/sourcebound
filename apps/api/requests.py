@@ -178,24 +178,50 @@ NO_SUBJECT = re.compile(
     FLAGS,
 )
 # These openings point back at an earlier question.
+ASKING_WORD = r"(?:(?:how|what|why|when|where)(?:\s+(?:long|often|much|many|exactly|else))?\s+)?"
 POINTS_BACK = re.compile(
-    r"""^\W*(?:and\b|what\s+about\b|how\s+about\b|why\W*$
-      |(?:can|does|is|will|would)\s+(?:it|that|this)\b)
+    rf"""^\W*(?:and\b|what\s+about\b|how\s+about\b|why\W*$
+      |{ASKING_WORD}(?:{IS}|{DO})\s+(?:it|they)\b
+      |(?:can|does|is|will|would)\s+(?:that|this)\b
+      |(?:what|how|why|where|when)['\u2019]?s\s+(?:it|that|this)\b)
     |\b(?:use|apply|configure|call|change|disable)\s+(?:it|that|those|them|this)\W*$""",
+    FLAGS,
+)
+# "What does this header do" leaves open which one. "What is this framework's default port" says it.
+THIS_ONE = re.compile(
+    rf"^\W*{ASKING_WORD}(?:{IS}|{DO})\s+(?:that|this|these|those)\b(?P<rest>.*)", FLAGS | re.DOTALL
+)
+# "What does this do:" and "what is this error" above a code block show what they mean.
+SHOWN = re.compile(r":\s*\S|\n\s*\ufffc")
+# Words that name nothing by themselves. "How does it work" and "tell me more" have no others.
+VAGUE = re.compile(
+    r"""\b(?:\w+n['\u2019]t|works?|working|do|done|doing|means?|meant|needs?|needed|examples?|more|less
+      |better|best|good|bad|worse|explain|describe|show|tell|give|say|know|understand|see|again
+      |details?|info|information|used?|using|put|go|goes|happens?|important|necessary|different
+      |differences?|same|help|please|ones?|another|other|else|things?|stuff|ways?|about|me|further
+      |really|very|much|many|long|often|exactly|like|get|make|takes?|thanks|thank|hello|hi|hey|ok
+      |okay|yes|no|cool|great|nice|sure|continue|elaborate|clarify|reasons?|point|matters?|right
+      |wrong|correct|so|too|whats|hows|whys)\b|['\u2019](?:s|re|ll|d|ve|m)\b""",
     FLAGS,
 )
 # In "is it possible to …" and "does it matter which …", "it" stands for what follows. In "is it
 # able to …" and "does it work if …" it stands for something said earlier.
+NOT_EMPTY = r"""(?:able|unable|ready|going|supposed|meant|about|likely|unlikely|due|subject|open|new|next
+  |close|similar|equal|equivalent|identical|specific|compatible|relevant|known|bound|set|sent|given
+  |written|shown|put|built|up|down|back|\w+ed)\b"""
 EMPTY_IT = re.compile(
-    r"""^\W*(?:
-      (?:is\s+it|(?:can|will|would)\s+it\s+be)\s+(?:\w+ly\s+)?(?:
+    rf"""^\W*{ASKING_WORD}(?:
+      (?:(?:is|was)\s+it|(?:can|could|should|will|would)\s+it\s+be)
+      \s+(?:(?:\w+ly|more|less|too|very|still)\s+)?(?:
           (?:im)?possible|necessary|required|mandatory|recommended|advisable|allowed|permitted
         | (?:un)?safe|ok|okay|fine|valid|acceptable|true|important|useful|worth|better|best|enough
         | easy|easier|hard|difficult|faster|slower|common|normal
         | (?:an?\s+)?(?:good|bad|better|best|common)\s+(?:idea|practice)
+        | (?!{NOT_EMPTY})[a-z]+(?=\s+to\s)
+        | because\s+of\s+\S+(?:\s+\S+){{0,3}}?(?=\s+that\s)
       )
-    | (?:does|will|would)\s+it\s+(?:
-          matter|help|hurt|make\s+(?:(?:any|an?|more)\s+)?(?:sense|difference)
+    | (?:does|did|will|would)\s+it\s+(?:
+          matter|help|hurt|cost|take(?:\s+(?:long|longer|time|much))?|make\s+(?:(?:any|an?|more)\s+)?(?:sense|difference)
       )
     )\s+(?=(?:for\s+.+?\s+)?to\s|\w+ing\s
         |(?:which|what|whether|if|how|when|where|who|that)\s)""",
@@ -397,10 +423,21 @@ def route(question: str) -> Route:
         return Route.AMBIGUOUS
     # Later requests may point back at the first one: "which class streams, and can I use it".
     first = mask(question)[: split_requests(question)[0].end]
+    if SHOWN.search(first):
+        return Route.STANDALONE
+    pointed = THIS_ONE.match(first)
+    if not named(first) or (pointed and len(named(pointed["rest"])) < 2):
+        return Route.FOLLOW_UP
     if not (POINTS_BACK.search(first) or NO_SUBJECT.match(first)):
         return Route.STANDALONE
     opening = EMPTY_IT.match(first)
     return Route.STANDALONE if opening and has_target(first[opening.end() :]) else Route.FOLLOW_UP
+
+
+def named(text):
+    """List the words that name something. Operators and symbols count, punctuation doesn't."""
+    left = VAGUE.sub(" ", PLAIN.sub(" ", text)).split()
+    return [word for word in left if not wordless(word)]
 
 
 def has_target(text):

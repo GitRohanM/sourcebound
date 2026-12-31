@@ -420,3 +420,150 @@ def test_separators_in_lists_keep_each_item(question, expected):
 def test_separators_leave_one_question_whole(question):
     assert parts(question) == [question]
     assert unclear(question) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How does it work?",
+        "how does that work",
+        "What does it do?",
+        "What does this mean?",
+        "What is it?",
+        "What are they?",
+        "Why is it needed?",
+        "Why does it fail?",
+        "Should it be async?",
+        "How does it work with nginx?",
+        "How long does it take?",
+        "Where do I put it?",
+        "Which one is better?",
+        "Show me an example",
+        "Show me an example of it",
+        "Can you explain that again?",
+        "Explain more, please.",
+        "Tell me more",
+        "more",
+        "Help!",
+        "Thanks!",
+        "ok",
+        "Hello",
+        "How does it work? And why?",
+    ],
+)
+def test_vague_questions_need_their_subject(question):
+    assert route(question) is Route.FOLLOW_UP
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is it bad to use global variables?",
+        "Is it dangerous to expose the docs?",
+        "Is it wrong to raise HTTPException in a dependency?",
+        "Is it OK to block in an async route?",
+        "Why is it important to validate input?",
+        "When does it make sense to cache a dependency?",
+        "How long does it take to start FastAPI?",
+        "Why does it matter which order I declare routes in?",
+        # Short, but they name something.
+        "middleware",
+        "CORS?",
+        "`Depends`",
+        "How does FastAPI work?",
+        "How does yield work?",
+        "Show me an example of middleware",
+        "What does `it` mean?",
+        "Tell me more about background tasks",
+        "What is a dependency?",
+        "What is one way to upload a file?",
+        # The first sentence says what "it" is.
+        "My upload fails with 422. Why does it fail?",
+        "I use Depends. How does it work?",
+        "What is Depends and how does it work?",
+        "ファイル",
+        # The question shows what "this" is.
+        "What does this do?\n\n```\napp = FastAPI()\n```",
+        "What is this error: 422 Unprocessable Entity?",
+        "What does -> mean?",
+    ],
+)
+def test_vague_words_are_fine_when_the_subject_is_named(question):
+    assert route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is it able to handle large files?",
+        "Is it used to validate data?",
+        "Is it going to change?",
+        "Is it bad?",
+        "Is it bad to use it?",
+        "Is it possible to do so?",
+    ],
+)
+def test_vague_openings_with_a_real_subject_still_need_it(question):
+    assert route(question) is Route.FOLLOW_UP
+
+
+ORDINARY = """
+How do I install FastAPI?
+What is a path parameter?
+What is Pydantic used for?
+How do I return a list of items?
+What is the use of response_model?
+How do I use a list as a query parameter?
+What is async?
+What does status_code do?
+What is the difference between async def and def?
+When should I use async def?
+How do I test my API?
+What is an example of a dependency?
+How do I make a field optional?
+What does 422 mean?
+What does the `...` mean in Query?
+Why do I get a 422 error?
+Does order matter?
+How do I use enums?
+What is the right way to raise errors?
+How do I get the client IP?
+What are tags for?
+Is there a way to hide a route?
+Are query parameters validated?
+Is async required?
+How do I say a header is required?
+What happens when validation fails?
+How to deploy?
+How to upload multiple files
+Path vs Query
+Explain middleware
+Show me how to stream events
+Can a dependency be a class?
+What is this framework's default port?
+What's yield for?
+Which is faster, def or async def?
+How do I put a file in S3?
+How do I see the docs?
+Is it possible for two routes to share a path?
+Does it take long to validate large bodies?
+Is it more efficient to use yield?
+What's the best way to share a database session?
+Give me the steps to add CORS.
+I want to know how to add CORS
+Need help with CORS
+Can you help me with uploads?
+How can I make it so that uploads are limited?
+Is it because of CORS that my request fails?
+Will it be faster if I use async def?
+"""
+
+
+@pytest.mark.parametrize("question", ORDINARY.strip().splitlines())
+def test_vague_and_separator_rules_leave_ordinary_questions_alone(question):
+    assert route(question) is Route.STANDALONE and parts(question) == [question]
+
+
+def test_vague_this_needs_to_say_which_one():
+    assert route("What does this header do?") is Route.FOLLOW_UP
+    assert route("How does that class work?") is Route.FOLLOW_UP
