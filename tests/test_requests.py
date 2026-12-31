@@ -676,3 +676,28 @@ def test_boundary_cases_leave_one_question_whole(question):
 )
 def test_boundary_cases_ask_when_both_readings_fit(question):
     assert "own sentence" in unclear(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do I:\n- ;\n- ,",
+        "How do I:\n- ,\n- ;",
+        "How do I:\r\n1. ;\r\n2. ...",
+        "How do I:\n- upload a file\n- ;",
+        "How do I:\n- ;\n- upload a file",
+        "- What is yield?\n- ,\n- What is Depends?",
+        "1. ;",
+    ],
+)
+def test_empty_items_need_words(question):
+    assert "every item" in unclear(question)
+    assert route(question) is Route.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["How do I:\n- upload a file\n- use `;`", "What do these do?\n- `;`\n- `,`"],
+)
+def test_empty_items_do_not_include_code(question):
+    assert unclear(question) is None

@@ -531,6 +531,11 @@ def unclear(question: str) -> str | None:
         # Without the closing mark, nobody can say where the code ends and the question goes on.
         return "Please close the code in your question with a backtick, then ask again."
     requests = split_requests(question)
+    starts = [mark.end() for mark in LIST_LINE.finditer(text)]
+    after = [LIST_LINE.search(text, start) for start in starts]
+    items = [question[a : b.start() if b else None] for a, b in zip(starts, after, strict=True)]
+    if not requests or any(wordless(item) for item in items):
+        return "Please write every item of your list in words, then ask again."
     if len(requests) > MAX_REQUESTS:
         return f"Please ask at most {MAX_REQUESTS} things in one question."
     pieces = [text[request.start : request.end] for request in requests]

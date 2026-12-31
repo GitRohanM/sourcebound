@@ -1334,3 +1334,16 @@ def test_vague_questions_cost_nothing_on_a_normal_invitation(question, turns, pa
     events, log, _ = simulate(passages, replies, caplog, **options)
     assert log["outcome"] == "clarification" and events[-1].type == "done"
     assert (log["usage"]["calls"], log["searches"]) == (0, [])
+
+
+@pytest.mark.parametrize("question", ["How do I:\n- ;\n- ,", "How do I:\n- upload a file\n- ;"])
+def test_empty_items_are_clarified_once_and_cost_nothing(question, passages, caplog):
+    events, log, _ = simulate(passages, unused, caplog, question=question)
+    assert [e.type for e in events if e.type in ("done", "error")] == ["done"]
+    assert events[-1].outcome == "clarification" and "every item" in events[-1].message
+    assert not [e for e in events if e.type == "claim" or getattr(e, "passages", None)]
+    assert log["usage"]["calls"] == 0
+
+
+def unused(**_):
+    raise AssertionError("No call was expected")
