@@ -6,12 +6,17 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from pgvector.psycopg import register_vector
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from apps.api.database import Store
 from ingestion.corpus import ROOT
+from ingestion.store import active, publish, stage
+from retrieval.encoders import Encoder
+from scripts import db_release
 from scripts.beta import issue
+from scripts.index_release import Snapshot
 
 pytestmark = pytest.mark.postgres
 CAPS = 12, 150_000
@@ -99,6 +104,75 @@ def test_the_holds_upgrade_keeps_usage_limits_and_the_way_back(fresh):
         assert left() == 0 and not reserve()
         assert value(owner, "select sum(calls)::int from beta_usage") == 3
         assert value(owner, "select sum(calls)::int from daily_usage") == 3
+
+
+def test_release_as_restricted_role_recovers_and_preserves_serving_pins(fresh, monkeypatch):
+    sql = db_release.files()
+    snapshot = Snapshot.load()
+    target = snapshot.index.revision
+    change = {
+        **sql,
+        "20990101000000_column.sql": "alter table sourcebound.documents add column note text;",
+    }
+    with open_as(fresh) as owner:
+        for statement in sql.values():
+            owner.execute(statement)
+        owner.execute("set search_path=pg_catalog,sourcebound,extensions,pg_temp")
+        register_vector(owner)
+        old = stage(owner, snapshot.pages, Encoder())
+        publish(owner, old, expected=None)
+        owner.execute(db_release.enrollment_sql(sql, db_release.fingerprint(sql)))
+
+    async def read_pin(revision):
+        store = Store(make_conninfo(fresh, options=API_ROLE), revision=revision)
+        await store.pool.open()
+        try:
+            docs, _ = await store.catalog()
+            assert docs.revision == revision
+        finally:
+            await store.pool.close()
+
+    def pinned(api, previous, *, restoring):
+        assert api == "https://api.example.org" and previous == old
+        assert restoring is None
+
+    monkeypatch.setattr(db_release, "check_pinned", pinned)
+    with open_as(fresh, options="-c role=sourcebound_release") as db:
+        register_vector(db)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.execute("select * from beta_testers")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.execute("delete from release_migrations")
+        with pytest.raises(psycopg.errors.RaiseException):
+            db.execute("select release_column('bad','bad','beta_testers','leak','text')")
+        assert db_release.release(db, change, snapshot, apply=False) == (1, True)
+        assert active(db) == old
+        assert db_release.history(db) == db_release.hashes(sql)
+
+        def moved():
+            if active(db) == target:
+                raise db_release.Blocked("new main")
+
+        with pytest.raises(db_release.Blocked, match="new main"):
+            db_release.release(
+                db, change, snapshot, apply=True, api="https://api.example.org", check_head=moved
+            )
+        assert active(db) == old
+        assert not db.execute("select id from revisions where id=%s", (target,)).fetchone()
+        assert db_release.release(
+            db, change, snapshot, apply=True, api="https://api.example.org"
+        ) == (1, True)
+        assert active(db) == target
+        assert db_release.release(db, change, snapshot, apply=True) == (0, False)
+        assert db_release.history(db) == db_release.hashes(change)
+        assert value(db, "select count(*) from documents where note is not null") == 0
+        assert snapshot.encoder.calls == 0
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(read_pin(old))
+        runner.run(read_pin(target))
+        with pytest.raises(RuntimeError, match="No published corpus"):
+            runner.run(read_pin("0" * 64))
 
 
 def test_readiness_fails_when_the_api_lost_a_grant(fresh):

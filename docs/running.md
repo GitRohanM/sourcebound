@@ -189,7 +189,7 @@ npm run test:e2e
 
 To test the demo build instead, clear that variable, set `SOURCEBOUND_E2E_REPLAY` to `1`, then build and test again. Set `SOURCEBOUND_SCREENSHOTS` to `1` to save pictures under `test-results/`.
 
-The [checks workflow](../.github/workflows/checks.yml) runs on pull requests and on pushes to `main` and `feat/**`. It also checks database permissions, API schema changes, a simulated live container and both site builds. The [refresh workflow](../.github/workflows/refresh.yml) is started by hand and rebuilds the saved pages for review. Neither uses provider keys.
+The [checks workflow](../.github/workflows/checks.yml) runs on pull requests and on pushes to `main` and `feat/**`. It also checks database permissions, API schema changes, a simulated live container and both site builds. Its optional [database release job](database-releases.md) runs only on `main` after both tests pass. The [refresh workflow](../.github/workflows/refresh.yml) is started by hand and rebuilds the saved pages for review. Neither uses provider keys.
 
 After changing the API, update both schema files:
 
