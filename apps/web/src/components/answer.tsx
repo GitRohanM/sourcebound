@@ -102,11 +102,15 @@ function notice(turn: TurnState, failure: Entry["failure"], recorded: boolean) {
       return "Not enough of the allowance is left for a full answer, so the question stopped at the start. " +
         "Daily limits reset at 00:00 UTC. You can use Replay in the meantime.";
     }
+    // An outage says nothing about the balance, so don't mention a reset or promise that it was free.
+    if (end.code === "unavailable" && turn.mode === "live" && !end.incomplete) {
+      return "The service is unavailable. Check your allowance before retrying.";
+    }
     const detail = {
       grader: "The service could not grade the passages.",
       quota: "Live quota is unavailable. Switch to Replay or try later. Daily pilot limits reset at 00:00 UTC.",
       citation: "A citation failed validation.", generation: "Generation failed.",
-      timeout: "The request timed out.", unavailable: "The provider is unavailable.",
+      timeout: "The request timed out.", unavailable: "The service is unavailable.",
     };
     return "Service error. " + detail[end.code] + (end.incomplete ? " This response is incomplete." : "");
   }

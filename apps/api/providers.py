@@ -74,6 +74,14 @@ class Quota(Exception):
     """Never treat a denied embedding reservation as a lexical search fallback."""
 
 
+class StorageFailure(Exception):
+    """The database gave no clear reply about capacity, so this turn may not spend any.
+
+    This is not a denial, so it isn't a Quota. It isn't a RuntimeError or a timeout either, because
+    search and writing have fallbacks for those.
+    """
+
+
 class Retryable(RuntimeError):
     """Only a rate limit or timeout before the first claim permits a second provider."""
 
@@ -274,6 +282,7 @@ class Live:
         self.usage = Usage()
         self.models = []
         self.blocked = False
+        self.uncertain = False
         # Only invitations have a daily balance to plan against.
         self.planned = settings.beta
         self.request_id = request_id
@@ -325,8 +334,8 @@ class Live:
                 HOLD_SECONDS,
             )
         except Exception as exc:
-            self.blocked = True
-            raise Quota from exc
+            self.blocked = self.uncertain = True
+            raise StorageFailure from exc
         if not hold:
             self.held = False
             return False
@@ -350,6 +359,8 @@ class Live:
 
     async def reserve(self, cost):
         cfg = self.settings
+        if self.uncertain:
+            raise StorageFailure
         self.require(1, cost)
         if (
             self.blocked
@@ -366,11 +377,15 @@ class Live:
                 )
             else:
                 allowed = await self.store.reserve(cfg.daily_calls, cfg.daily_tokens, cost)
-            if not allowed:
-                raise Quota
-        except Exception as exc:
+        except BaseException as exc:
+            # Even a cancelled charge may have been saved, so never try another one.
+            self.blocked = self.uncertain = True
+            if isinstance(exc, Exception):
+                raise StorageFailure from exc
+            raise
+        if not allowed:
             self.blocked = True
-            raise Quota from exc
+            raise Quota
         self.usage.calls += 1
         self.usage.reserved += cost
 
@@ -557,6 +572,9 @@ class Live:
             # The database refused the call, so the first failure is still the reason.
             self.grade_retries -= 1
             raise failure from None
+        except StorageFailure:
+            self.grade_retries -= 1
+            raise
 
     async def grade(self, question, rows, gaps):
         if self.guided:

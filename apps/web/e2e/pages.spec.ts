@@ -372,11 +372,12 @@ test("pilot keeps access separate from questions and clears the code on replay",
   expect(posted).toHaveLength(2);
 });
 
-async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "grader" | "quota" | "short") {
+async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstain" | "timeout" | "quotes" | "gradeTimeout" | "grader" | "quota" | "short" | "outage" | "charge") {
   const revision = indexes["gemini-embedding-2"];
   const code = "b".repeat(40) + "-_1";
   const votes: unknown[] = [];
   const questions: { question: string; document_ids: string[] }[] = [];
+  const service = { checks: 0, down: false };
   await page.route(api + "/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -396,11 +397,14 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     expect(request.url() + request.postData()).not.toContain(code);
     if (path === "/api/v1/allowance") {
       expect(request.method()).toBe("GET");
+      service.checks++;
+      if (service.down) return route.fulfill({ headers, status: 503 });
       const midnight = new Date();
       midnight.setUTCHours(24, 0, 0, 0);
       return route.fulfill({ headers, json: {
         // The stopped question used nothing. Every other one used the whole day.
-        calls_remaining: outcome === "short" ? 2 : questions.length ? 0 : 3,
+        calls_remaining: outcome === "short" ? 2 : outcome === "outage" ? 3 :
+          outcome === "charge" ? 2 : questions.length ? 0 : 3,
         tokens_remaining: 37500, shared_exhausted: outcome === "quota",
         resets_at: midnight.toISOString().replace(".000Z", "Z"),
       } });
@@ -411,7 +415,8 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     }
     questions.push(request.postDataJSON());
     const sampleEvents = outcome === "abstain" ? [...sample.streaming.slice(0, 3), ...sample.streaming.slice(-2)]
-      : outcome === "answer" ? sample.both : outcome === "short" ? sample.both.slice(0, 1) : sample.both.slice(0, outcome === "gradeTimeout" || outcome === "grader" ? 4 : 5);
+      : outcome === "answer" ? sample.both : outcome === "short" || outcome === "outage" ? sample.both.slice(0, 1) :
+      outcome === "charge" ? sample.both.slice(0, 2) : sample.both.slice(0, outcome === "gradeTimeout" || outcome === "grader" ? 4 : 5);
     const frames: unknown[] = sampleEvents.map((event, i) => ({
       ...event, revision, attempt: 1, seq: i + 1,
       ...(event.type === "status" && { mode: "live" }),
@@ -421,7 +426,7 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
     const request_id = sampleEvents[0]!.request_id;
     expect(new URL(request.url()).searchParams.get("timeout_evidence")).toBe("true");
     if (outcome !== "answer" && outcome !== "abstain") frames.push({
-      type: "error", code: outcome === "short" ? "quota" : outcome === "quota" || outcome === "grader" ? outcome : "timeout", incomplete: false, request_id,
+      type: "error", code: outcome === "outage" || outcome === "charge" ? "unavailable" : outcome === "short" ? "quota" : outcome === "quota" || outcome === "grader" ? outcome : "timeout", incomplete: false, request_id,
       ...(outcome === "quotes" && { excerpts: sample.both.flatMap(e => e.citations ?? []) }),
       revision, version: 1, attempt: 1, seq: frames.length + 1,
     });
@@ -436,7 +441,7 @@ async function betaPage(page: Page, baseURL: string, outcome: "answer" | "abstai
   await page.getByRole("tab", { name: "Live" }).click();
   const field = page.getByLabel("Private pilot access code");
   await field.fill(code);
-  return { field, button, questions, votes };
+  return { field, button, questions, votes, service };
 }
 
 test("beta balance blocks an exhausted pool without asking and clears on code change", { tag: "@live" }, async ({ page, baseURL }) => {
@@ -470,6 +475,31 @@ test("beta question that cannot finish stops at the start and shows what is left
   expect(questions).toHaveLength(1);
   expect(votes).toHaveLength(0);
 });
+
+for (const [outcome, left] of [["outage", "3 calls left"], ["charge", "2 calls left"]] as const) {
+  test(`beta ${outcome} is not described as an empty allowance`, { tag: "@live" }, async ({ page, baseURL }) => {
+    const { button, questions, votes, service } = await betaPage(page, baseURL!, outcome);
+    service.down = true;
+    await button("Both pages").click();
+    await button("Ask").click();
+    const turn = page.getByRole("article", { name: "Live turn" });
+    await expect(turn).toContainText("The service is unavailable. Check your allowance before retrying.");
+    await expect(turn).not.toContainText(/reset|00:00|No calls|quota/i);
+    // The balance is read once after the question. While the service is down it says so.
+    await expect(page.getByText("Allowance unavailable. Checking uses no AI calls.")).toBeVisible();
+    service.down = false;
+    await button("Check allowance").click();
+    await expect(page.getByText(left)).toBeVisible();
+    await page.getByLabel("Question", { exact: true }).fill("Another question");
+    await expect(button("Ask")).toBeEnabled();
+    expect(service.checks).toBe(2);
+    expect(questions).toHaveLength(1);
+    expect(votes).toHaveLength(0);
+    await button("Clear chat and switch to Replay").click();
+    await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
+    expect(questions).toHaveLength(1);
+  });
+}
 
 test("beta timeout opens verified source quotes without generating an answer", { tag: "@live" }, async ({ page, baseURL }) => {
   const { button, questions, votes } = await betaPage(page, baseURL!, "quotes");
