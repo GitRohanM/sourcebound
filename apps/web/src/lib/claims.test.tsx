@@ -1,16 +1,19 @@
-import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import app from "../../../../evals/data/evaluation.json";
+import attribution from "../../../../evals/data/attribution.json";
+import publicFinal from "../../../../evals/data/final.json";
 import scores from "../../../../evals/data/semantic.json";
 import report from "../../public/benchmarks/development.json";
+import publicRecording from "../../public/benchmarks/recorded.json";
 import { discrepancies, regions, type Data, type Seen } from "../../e2e/claims";
+import { pinned } from "../../e2e/pinned";
 import { developmentReport, evaluation, finalTest, recorded, standing, type Reviewer } from "./benchmark";
 import { finalWords, recordedWords } from "./wording";
 
-// Every result here is invented, except the first two, which are a pinned copy.
-// Read, not imported, because site uploads leave test files out.
-const first = JSON.parse(readFileSync("../../tests/fixtures/first-results.json", "utf8"));
+// Every result here is invented or a pinned copy, so its numbers can be written out below.
+// Only the isolated-reports test about today's files reads them, and it expects no fixed number.
+const first = pinned();
 const now = evaluation.parse(app);
 const zero = "0".repeat(64);
 const older = { ...now, digest: zero, parts: { ...now.parts, app: zero } };
@@ -18,16 +21,17 @@ const fresh = { schema_version: 2, run_id: "f".repeat(32), evaluation: now };
 const old = { ...fresh, evaluation: older };
 const all = [...first.recorded.correct, "D29"].sort();
 
-type Case = { final?: object; recorded?: object; search?: Reviewer; missed?: object; count?: number; recovery?: "zero" | "some" | "none" | "unreviewed"; retry?: boolean };
+type Case = { final?: object; recorded?: object; search?: Reviewer; missed?: object; count?: number; recovery?: "some" | "none" | "unreviewed" | "unscored" | "uncounted"; retry?: boolean };
 
 function data(change: Case): Data {
-  const development = structuredClone(report) as unknown as Data["report"];
+  const { development, semantic }: { development: Data["report"]; semantic: Data["semantic"] } = pinned();
   const { B_to_C } = development.comparisons;
   if (change.recovery === "some") B_to_C.recovered = 4;
   if (change.recovery === "unreviewed") B_to_C.recovered = null;
-  if (change.recovery === "none") development.variants.B.scores!.false_refusals!.count = 0;
+  if (change.recovery === "none") development.variants.B.scores = { false_refusals: { count: 0 } };
+  if (change.recovery === "uncounted") development.variants.B.scores = { false_refusals: null };
+  if (change.recovery === "unscored") development.variants.B.scores = null;
   if (change.retry) development.decision.retry = true;
-  const semantic = structuredClone(scores) as unknown as Data["semantic"];
   if (change.missed) semantic.methods.hybrid.missing_sections = change.missed;
   if (change.count !== undefined) {
     const { overall } = semantic.methods.hybrid as { overall: Record<string, number> };
@@ -104,6 +108,8 @@ const cases: Record<string, Case> = {
   "four recovered": { recovery: "some", retry: true },
   "no wrong refusals to recover": { recovery: "none" },
   "recovery not reviewed": { recovery: "unreviewed" },
+  "no answers scored": { recovery: "unscored" },
+  "wrong refusals not counted": { recovery: "uncounted" },
 };
 
 test.each(Object.entries(cases))("report-aware pages stay truthful with %s", async (_, change) => {
@@ -114,10 +120,28 @@ test.each(Object.entries(cases))("report-aware pages stay truthful with %s", asy
 test("report-aware rows keep a real zero and leave out what was not measured", async () => {
   const zero = await render(data({}));
   expect(zero.rows.second).toMatch(/^0 of 19/);
-  for (const recovery of ["none", "unreviewed"] as const) {
+  for (const recovery of ["none", "unreviewed", "unscored", "uncounted"] as const) {
     const page = await render(data({ recovery }));
     expect(page.rows.second).toBe("");
   }
+});
+
+test("isolated-reports today's public files say what the pages say", async () => {
+  const shown = { app, attribution, semantic: scores, report,
+    final: publicFinal, recorded: publicRecording } as unknown as Data;
+  expect(discrepancies(await render(shown), shown)).toEqual([]);
+  expect(developmentReport.safeParse(report).success).toBe(true);
+});
+
+test("isolated-reports a new search score needs no change to the pinned one", async () => {
+  const [before, after] = [data({}), data({ missed: { D12: ["cors"] }, count: 29 })];
+  const [old, next] = [await render(before), await render(after)];
+  expect(old.rows.search).toMatch(/^28 of 30/);
+  expect(next.rows.search).toMatch(/^29 of 30/);
+  // Each page is true of its own report and false of the other one.
+  expect(discrepancies(old, after).join()).toMatch(/Search row should say: 29 of 30/);
+  expect(discrepancies(next, before).join()).toMatch(/Search row should say: 28 of 30/);
+  expect(data({})).toEqual(before);
 });
 
 describe("report-aware checks notice", () => {
@@ -165,5 +189,4 @@ test("report-aware pages refuse a matching fingerprint on other parts", () => {
   const forged = { ...now, parts: { ...now.parts, prompts: zero } };
   expect(() => standing(finalTest.parse({ ...first.final, ...fresh, evaluation: forged }), now)).toThrow("something else");
   expect(() => standing(finalTest.parse({ ...first.final, ...fresh, split_id: zero }), now)).toThrow("something else");
-  expect(developmentReport.safeParse(report).success).toBe(true);
 });

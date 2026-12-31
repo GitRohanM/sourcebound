@@ -1,26 +1,27 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import report from "../../public/benchmarks/development.json";
+import publicReport from "../../public/benchmarks/development.json";
 import indexes from "../../../../retrieval/indexes.json";
 import split from "../../../../evals/data/split.json";
 import publicRecording from "../../public/benchmarks/recorded.json";
 import scores from "../../../../evals/data/semantic.json";
 import publicFinal from "../../../../evals/data/final.json";
 import app from "../../../../evals/data/evaluation.json";
+import { pinned } from "../../e2e/pinned";
 import { developmentReport, evaluation, finalTest, recorded, recovery, semantic, standing } from "./benchmark";
 
-// The two results from before fingerprints. Tests about old results use this copy, so a newly
-// published one can't break them. Read, not imported, because uploads leave test files out.
-const { final: finalRun, recorded: recordedRun }: { final: typeof publicFinal; recorded: typeof publicRecording } =
-  JSON.parse(readFileSync("../../tests/fixtures/first-results.json", "utf8"));
+// Pinned copies, so a newly published result can't break the tests that change one of them.
+const { final: finalRun, recorded: recordedRun, development: report }:
+  { final: typeof publicFinal; recorded: typeof publicRecording; development: typeof publicReport } = pinned();
 
 test("the results on the site pass their own checks", () => {
   expect(finalTest.safeParse(publicFinal).success).toBe(true);
   expect(recorded.safeParse(publicRecording).success).toBe(true);
+  expect(semantic.safeParse(scores).success).toBe(true);
 });
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
-  const current = developmentReport.parse(report);
+  const current = developmentReport.parse(publicReport);
   expect(current.split).toBe("development");
   if (!current.approved_labels) {
     expect(current.variants.C.scores).toBeNull();
@@ -61,7 +62,7 @@ test("reviewed search scores must match their denominator and complete count", (
 });
 
 test("recovery uses false refusals and requires a reviewed pair", () => {
-  const run = developmentReport.parse(report);
+  const run = developmentReport.parse(pinned().development);
   const delta = run.comparisons.B_to_C;
   run.approved_labels = 40;
   for (const [key, m] of Object.entries(run.variants)) {
@@ -128,8 +129,7 @@ test.each(rows)("final-minimum matches Python: $name", ({ accept, counts }) => {
   }
 });
 
-test("published search scores and recorded answers match their review rules", () => {
-  expect(semantic.safeParse(scores).success).toBe(true);
+test("recorded answers match their review rules", () => {
   const run = recorded.parse(recordedRun);
   expect(run.answered + run.declined).toBe(run.correct.length);
   for (const change of [
