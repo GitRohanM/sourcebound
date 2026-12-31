@@ -68,11 +68,6 @@ async function render(shown: Data): Promise<Seen> {
       String(path).endsWith("semantic.json") ? JSON.stringify(shown.semantic) : real.readFileSync(path, ...rest);
     return { ...real, readFileSync, default: { ...real, readFileSync } };
   });
-  // The browser loads this report itself. Render the same component with it directly.
-  vi.doMock("@/app/benchmarks/dashboard", async original => {
-    const { Results } = await original<typeof import("@/app/benchmarks/dashboard")>();
-    return { default: (props: object) => <Results {...props as Parameters<typeof Results>[0]} report={shown.report as never} /> };
-  });
   const [Home, About, Benchmarks] = [await import("@/app/page"), await import("@/app/about/page"), await import("@/app/benchmarks/page")];
   const html = renderToStaticMarkup(<Benchmarks.default />);
   const sections = html.split("<section").slice(1);
