@@ -27,7 +27,7 @@ from .evidence import (
     validate_answer,
 )
 from .grading import GradeIssue, GradingError
-from .providers import Quota, Retryable
+from .providers import Quota, Retryable, StorageFailure
 from .requests import Route, route, unclear
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
@@ -304,7 +304,9 @@ class Workflow:
             if previous and previous not in timings:
                 failed_stage = previous
                 timings[previous] = round((perf_counter() - step_start) * 1000)
-            if isinstance(exc, Quota):
+            if isinstance(exc, StorageFailure):
+                code = "unavailable"
+            elif isinstance(exc, Quota):
                 code = "quota"
             elif isinstance(exc, (TimeoutError, Retryable)):
                 code = "timeout"

@@ -12,6 +12,8 @@ import httpx
 import pytest
 from google.genai import types
 from google.genai.errors import APIError
+from psycopg import OperationalError
+from psycopg_pool import PoolTimeout
 
 from apps.api.budget import Room, path
 from apps.api.contracts import Passage, Query, Span, Turn
@@ -29,7 +31,16 @@ from apps.api.grading import (
     grading_task,
     numbered_lines,
 )
-from apps.api.providers import RULES, STREAM, VALIDATION, Assessment, Live, Quota, Settings
+from apps.api.providers import (
+    RULES,
+    STREAM,
+    VALIDATION,
+    Assessment,
+    Live,
+    Quota,
+    Settings,
+    StorageFailure,
+)
 from apps.api.starters import STARTERS
 from apps.api.workflow import Workflow
 from evals.frozen import read_pages
@@ -249,7 +260,11 @@ def simulate(
     saved=None,
     pages=None,
     retry=False,
+    admit_error=None,
+    charge_error=None,
+    release_error=None,
 ):
+    """`charge_error` is the number of a charge and the error it raises."""
     caplog.set_level(logging.INFO, logger="uvicorn.error.sourcebound")
     scope = Scope(
         SCOPE.revision, tuple(row.source for row in rows) if pages is None else pages, PREFERRED
@@ -269,12 +284,16 @@ def simulate(
 
     async def admit(_tester, request_id, _caps, need_calls, want_calls, need, want, _seconds):
         assert request_id == RID
+        if admit_error:
+            raise admit_error
         if shared or calls < need_calls or tokens < need:
             return None
         return {"held_calls": min(want_calls, calls), "held_tokens": min(want, tokens)}
 
     async def charge(_tester, request_id, attempt, _caps, cost):
         assert request_id == RID and attempt == len(granted) + 1
+        if charge_error and attempt == charge_error[0]:
+            raise charge_error[1]
         return await reserve(cost)
 
     async def reserve(cost):
@@ -292,6 +311,7 @@ def simulate(
 
     store.admit.side_effect = admit
     store.charge.side_effect = charge
+    store.release.side_effect = release_error
     store.reserve.side_effect = reserve_shared
     store.retrieve.side_effect = retrieve
     store.saved_vector = MagicMock(return_value=saved)
@@ -330,14 +350,16 @@ def simulate(
         ]
 
     events = asyncio.run(collect())
-    [log] = [json.loads(r.message) for r in caplog.records if r.name == "uvicorn.error.sourcebound"]
+    lines = [r.message for r in caplog.records if r.name == "uvicorn.error.sourcebound"]
+    [log] = [json.loads(line) for line in lines if line.startswith("{")]
     assert all(v not in caplog.text for v in (PRIVATE, question, TOPICS[0], RULES[STREAM][0]))
     assert all(PRIVATE not in event.model_dump_json() for event in events)
     assert store.record.await_count == beta
     assert (store.reserve if beta else store.charge).await_count == 0
     # One admission at most, and every hold is released before the terminal event.
     assert store.admit.await_count <= beta and not model.held
-    assert store.release.await_count == bool(model.room and model.room.calls)
+    # An admission without a clear reply may have set capacity aside, so it is released too.
+    assert store.release.await_count == bool(admit_error or model.room and model.room.calls)
     assert log["attempts"] == 1
     # A denied reservation is not a call. Every granted one reaches the provider exactly once.
     assert sum(granted) == log["usage"]["reserved"] <= tokens
@@ -1117,3 +1139,89 @@ def test_nothing_is_routed_without_a_selected_page(passages, caplog):
         events, log, _ = simulate([], [], caplog, question=question, turns=earlier(), pages=())
         assert log["outcome"] == "abstained" and "No pages" in events[-1].message
         assert (log["admissions"], log["usage"]["calls"]) == (0, 0)
+
+
+OUTAGES = [OperationalError, PoolTimeout, TimeoutError]
+
+
+@pytest.mark.parametrize("error", OUTAGES)
+def test_an_outage_while_reserving_is_not_an_empty_allowance(error, passages, caplog):
+    events, log, _ = simulate(passages, [], caplog, admit_error=error(PRIVATE))
+    assert events[-1].type == "error" and events[-1].code == log["outcome"] == "unavailable"
+    assert (log["usage"]["calls"], log["denied"], log["searches"]) == (0, 0, [])
+    assert log["failed_stage"] == "1.prepare"
+    assert log["error_types"] == ["StorageFailure", error.__name__]
+    assert [e.type for e in events] == ["status", "error"]
+
+
+@pytest.mark.parametrize("error", OUTAGES)
+@pytest.mark.parametrize(("charge", "stage"), [(1, "retrieve"), (2, "grade"), (3, "generate")])
+def test_an_outage_while_charging_stops_every_later_call(charge, stage, error, passages, caplog):
+    replies = model_replies(passages)
+    events, log, _ = simulate(passages, replies, caplog, charge_error=(charge, error(PRIVATE)))
+    assert events[-1].code == log["outcome"] == "unavailable"
+    # Confirmed calls stay counted. The search never falls back to keywords alone.
+    assert (log["usage"]["calls"], log["denied"]) == (charge - 1, 0)
+    assert log["failed_stage"] == f"1.{stage}" and "grade_failure" not in log
+    assert log["error_types"] == ["StorageFailure", error.__name__]
+    assert "provider_failures" not in log and not events[-1].excerpts
+    assert sum(e.type in ("done", "error") for e in events) == 1
+    assert not any(e.type == "claim" for e in events)
+
+
+@pytest.mark.usefixtures("no_wait")
+def test_an_outage_before_a_second_grade_is_reported_as_one(passages, caplog):
+    replies = failing_grades(passages, APIError(*OUTAGE))
+    options = {"saved": "vector", "retry": True, "charge_error": (2, PoolTimeout(PRIVATE))}
+    _, log, _ = simulate(passages, replies, caplog, **options)
+    assert (log["outcome"], log["usage"]["calls"]) == ("unavailable", 1)
+    assert "grade_retries" not in log and log["provider_failures"] == ["temporary"]
+
+
+@pytest.mark.parametrize("error", OUTAGES)
+def test_a_failed_release_keeps_the_answer_and_waits_for_the_hold_to_expire(
+    error, passages, caplog
+):
+    replies = model_replies(passages)
+    events, log, _ = simulate(passages, replies, caplog, release_error=error(PRIVATE))
+    assert events[-1].type == "done" and log["outcome"] == "answered"
+    assert "stays held until it expires" in caplog.text
+
+
+def test_a_real_denial_still_reads_as_one(passages, caplog):
+    for options, calls in (({"calls": 0}, 0), ({"tokens": 14_500}, 1)):
+        caplog.clear()
+        events, log, _ = simulate(passages, model_replies(passages), caplog, **options)
+        assert (events[-1].code, log["usage"]["calls"]) == ("quota", calls)
+        assert log["error_types"][0] == "Quota"
+
+
+def test_a_cancelled_charge_leaves_nothing_to_spend():
+    async def check():
+        store = AsyncMock()
+        waiting = asyncio.Event()
+
+        async def charge(*_args):
+            waiting.set()
+            await asyncio.Event().wait()
+
+        store.charge.side_effect = charge
+        settings = Settings(beta=True, gemini_free_verified=True, gemini_key=PRIVATE)
+        model = Live(settings, store, tester="tester", request_id=RID)
+        model.held, model.room = True, Room(3, 37_500)
+        task = asyncio.create_task(model.reserve(100))
+        await asyncio.wait_for(waiting.wait(), 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        # Nobody knows whether it was charged, so a second one is never tried.
+        with pytest.raises(StorageFailure):
+            await asyncio.wait_for(model.reserve(100), 5)
+        assert store.charge.await_count == 1 and model.usage.calls == 0
+
+    asyncio.run(check())
+
+
+def test_an_outage_is_no_other_kind_of_failure():
+    """Search and writing have fallbacks for these. A storage failure must reach neither."""
+    assert not issubclass(StorageFailure, (Quota, RuntimeError, ValueError, TimeoutError))

@@ -51,6 +51,21 @@ def test_timing_summary_separates_attempts_and_counts_failures():
     assert "private" not in output and f"{1:032x}" not in output
 
 
+def test_an_outage_is_counted_apart_from_an_empty_allowance():
+    stopped = {"timings_ms": {"1.prepare": 8}, "failed_stage": "1.prepare"}
+    output = summarize(
+        [
+            record(
+                1, outcome="unavailable", error_types=["StorageFailure", "PoolTimeout"], **stopped
+            ),
+            record(2, outcome="quota", error_types=["Quota"], **stopped),
+        ]
+    )
+    assert "StorageFailure < PoolTimeout  1" in output and "Quota  1" in output
+    rows = {line.split()[0]: line.split()[1:] for line in output.splitlines()[2:4]}
+    assert rows["1.prepare"] == ["2", "8", "8", "2", "0"]
+
+
 @pytest.mark.parametrize(
     "rows",
     [

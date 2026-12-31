@@ -24,7 +24,17 @@ from apps.api.evidence import (
     validate_span,
 )
 from apps.api.main import create_app
-from apps.api.providers import RULES, STREAM, VALIDATION, Fixture, Live, Quota, Retryable, Settings
+from apps.api.providers import (
+    RULES,
+    STREAM,
+    VALIDATION,
+    Fixture,
+    Live,
+    Quota,
+    Retryable,
+    Settings,
+    StorageFailure,
+)
 from apps.api.workflow import Workflow
 from ingestion.corpus import MANIFEST
 from retrieval.encoders import FIXTURE
@@ -333,17 +343,22 @@ def test_expired_beta_deadline_stops_before_retrieval_and_does_not_affect_replay
     store.record.assert_awaited_once()
 
 
-def test_exhausted_or_unverifiable_quota_blocks_provider():
+@pytest.mark.parametrize(
+    ("reply", "code", "error"),
+    [(TimeoutError(), "unavailable", StorageFailure), ([False], "quota", Quota)],
+    ids=["unverifiable", "exhausted"],
+)
+def test_exhausted_or_unverifiable_quota_blocks_provider(reply, code, error):
     store = AsyncMock()
-    store.reserve.side_effect = TimeoutError
+    store.reserve.side_effect = reply
     model = Live(
         Settings(gemini_key="fake", gemini_free_verified=True, daily_calls=4, daily_tokens=50000),
         store,
     )
     model.google = AsyncMock()
     events = checked(Workflow(Search([[row()]]), model))
-    assert events[-1].code == "quota"
-    with pytest.raises(Quota):
+    assert events[-1].code == code
+    with pytest.raises(error):
         asyncio.run(model.reserve(1))
     assert store.reserve.await_count == 1
     model.google.assert_not_called()
