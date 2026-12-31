@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --no-audit --no-fund",
+  "buildCommand": "test \"$VERCEL_ENV:$VERCEL_GIT_COMMIT_REF\" = preview:main && test -n \"$NEXT_PUBLIC_API_ORIGIN\" && npm run build && grep -Fq 'Ask live' out/index.html",
+  "outputDirectory": "out",
+  "trailingSlash": true,
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  }
+}

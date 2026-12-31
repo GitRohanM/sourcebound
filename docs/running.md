@@ -213,4 +213,4 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 
 Vercel automatically publishes the [public demo](https://sourcebound-theta.vercel.app) when a commit lands on `main`. The [deployment configuration](../vercel.json) disables builds for other branches and clears `NEXT_PUBLIC_API_ORIGIN` so the public site only replays recorded answers.
 
-The [private version](private-version.md) still requires a separate manual deployment. Its generated configuration disables Git deployments on every branch.
+The [private version](private-version.md#release-a-new-version) follows `main` in a separate Vercel project. It builds from [apps/web](../apps/web/vercel.json) and stays behind Vercel Authentication. Manual exports still disable Git deployments.
