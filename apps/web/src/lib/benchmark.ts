@@ -1,4 +1,5 @@
 import { z } from "zod";
+import attribution from "../../../../evals/data/attribution.json";
 import split from "../../../../evals/data/split.json";
 import indexes from "../../../../retrieval/indexes.json";
 
@@ -167,6 +168,23 @@ export function standing(result: { evaluation?: Evaluation; split_id?: string },
   return "current";
 }
 
+const reviewer = z.enum(["ai", "person", "mixed"]);
+export type Reviewer = z.infer<typeof reviewer>;
+
+// The two oldest results keep the reviewers they were published with. Later ones carry a record
+// that was saved before their first question. The search test follows today's reviews instead.
+const reviewers = z.strictObject({
+  runs: z.record(z.string().regex(/^[a-f0-9]{32}$/), z.strictObject({ answers: reviewer, labels: reviewer })),
+  search_labels: reviewer,
+}).parse(attribution);
+export const searchReviewer = reviewers.search_labels;
+
+function attributed(result: { schema_version: number; run_id: string; answers_checked_by: Reviewer; labels_checked_by: Reviewer }) {
+  const pinned = reviewers.runs[result.run_id];
+  return pinned ? pinned.answers === result.answers_checked_by && pinned.labels === result.labels_checked_by
+    : result.schema_version !== 1;
+}
+
 const schema = z.union([z.literal(1), z.literal(2)]);
 const commit = z.string().regex(/^[a-f0-9]{40}$/);
 
@@ -179,8 +197,8 @@ export const recorded = z.strictObject({
   answered: count.max(8), declined: count.max(4), answerable: z.literal(8), unanswerable: z.literal(4),
   errors: count.max(12), median_ms: z.number().nonnegative(), correct: caseIds.max(12),
   // Who did the checking decides what the pages may claim. An AI check is never shown as a person's.
-  answers_checked_by: z.enum(["ai", "person"]), labels_checked_by: z.enum(["ai", "person"]),
-}).refine(r => new Set(r.correct).size === r.correct.length && r.answered + r.declined === r.correct.length &&
+  answers_checked_by: reviewer, labels_checked_by: reviewer,
+}).refine(attributed).refine(r => new Set(r.correct).size === r.correct.length && r.answered + r.declined === r.correct.length &&
   r.correct.length + r.errors <= 12 &&
   (r.schema_version === 2) === Boolean(r.evaluation) && (r.schema_version === 2) === Boolean(r.commit));
 
@@ -194,10 +212,12 @@ export const finalTest = z.strictObject({
   writer: z.literal("gemini-3.5-flash-lite"), grader: z.literal("gemini-3.5-flash-lite"),
   encoder: z.literal("gemini-embedding-2"),
   answerable: count, answered: count, unanswerable: count, declined: count, left_out: count,
-  errors: count, reasons: z.record(z.string(), count), median_ms: ms,
+  errors: count, reasons: z.record(z.string(), count.positive()), median_ms: ms,
   answers_checked_by: z.literal("person"), labels_checked_by: z.literal("person"),
   labels_planted: z.literal(4), labels_pointed_out: count.max(4),
-}).refine(r => (r.schema_version === 2) === Boolean(r.evaluation) &&
+}).refine(attributed).refine(r => (r.schema_version === 2) === Boolean(r.evaluation) &&
   r.answerable + r.unanswerable + r.left_out === 20 && r.answered <= r.answerable &&
   r.declined <= r.unanswerable && r.answered + r.declined + r.errors <= r.answerable + r.unanswerable &&
   Object.values(r.reasons).reduce((sum, n) => sum + n, 0) === r.errors);
+
+export type FinalTest = z.infer<typeof finalTest>;

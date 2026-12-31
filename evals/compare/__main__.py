@@ -97,10 +97,12 @@ def validate():
         raise ValueError("Report label count is stale")
     if set(PUBLIC.iterdir()) - {PUBLIC / "development.json", PUBLIC / "recorded.json"}:
         raise ValueError("Unexpected public benchmark file")
+    from evals.attribution import check_search
     from evals.provenance import check
     from evals.recording import validate_public
 
     now = check(dev)
+    check_search(dev)
     for name, state in validate_public().items():
         print(f"{name.capitalize()}: {state}")
     print("Today's app", now.digest[:12])

@@ -22,6 +22,8 @@ from ingestion.corpus import ROOT, digest
 from retrieval.encoders import PREFERRED
 from retrieval.indexes import INDEXES
 
+from . import attribution
+from .attribution import Reviewer, checked_by
 from .compare.report import Audit, Commit, Config, RunID
 from .compare.runs import (
     PUBLIC,
@@ -45,7 +47,6 @@ from .dataset import DATA, HERE, approved, load_development, reviewed_labels, ve
 from .frozen import read_pages
 from .provenance import Evaluation, remember, remembered, standing
 from .provenance import current as current_app
-from .review import AI_REVIEWER
 
 SUMMARY = PUBLIC / "recorded.json"
 REPLAYS = PUBLIC.parent / "replays"
@@ -80,6 +81,11 @@ def configuration(dev):
     )
 
 
+def ready(dev):
+    if not set(RECORDED) <= approved(dev, DATA / "reviews.json"):
+        raise ValueError("Approve the expected answers for all twelve questions first")
+
+
 def open_run(dev):
     """Continue the run with this exact setup. A finished run is never repeated for a better score."""
     config = configuration(dev)
@@ -88,10 +94,13 @@ def open_run(dev):
             run, folder = read_run(path.parent.name)
             if run.config == config:
                 return run, folder
+    ready(dev)
     run = new_run("recording", config)
     folder = RUNS / run.id
     folder.mkdir(parents=True, exist_ok=False)
     remember(folder, dev)
+    reviews = reviewed_labels(dev, DATA / "reviews.json")
+    attribution.freeze(folder, run, choose(dev, run.stage), reviews)
     write(folder / "run.json", run.model_dump(mode="json"))
     return run, folder
 
@@ -265,8 +274,7 @@ async def ask_each(
 async def record(cfg, run, folder, dev, pages, **options):
     if run.stage != "recording" or run.config != configuration(dev):
         raise ValueError("The code or questions changed since this recording started")
-    if not set(RECORDED) <= approved(dev, DATA / "reviews.json"):
-        raise ValueError("Approve the expected answers for all twelve questions first")
+    ready(dev)
     return await ask_each(cfg, run, folder, choose(dev, run.stage), pages, **options)
 
 
@@ -346,14 +354,6 @@ def import_reviews(run, folder, dev, pages, source, reviewer):
     save_audits(folder, run, cases, found, labels, batch, reviewer, release=True)
 
 
-def checked_by(reviewers):
-    return "person" if reviewers and AI_REVIEWER not in reviewers else "ai"
-
-
-def labels_checked_by(dev):
-    return checked_by({r.reviewer for r in reviewed_labels(dev, DATA / "reviews.json").values()})
-
-
 class Summary(Strict):
     """Every question counts, including errors. Replays exist only for the correct ones.
 
@@ -375,8 +375,8 @@ class Summary(Strict):
     errors: Annotated[int, Field(ge=0, le=12)]
     median_ms: Annotated[float, Field(ge=0)]
     # The site takes its wording from these, so it cannot claim a review that did not happen.
-    answers_checked_by: Literal["ai", "person"]
-    labels_checked_by: Literal["ai", "person"]
+    answers_checked_by: Reviewer
+    labels_checked_by: Reviewer
     correct: list[Annotated[str, Field(pattern=r"^D[0-9]{2}$")]]
 
     @model_validator(mode="after")
@@ -416,7 +416,7 @@ def publish(run, folder, dev, pages):
         errors=sum(r.outcome == "error" for r in found),
         median_ms=round(median(r.terminal_ms for r in found)),
         answers_checked_by=checked_by({audit.reviewer for audit in audits.values()}),
-        labels_checked_by=labels_checked_by(dev),
+        labels_checked_by=attribution.labels_checked_by(folder, run, cases),
         correct=[c.id for c in good],
     )
     bundles = {c.id: approved_replay(run, folder, c.id, "B") for c in good}
@@ -440,8 +440,7 @@ def validate_public():
         return {}
     summary = Summary.model_validate(load(SUMMARY))
     dev = load_development()
-    if summary.labels_checked_by != labels_checked_by(dev):
-        raise ValueError("The site names the wrong reviewer for the expected answers")
+    attribution.check_result(summary)
     kinds = {c.id: c.expected == "answer" for c in choose(dev, "recording")}
     if (
         names != [i + "-B" for i in sorted(summary.correct)]

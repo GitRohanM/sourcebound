@@ -8,8 +8,6 @@ import { repository } from "@/lib/site";
 export const metadata = { title: "About" };
 const final = finalScore();
 const score = recordedScore();
-// True of this recording only, so a new one drops the explanation instead of inheriting it.
-const explained = score.run_id === "b2bcacef8dc34534a4f188c375b519ea";
 
 export default function Page() {
   return <article className="frame work prose">
@@ -44,10 +42,8 @@ export default function Page() {
     <p>The final test used {final.asked} questions that stayed sealed while I built the app. Once the code was frozen,
       Gemini was asked each one once. The app handled {final.right} correctly: {final.answered} of {final.answerable} answers
       to questions the docs cover, and {final.declined} of {final.unanswerable} refusals where they don’t.{final.historical && " The app has changed since, so that score belongs to the version I tested."}</p>
-    <p>I checked every reply by hand, and all of them were right. The other two questions got no reply. A request to
-      Gemini failed during the evidence check, and the app didn’t try again. See
-      the <Link href="/benchmarks/">full results</Link>, or <Link href="/chat/">read the answers</Link> from an earlier set
-      of twelve questions.</p>
+    <p>{final.words.checked} {final.words.outcome} See the <Link href="/benchmarks/">full results</Link>,
+      or <Link href="/chat/">read the answers</Link> from {score.historical ? "an earlier" : "a separate"} set of twelve questions.</p>
 
     <h2>What didn’t work</h2>
     <h3>Searching a second time</h3>
@@ -64,9 +60,8 @@ export default function Page() {
       The next live answer was written in about three seconds.</p>
 
     <h2>What’s next</h2>
-    <p>Finding out whether trying a failed Gemini request once more helps. Both misses in the final test came from a
-      single failed request. The app can now try once more, but only when Gemini says the problem is temporary and there’s
-      time and allowance left. It stays off until real failures show that it would help.{explained && <> The earlier set had one miss, at the same step, and that question passed all eight times when
+    <p>Finding out whether trying a failed Gemini request once more helps.{final.words.known && " Both misses in the final test came from a single failed request."} The app can now try once more, but only when Gemini says the problem is temporary and there’s
+      time and allowance left. It stays off until real failures show that it would help.{score.words.known && <> The earlier set had one miss, at the same step, and that question passed all eight times when
       it was asked again.</>} The sealed questions have been used now, so measuring the change fairly needs new ones.</p>
 
     <h2>Limits</h2>

@@ -444,28 +444,97 @@ def test_planted_answers_never_reach_the_public_files(material, folders, monkeyp
     assert not names & {i + "-B.json" for i in recording.PLANTED}
 
 
-def test_the_published_record_says_who_did_the_checking(material, folders, monkeypatch):
-    dev = material[0]
+def test_the_published_record_says_who_checked_the_answers(material, folders, monkeypatch):
     _, run, folder = session(material, monkeypatch)
     source = decisions(run, folder, material)
     for reviewer, expected in ((AI_REVIEWER, "ai"), ("tester", "person")):
         recording.import_reviews(run, folder, *material, source, reviewer)
         assert recording.publish(run, folder, *material).answers_checked_by == expected
-    ledger = {
+    data = json.loads(source.read_text())
+    source.write_text(json.dumps({**data, "decisions": data["decisions"][:1]}))
+    recording.import_reviews(run, folder, *material, source, AI_REVIEWER)
+    assert recording.publish(run, folder, *material).answers_checked_by == "mixed"
+    text = recording.SUMMARY.read_text(encoding="utf8")
+    assert "tester" not in text and AI_REVIEWER not in text
+
+
+@pytest.fixture
+def ledger(material, folders, monkeypatch):
+    """A review list that a test can change, starting with a person for every label."""
+    rows = {
         c.id: {"reviewer": "tester", "decision": "approved", "fingerprint": c.fingerprint}
-        for c in dev.cases
+        for c in material[0].cases
     }
+
+    def save(**changes):
+        for case_id, change in changes.items():
+            rows[case_id] |= change
+        (folders / "reviews.json").write_text(json.dumps(rows))
+
     monkeypatch.setattr(recording, "DATA", folders)
-    # One label left to the AI keeps the whole set marked as AI-checked.
-    for reviewer, expected in (("tester", "person"), (AI_REVIEWER, "ai")):
-        ledger["D40"]["reviewer"] = reviewer
-        (folders / "reviews.json").write_text(json.dumps(ledger))
+    save()
+    return save
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        ({}, "person"),
+        # D40 was never recorded, so who checked it says nothing about this run.
+        ({"D40": AI_REVIEWER}, "person"),
+        ({"D05": AI_REVIEWER}, "mixed"),
+        (dict.fromkeys(RECORDED, AI_REVIEWER), "ai"),
+    ],
+    ids=["person", "unrelated", "mixed", "ai"],
+)
+def test_later_reviews_never_change_who_checked_a_recording(
+    before, expected, ledger, material, folders, monkeypatch
+):
+    ledger(**{key: {"reviewer": name} for key, name in before.items()})
+    _, run, folder = session(material, monkeypatch, max_calls=3)
+    saved = (folder / "labels.json").read_text(encoding="utf8")
+    assert "tester" not in saved and AI_REVIEWER not in saved
+    session(material, monkeypatch)
+    recording.import_reviews(run, folder, *material, decisions(run, folder, material), "tester")
+    for reviewer in ("tester", AI_REVIEWER):
+        ledger(**{c.id: {"reviewer": reviewer} for c in material[0].cases})
         assert recording.publish(run, folder, *material).labels_checked_by == expected
         recording.validate_public()
-    ledger["D40"]["reviewer"] = "tester"
-    (folders / "reviews.json").write_text(json.dumps(ledger))
-    with pytest.raises(ValueError, match="names the wrong reviewer"):
-        recording.validate_public()
+    assert (folder / "labels.json").read_text(encoding="utf8") == saved
+    # Withdrawing an approval that the score depends on still stops publication.
+    ledger(D40={"decision": "rejected"})
+    recording.publish(run, folder, *material)
+    ledger(D05={"decision": "rejected"})
+    with pytest.raises(ValueError, match="label approval for D05"):
+        recording.publish(run, folder, *material)
+
+
+def test_a_run_without_a_matching_reviewer_record_cannot_be_published(
+    material, folders, monkeypatch
+):
+    _, run, folder = session(material, monkeypatch)
+    recording.import_reviews(run, folder, *material, decisions(run, folder, material), "tester")
+    path = folder / "labels.json"
+    saved = json.loads(path.read_text(encoding="utf8"))
+    person = {**saved["labels"]["D05"], "checked_by": "person"}
+    for change in (
+        {"run": "f" * 32},
+        {"labels": {**saved["labels"], "D05": person}},
+        {"labels": {k: v for k, v in saved["labels"].items() if k != "D05"}},
+    ):
+        path.write_text(json.dumps({**saved, **change}))
+        with pytest.raises(ValueError, match="doesn't match"):
+            recording.publish(run, folder, *material)
+    path.unlink()
+    with pytest.raises(ValueError, match="did not save who checked"):
+        recording.publish(run, folder, *material)
+
+
+def test_nothing_is_recorded_before_its_labels_are_approved(ledger, material, monkeypatch):
+    ledger(D05={"decision": "rejected"})
+    with pytest.raises(ValueError, match="Approve the expected answers"):
+        session(material, monkeypatch)
+    assert not recording.RUNS.exists()
 
 
 def test_readme_claims_a_human_check_only_when_the_record_does():

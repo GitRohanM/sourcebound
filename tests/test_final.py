@@ -279,6 +279,9 @@ def test_the_public_result_counts_everything_and_names_nothing(sealed, material,
     assert (result.left_out, result.errors) == (1, 2)
     assert (result.labels_planted, result.labels_pointed_out) == (4, 0)
     assert result.reasons == {"provider_error": 1, "unexpected": 1}
+    assert result.labels_checked_by == "person"
+    kinds = json.loads((sealed.folder / "labels.json").read_text(encoding="utf8"))["labels"]
+    assert len(kinds) == 19 and "H03" not in kinds
     text = final.RESULT.read_text(encoding="utf8")
     assert "tester" not in text and "private" not in text and '"H' not in text
     assert not any(c.question in text or c.family in text for c in sealed.data.cases)
