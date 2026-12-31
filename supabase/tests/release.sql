@@ -48,6 +48,19 @@ begin
         and relname in ('beta_testers','beta_responses','beta_usage','beta_holds')
         and relrowsecurity) <> 4
     then raise exception 'Beta tables missing or unprotected'; end if;
+    if to_regclass('sourcebound.release_migrations') is not null then
+        if exists (select from pg_roles where rolname = 'sourcebound_release'
+                   and (rolsuper or rolcreaterole or rolcreatedb or rolbypassrls or rolcanlogin))
+           or pg_has_role(api, 'sourcebound_release', 'member')
+           or has_schema_privilege('sourcebound_release', 'sourcebound', 'create')
+           or has_table_privilege('sourcebound_release', 'sourcebound.release_migrations',
+                                  'insert,update,delete,truncate')
+           or exists (select from pg_class where relnamespace='sourcebound'::regnamespace
+                      and (relname like 'beta_%' or relname='daily_usage')
+                      and has_table_privilege('sourcebound_release', oid,
+                          'select,insert,update,delete,truncate'))
+        then raise exception 'Unexpected release privileges'; end if;
+    end if;
 end $$;
 
 select pg_database_size(current_database()) as database_bytes,

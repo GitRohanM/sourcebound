@@ -111,7 +111,10 @@ def create_app(settings=None, *, store=None, model_factory=None):
     async def lifespan(app):
         database = store
         if database is None and config.database_url:
-            database = Store(config.database_url.get_secret_value())
+            database = Store(
+                config.database_url.get_secret_value(),
+                revision=INDEXES[config.live_encoder] if pilot else None,
+            )
             await database.pool.open()
         app.state.store = database
         try:
@@ -157,7 +160,9 @@ def create_app(settings=None, *, store=None, model_factory=None):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Sourcebound-Access"] = "pilot" if pilot else "fixture"
         try:
-            await catalog()
+            docs, _ = await catalog()
+            if pilot:
+                response.headers["X-Sourcebound-Pinned-Revision"] = docs.revision
             if config.beta:
                 # Fail readiness on a missing beta migration before accepting traffic.
                 await api.state.store.tester("")

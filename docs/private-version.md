@@ -149,7 +149,7 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 
 ## Release a new version
 
-Merging into `main` starts a protected Vercel preview and a separate public replay build. Render waits for the GitHub checks. Database migrations and index updates remain manual. Keep the new site compatible with the previous API while the builds finish.
+Merging into `main` starts a protected Vercel preview and a separate public replay build. Render waits for the GitHub checks. After [one-time database enrollment](database-releases.md), the last check can apply safe schema additions and publish a reviewed semantic snapshot. Keep the new site compatible with the previous API while the builds finish.
 
 1. **Note what runs now.** Copy the commit, API address and preview address from Render and Vercel. Check that both still have the old version to go back to, that every plan is still free and that billing is off.
 
@@ -165,7 +165,7 @@ Merging into `main` starts a protected Vercel preview and a separate public repl
    uv run --locked --offline --all-extras python -m scripts.pilot note --commit NEW_COMMIT --api-origin $api --web-origin https://NEW-PREVIEW-HOST --previous OLD_NOTE
    ```
 
-4. **Update the database first** if needed. Wait until no question is running. Apply the listed migrations in order, then run [the permission checks](../supabase/tests/release.sql) as the owner. Stop if they fail. Publish any required index before merging.
+4. **Check the release mode.** In `apply` mode, let the release job handle eligible changes. Follow the [owner review procedure](database-releases.md#owner-review) for other SQL. Before enrollment, apply missing SQL in order, verify the grants and coordinate any index change manually.
 5. **Merge and verify** that the private preview and Render both serve the merged commit. Check the branch URL in a private window for the sign-in prompt. Keep the same allowed origin, keys and limits, and keep `SOURCEBOUND_API_GRADE_RETRY` off.
 6. **[Check it](#check-a-deployment)** without a question first. Each real question is a separate decision.
 

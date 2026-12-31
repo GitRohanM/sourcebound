@@ -53,8 +53,9 @@ async def configure(conn):
 
 
 class Store:
-    def __init__(self, url, *, cache_queries=True):
+    def __init__(self, url, *, cache_queries=True, revision=None):
         self.cache_queries = cache_queries
+        self.revision = revision
         self.pool = AsyncConnectionPool(
             url,
             open=False,
@@ -67,7 +68,12 @@ class Store:
         self.cache = {}
 
     async def catalog(self) -> tuple[Documents, str]:
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
+            if self.revision:
+                # Set only for this read. A pooled connection must never leak its pin.
+                await conn.execute(
+                    "select set_config('sourcebound.revision', %s, true)", (self.revision,)
+                )
             rows = await (
                 await conn.execute("select * from ready_documents order by id")
             ).fetchall()

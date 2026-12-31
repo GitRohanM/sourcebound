@@ -29,6 +29,7 @@ from scripts.release import fingerprint, inventory, verified_image, verify
 
 ORIGIN = "http://127.0.0.1:4186"
 IMAGE = "sourcebound-api:phase6"
+PILOT_IMAGE = "sourcebound-api:pilot"
 PG = (
     "pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"
 )
@@ -190,7 +191,15 @@ def pilot_check(db, client, token):
     finally:
         publish(db, REVISION, expected=revision)
     assert client.get("/ready").status_code == 503
-    print("Simulated pilot passed index switching, preflight, authentication and quota denial")
+    # A staged revision alone must stay unavailable. Once the release has qualified it,
+    # this instance must stay healthy even as another revision becomes the default.
+    db.execute("insert into sourcebound.release_pins(revision) values (%s)", (revision,))
+    ready = client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.headers["x-sourcebound-pinned-revision"] == revision
+    assert client.get("/api/v1/documents").json()["revision"] == revision
+    assert active(db) == REVISION
+    print("Simulated pilot passed revision pinning, preflight, authentication and quota denial")
 
 
 def main():
@@ -207,7 +216,7 @@ def main():
     image = verified_image(args.restore) if args.restore else IMAGE
     extras = []
     if args.pilot:
-        image = "sourcebound-api:pilot"
+        image = PILOT_IMAGE
         token = secrets.token_urlsafe(32)
         for setting in (
             "PUBLIC=false",
