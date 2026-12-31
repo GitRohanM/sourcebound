@@ -211,4 +211,6 @@ uv run --locked --all-extras python -m scripts.rehearse --restore $archive
 
 `verify` checks that the site, image, settings and published answers still belong together. `rehearse` starts temporary containers, tries an incompatible index, then restores the right one. Run it without options to test the packaged API alone.
 
-The demo site is hosted on Vercel from [vercel.json](../vercel.json), with automatic deployments off. The [private version](private-version.md) is separate.
+Vercel automatically publishes the [public demo](https://sourcebound-theta.vercel.app) when a commit lands on `main`. The [deployment configuration](../vercel.json) disables builds for other branches and clears `NEXT_PUBLIC_API_ORIGIN` so the public site only replays recorded answers.
+
+The [private version](private-version.md) still requires a separate manual deployment. Its generated configuration disables Git deployments on every branch.

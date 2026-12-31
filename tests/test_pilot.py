@@ -156,6 +156,16 @@ def test_allowance_is_private_read_only_and_never_calls_the_model():
     asyncio.run(check())
 
 
+def test_only_main_deploys_the_replay_site_automatically():
+    config = json.loads((ROOT / "vercel.json").read_text(encoding="utf8"))
+    assert config["git"]["deploymentEnabled"] == {"**": False, "main": True}
+    assert config["buildCommand"].startswith("NEXT_PUBLIC_API_ORIGIN='' ")
+    assert config["outputDirectory"] == "apps/web/out"
+    headers = config["headers"][0]["headers"]
+    policy = next(h["value"] for h in headers if h["key"] == "Content-Security-Policy")
+    assert policy.split(";")[0] == "connect-src 'self'"
+
+
 def test_pilot_build_limits_connections_to_one_extra_host():
     target = "https://api.example.org"
     config = pilot_configuration(target)

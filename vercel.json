@@ -5,7 +5,12 @@
   "buildCommand": "NEXT_PUBLIC_API_ORIGIN='' npm --prefix apps/web run build",
   "outputDirectory": "apps/web/out",
   "trailingSlash": true,
-  "git": { "deploymentEnabled": false },
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
