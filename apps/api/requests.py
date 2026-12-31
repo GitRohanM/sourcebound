@@ -42,7 +42,7 @@ BREAK = rf"""
   | (?:(?<=[?;])|;)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?={CLAUSE}|{TELL}|(?:{IS}|{DO})\s+\S)
     # After a question mark, anything that ends in another one is a question too.
   | (?<=\?)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
-  | (?<=\?)(?=\w+\s)(?={START})
+  | (?P<glued>(?<=\?)(?=\w+\s)(?={START}))
   | [,;]?\s+{AND}\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
   | (?P<comma>,)?\s+{AND}\s+(?:also\s+)?(?P<subject>(?=(?:{IS}|{DO})\s))
     # "What is the URL, is it public?"
@@ -205,6 +205,10 @@ POLITE = re.compile(
     [ \t,]*(?:[.!?;]+(?=\s|$)|\s*$|(?=\n))""",
     FLAGS,
 )
+# The question mark in "/items?is active=true" belongs to the address. After "/docs?is it public"
+# a question follows, because it names what it asks about.
+ADDRESS = re.compile(r"(?:^|\s)(?:https?://|[/?])\S*$", re.IGNORECASE)
+ASKS_ANEW = re.compile(rf"{CLAUSE}|(?:{IS})\s+(?:(?:{DET})\b|{NAME})", FLAGS)
 BARE_VERBS = re.compile(r"\w+(?:\s*,\s*\w+)*")
 
 # "What are the URLs for the docs and the schema": one subject with two targets.
@@ -416,6 +420,10 @@ def _clauses(text, unsure):
         piece = text[start : match.start()]
         if ASKED.search(piece) and POLITE.match(text, match.end()):
             continue
+        if match["glued"] is not None and ADDRESS.search(piece):
+            rest = text[match.end() :]
+            if not (ASKS_ANEW.match(rest) or OWN_STATE.match(rest)):
+                continue
         if match["loose"] is not None:
             new = after_asking(piece, text[match.end() :])
             if new is None and unsure is not None:
