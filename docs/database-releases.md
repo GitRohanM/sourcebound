@@ -9,6 +9,8 @@
 3. Apply only missing reviewed migrations, in order, as the owner. The [pinning migration](../supabase/migrations/20270101000000_release_pins.sql) adds a group role, two private tables, a constrained function and a revision-aware view. Run [the permission checks](../supabase/tests/release.sql). Confirm that the API still works. An empty database must have its first reviewed index published separately.
 4. From the exact checkout that matches the applied files, run the offline plan below. Confirm each checksum, then replace `REVIEWED_HASH` with the displayed file fingerprint. Read the generated SQL before executing it in the owner session. It records the **entire** reviewed file set. It does not execute the migrations or repair Supabase's own history.
 
+   Supabase's own tools can record an update under the time it was applied instead of the time in the file name. The generated SQL accepts such an entry only if its name and its exact SQL match a reviewed file. For anything else it stops and lists the versions it doesn't know. Compare the SQL that Supabase saved for them with the files. If it differs, find out what really ran before you continue. Never edit Supabase's history just to get past this check.
+
    ```powershell
    uv run --locked python -m scripts.db_release plan
    uv run --locked python -m scripts.db_release receipt --confirm REVIEWED_HASH
@@ -34,13 +36,31 @@
    | `SOURCEBOUND_API_ORIGIN` | Variable | The API's HTTPS origin without a path |
    | `SUPABASE_FREE_VERIFIED` | Variable | `true` only after checking the plan and remaining usage |
 
-   The client uses port 5432 and verifies the server certificate and hostname. Use the session pooler. Never weaken TLS to work around a connection failure.
+   The client uses port 5432 and verifies the server certificate and hostname. Use the session pooler. Supabase signs its database certificates itself, so the client trusts only [its root certificate](../supabase/prod-ca-2021.crt), which is public and runs out on 26 April 2031. If Supabase replaces it, download the new one from **Database settings → SSL configuration**, compare its fingerprint with a second official source and update the test that pins it. Never weaken TLS to work around a connection failure.
 
 7. Set **repository variable** `SOURCEBOUND_RELEASE_MODE` to `dry-run`. Run Checks on a normal main push or re-run the latest main push workflow. A dry run rehearses the SQL and index switch inside a rolled-back transaction. Pending changes deliberately fail this check so Render cannot ship an API that needs them. Verify the summary and the unchanged live revision. Set the variable to `apply` for subsequent releases, or re-run the failed release on that same head after reviewing its plan. An invalid nonempty mode blocks release.
 
 ## 2. Review migrations
 
 The [release runner](../scripts/db_release.py) checks file hashes and ordering against `sourcebound.release_migrations`. Each new filename begins with a unique, increasing 14-digit timestamp. Automatic SQL is limited to a single nullable column on `documents`, `passages` or `revisions` using `text`, `integer`, `bigint`, `boolean`, `jsonb` or `timestamptz`. For example, a file can contain `alter table sourcebound.documents add column subtitle text;`. The owner function constructs the statement from checked parameters. It never executes a submitted SQL string.
+
+### Measure the search scores again
+
+The search report and the app's fingerprint cover every migration file, so a new one makes both out of date and stops the checks. After adding a file, start a throwaway database, apply every migration to it and run both commands. Then commit the two files they update.
+
+```powershell
+docker run -d --rm --name scores -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=sourcebound -p 127.0.0.1:55433:5432 pgvector/pgvector:pg17
+do { Start-Sleep 1; docker exec scores pg_isready -q -h 127.0.0.1 -U postgres } until ($LASTEXITCODE -eq 0)
+Get-ChildItem supabase/migrations/*.sql | Sort-Object Name | ForEach-Object {
+  Get-Content -Raw $_ | docker exec -i scores psql -q -h 127.0.0.1 -U postgres -d sourcebound -v ON_ERROR_STOP=1 -1
+}
+$env:SOURCEBOUND_TEST_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:55433/sourcebound'
+uv run --locked --offline --all-extras python -m evals.semantic
+uv run --locked --offline --all-extras python -m evals.provenance
+docker stop scores
+```
+
+If only `retriever_hash` changes in `evals/data/semantic.json`, the scores are the same as before. If a score changes, find out why before you merge.
 
 ### Owner review
 
@@ -61,6 +81,8 @@ The command limits each run to at most 12 calls and refuses requests larger than
 ## 4. Coordinate deployment
 
 Vercel builds independently, so keep the UI compatible with the previous API. Before a switch the release job verifies the current API can serve its pinned revision. It checks the GitHub head, serializes writers, validates both catalogs and tests semantic retrieval. An unexpected head, permission change, missing vector, invalid catalog, lock timeout or concurrent switch aborts the transaction. The old service reads its qualified pin while the new instance reads its own pin. In-flight queries continue using their starting revision.
+
+The job loads the index and asks GitHub for the current head first. It adds columns last, because that locks a table until the commit and live questions have to wait. With a simulated quarter-second delay to the database, the longest wait was 1.5 seconds, and the API allows 3. An index that fills a new column needs that column to exist already, so release the column first and the index afterwards.
 
 ## 5. Check health and recover
 

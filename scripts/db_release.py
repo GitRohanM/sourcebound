@@ -19,6 +19,8 @@ from scripts.pilot import origin, to_apply
 
 MIGRATIONS = ROOT / "supabase/migrations"
 CHECKS = ROOT / "supabase/tests/release.sql"
+# Supabase signs its database certificates itself, so no public root can verify them.
+CA = ROOT / "supabase/prod-ca-2021.crt"
 INSTALL = "20270101000000_release_pins.sql"
 MAX_BYTES = 400_000_000  # Leave at least 100 MB of the free project allowance unused.
 NAME = re.compile(r"[0-9]{14}_[a-z0-9_]+\.sql")
@@ -92,6 +94,8 @@ lock table sourcebound.release_migrations in exclusive mode;
 create temporary table reviewed(filename text primary key, checksum text) on commit drop;
 insert into reviewed values {values};
 do $$
+declare
+    unknown text;
 begin
     if exists (select filename,checksum from sourcebound.release_migrations
                except select * from reviewed)
@@ -101,9 +105,17 @@ begin
                                   where m.filename=r.filename))
     then raise exception 'Existing release ledger disagrees with reviewed files'; end if;
     if to_regclass('supabase_migrations.schema_migrations') is not null then
-        if exists (select version from supabase_migrations.schema_migrations
-                   except select left(filename,14) from reviewed)
-        then raise exception 'Reconcile unknown Supabase versions before enrollment'; end if;
+        -- Supabase's own tools can record a different time for a reviewed file. Accept that only
+        -- when the name and the exact SQL are the same.
+        select string_agg(s.version, ', ' order by s.version) into unknown
+        from supabase_migrations.schema_migrations s
+        where not exists (
+            select from reviewed r where left(r.filename,14) = s.version
+               or (substr(r.filename,16) = s.name || '.sql' and r.checksum = encode(
+                   sha256(convert_to(array_to_string(s.statements,''),'UTF8')),'hex')));
+        if unknown is not null
+        then raise exception 'Reconcile unknown Supabase versions before enrollment: %', unknown;
+        end if;
     end if;
 end $$;
 insert into sourcebound.release_migrations(filename,checksum)
@@ -172,12 +184,12 @@ def release(db, sql, snapshot, *, apply, api=None, check_head=None):
         check_storage(
             db, 10_000_000 + snapshot.index.estimate()["raw_vector_bytes"] if changing else 0
         )
-        for params in changes:
-            db.execute("select sourcebound.release_column(%s,%s,%s,%s,%s)", params)
-        if history(db) != hashes(sql):
-            raise Blocked("Incomplete migration history")
+        # Do the slow work before anything that live questions would have to wait for.
         if changing:
             snapshot.stage_and_check(db)
+        if check_head and (changes or changing):
+            check_head()
+        if changing:
             db.execute(
                 """insert into sourcebound.release_pins(revision)
                    values (%s),(%s) on conflict do nothing""",
@@ -189,12 +201,15 @@ def release(db, sql, snapshot, *, apply, api=None, check_head=None):
             if changed.rowcount != 1:
                 raise Blocked("Concurrent publication detected")
             snapshot.check_catalog(db, previous)
+        # Adding a column locks its table until the commit, so only quick checks may follow.
+        for params in changes:
+            db.execute("select sourcebound.release_column(%s,%s,%s,%s,%s)", params)
+        if history(db) != hashes(sql):
+            raise Blocked("Incomplete migration history")
         snapshot.check_catalog(db, target)
         if changes or changing:
             validate_grants(db)
             check_storage(db)
-            if check_head:
-                check_head()
     return len(changes), changing
 
 
@@ -226,7 +241,7 @@ def connection():
         user=f"sourcebound_deploy.{ref}",
         password=os.environ["SOURCEBOUND_DEPLOY_PASSWORD"],
         sslmode="verify-full",
-        sslrootcert="system",
+        sslrootcert=str(CA),
         connect_timeout=10,
         autocommit=True,
         row_factory=dict_row,

@@ -150,18 +150,42 @@ def test_release_as_restricted_role_recovers_and_preserves_serving_pins(fresh, m
         assert db_release.history(db) == db_release.hashes(sql)
 
         def moved():
-            if active(db) == target:
-                raise db_release.Blocked("new main")
+            # GitHub can take seconds to answer. Live questions have to keep working meanwhile.
+            with open_as(fresh, options=API_ROLE) as live:
+                live.execute("set statement_timeout = '1s'")
+                assert live.execute("select * from ready_documents").fetchall()
+                query = "select * from api_search(%s,%s,%s,%s,null)"
+                assert live.execute(query, (old, ["body"], "request body", [])).fetchall()
+            raise db_release.Blocked("new main")
 
+        def untouched():
+            assert active(db) == old and db_release.history(db) == db_release.hashes(sql)
+            assert not db.execute("select id from revisions where id=%s", (target,)).fetchone()
+            assert not db.execute(
+                """select 1 from information_schema.columns
+                   where table_schema='sourcebound' and column_name='note'"""
+            ).fetchone()
+
+        released = {"apply": True, "api": "https://api.example.org"}
         with pytest.raises(db_release.Blocked, match="new main"):
-            db_release.release(
-                db, change, snapshot, apply=True, api="https://api.example.org", check_head=moved
-            )
-        assert active(db) == old
-        assert not db.execute("select id from revisions where id=%s", (target,)).fetchone()
-        assert db_release.release(
-            db, change, snapshot, apply=True, api="https://api.example.org"
-        ) == (1, True)
+            db_release.release(db, change, snapshot, **released, check_head=moved)
+        untouched()
+
+        # Fail at the very last check, after everything has been written.
+        checked = []
+
+        def broken(connection):
+            checked.append(active(connection))
+            if len(checked) == 2:
+                raise db_release.Blocked("grants")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(db_release, "validate_grants", broken)
+            with pytest.raises(db_release.Blocked, match="grants"):
+                db_release.release(db, change, snapshot, **released)
+        assert checked == [old, target]
+        untouched()
+        assert db_release.release(db, change, snapshot, **released) == (1, True)
         assert active(db) == target
         assert db_release.release(db, change, snapshot, apply=True) == (0, False)
         assert db_release.history(db) == db_release.hashes(change)
@@ -173,6 +197,45 @@ def test_release_as_restricted_role_recovers_and_preserves_serving_pins(fresh, m
         runner.run(read_pin(target))
         with pytest.raises(RuntimeError, match="No published corpus"):
             runner.run(read_pin("0" * 64))
+
+
+@pytest.mark.parametrize(
+    ("version", "name", "edit", "accepted"),
+    [
+        # Supabase's dashboard tools record their own time instead of the file's.
+        ("20261231053823", "beta_holds", "", True),
+        ("20261231000000", "beta_holds", "", True),
+        ("20261231053823", "beta_holds", "-- changed later", False),
+        ("20261231053823", "other_name", "", False),
+        ("20261231053823", None, None, False),
+    ],
+)
+def test_enrollment_accepts_another_version_only_for_the_same_sql(
+    fresh, version, name, edit, accepted
+):
+    sql = db_release.files()
+    receipt = db_release.enrollment_sql(sql, db_release.fingerprint(sql))
+    with psycopg.connect(fresh, autocommit=True) as owner:
+        for statement in sql.values():
+            owner.execute(statement)
+        owner.execute("create schema supabase_migrations")
+        owner.execute(
+            """create table supabase_migrations.schema_migrations
+               (version text primary key, statements text[], name text)"""
+        )
+        body = None if edit is None else [sql[HOLDS.name] + edit]
+        owner.execute(
+            "insert into supabase_migrations.schema_migrations values (%s,%s,%s)",
+            (version, body, name),
+        )
+        if accepted:
+            owner.execute(receipt)
+        else:
+            with pytest.raises(psycopg.errors.RaiseException, match=version):
+                owner.execute(receipt)
+            owner.execute("rollback")
+        count = owner.execute("select count(*) from sourcebound.release_migrations").fetchone()[0]
+        assert count == (len(sql) if accepted else 0)
 
 
 def test_readiness_fails_when_the_api_lost_a_grant(fresh):

@@ -1,6 +1,9 @@
 """Release safety checks. Never contact Supabase, GitHub, Render or Gemini."""
 
+import hashlib
+import ssl
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -99,6 +102,23 @@ def test_production_target_and_old_api_must_be_verified(monkeypatch):
     )
     with pytest.raises(release.Blocked, match="pin"):
         release.check_pinned("https://api.example.org", "old")
+
+
+def test_connection_trusts_only_the_supabase_root(monkeypatch):
+    """Supabase signs its own certificates, so the public roots on a runner reject every one."""
+    used = {}
+    monkeypatch.setenv("SUPABASE_PROJECT_REF", "a" * 20)
+    monkeypatch.setenv("SUPABASE_SESSION_HOST", "aws-0-ap-southeast-1.pooler.supabase.com")
+    monkeypatch.setenv("SOURCEBOUND_DEPLOY_PASSWORD", "made-up")
+    monkeypatch.setattr(release.psycopg, "connect", lambda **options: used.update(options))
+    release.connection()
+    assert used["sslmode"] == "verify-full"
+    pem = Path(used["sslrootcert"]).read_text(encoding="ascii")
+    assert pem.count("BEGIN CERTIFICATE") == 1
+    # The same value in the official download, in supabase/cli and on the live pooler.
+    assert hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest() == (
+        "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
+    )
 
 
 def test_recovery_can_only_restore_a_previously_qualified_serving_pin(monkeypatch):
