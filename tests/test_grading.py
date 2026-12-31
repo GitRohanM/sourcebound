@@ -242,6 +242,7 @@ def simulate(
     beta=True,
     question=QUESTION,
     history=(),
+    turns=None,
     calls=3,
     tokens=37_500,
     shared=False,
@@ -257,7 +258,8 @@ def simulate(
         question=question,
         document_ids=list(scope.pages),
         expected_revision=scope.revision,
-        history=[
+        history=turns
+        or [
             Turn(question=q, document_ids=list(scope.pages), revision=scope.revision)
             for q in history
         ],
@@ -342,6 +344,10 @@ def simulate(
     sent = sdk.models.generate_content.await_count + sdk.models.embed_content.await_count
     assert len(granted) == log["usage"]["calls"] == sent
     log["denied"] = len(denied)
+    log["admissions"] = store.admit.await_count
+    log["searches"] = [call.args[2] for call in store.retrieve.await_args_list]
+    prompts = [c.kwargs["contents"] for c in sdk.models.generate_content.await_args_list]
+    log["rewrites"] = sum("history" in json.loads(prompt) for prompt in prompts)
     return events, log, scope
 
 
@@ -1031,3 +1037,83 @@ def test_an_answer_that_skips_a_request_shows_nothing(name, cite, library, caplo
     assert (log["outcome"], log["usage"]["calls"]) == ("citation", 3)
     assert not any(e.type == "claim" for e in events)
     assert events[-1].type == "error" and not events[-1].incomplete
+
+
+def earlier(*, revision=SCOPE.revision, pages=SCOPE.pages):
+    return [Turn(question=QUESTION, document_ids=list(pages), revision=revision)]
+
+
+HISTORIES = {
+    "none": None,
+    "usable": earlier(),
+    "stale": earlier(revision="0" * 64),
+    "removed-page": earlier(pages=(*SCOPE.pages, "request-files")),
+    "no-pages": earlier(pages=()),
+}
+
+
+@pytest.mark.parametrize("turns", HISTORIES)
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is it possible to stream events in FastAPI?",
+        "Does it matter which order I declare routes in FastAPI?",
+    ],
+)
+def test_a_complete_question_is_searched_as_written(question, turns, passages, caplog):
+    def reply(*, model, contents, config):
+        payload = json.loads(contents)
+        if "references" in payload:
+            claims = [{"text": "Yes.", "references": [0]}]
+            return sdk_reply(json.dumps({"claims": claims}))
+        part = {"topic": question.rstrip("?"), "evidence": [1]}
+        return sdk_reply(json.dumps({"parts": [part]}))
+
+    events, log, _ = simulate(passages, reply, caplog, question=question, turns=HISTORIES[turns])
+    assert (log["outcome"], log["usage"]["calls"]) == ("answered", 3)
+    assert log["searches"] == [question]
+    assert (log["admissions"], log["rewrites"]) == (1, 0)
+    assert events[-1].type == "done"
+
+
+@pytest.mark.parametrize("turns", HISTORIES)
+@pytest.mark.parametrize("question", ["What about it?", "Can I use it?", "Is it safe to use it?"])
+def test_a_follow_up_uses_only_history_that_still_applies(question, turns, passages, caplog):
+    usable = turns == "usable"
+    replies = model_replies(passages, rewrite=QUESTION)
+    options = {"question": question, "turns": HISTORIES[turns]}
+    # The invitation has three calls, and a rewritten question needs four.
+    events, log, _ = simulate(passages, replies, caplog, **options)
+    assert log["outcome"] == "clarification" and events[-1].type == "done"
+    assert (log["usage"]["calls"], log["rewrites"], log["searches"]) == (0, 0, [])
+    assert log["admissions"] == usable
+    caplog.clear()
+    _, log, _ = simulate(passages, replies, caplog, calls=4, **options)
+    assert log["outcome"] == ("answered" if usable else "clarification")
+    assert (log["usage"]["calls"], log["rewrites"]) == ((4, 1) if usable else (0, 0))
+    assert log["searches"] == ([QUESTION] if usable else [])
+
+
+@pytest.mark.parametrize(
+    ("question", "rewrite"),
+    [
+        # The rewrite has to keep every identifier and be clear itself.
+        ("What about `use_cache`?", "How do I turn off dependency caching?"),
+        ("What about it?", "Which class streams events, which exception handles bad bodies?"),
+        ("What about it?", None),
+    ],
+)
+def test_a_poor_rewrite_asks_the_person_instead_of_searching(question, rewrite, passages, caplog):
+    replies = model_replies(passages, rewrite=rewrite)
+    options = {"question": question, "history": [QUESTION], "calls": 4}
+    _, log, _ = simulate(passages, replies, caplog, **options)
+    assert log["outcome"] == "clarification" and log["searches"] == []
+    assert (log["usage"]["calls"], log["rewrites"]) == (1, 1)
+
+
+def test_nothing_is_routed_without_a_selected_page(passages, caplog):
+    for question in ("Is it possible to upload a file in FastAPI?", "What about it?"):
+        caplog.clear()
+        events, log, _ = simulate([], [], caplog, question=question, turns=earlier(), pages=())
+        assert log["outcome"] == "abstained" and "No pages" in events[-1].message
+        assert (log["admissions"], log["usage"]["calls"]) == (0, 0)
