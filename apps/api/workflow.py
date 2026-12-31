@@ -28,17 +28,13 @@ from .evidence import (
 )
 from .grading import GradeIssue, GradingError
 from .providers import Quota, Retryable
-from .requests import unclear
+from .requests import Route, route, unclear
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
 # The web client stops waiting after 90 s. Leave room for auth, catalog, recording and delivery.
 BETA_WORKFLOW_SECONDS = 75
 # Releases that outlive a cancelled request. The event loop keeps only weak references.
 CLOSING = set()
-FOLLOW_UP = re.compile(
-    r"(?i)^(and\b|what about\b|how about\b|why\??$|(?:can|does|is|will|would) (?:it|that|this)\b)"
-    r"|\b(?:use|apply|configure|call|change|disable) (it|that|those|them|this)\??$"
-)
 STANDALONE = (
     "Please ask this as a complete question that names the topic. "
     "A follow-up needs more calls than your allowance has left. No calls were used."
@@ -97,9 +93,10 @@ class Workflow:
         saved = None
         if not scope.pages:
             return finish("abstained", "No pages are selected. Select at least one source.")
-        if problem := unclear(text):
-            return finish("clarification", problem)
-        if FOLLOW_UP.search(text):
+        kind = route(text)
+        if kind is Route.AMBIGUOUS:
+            return finish("clarification", unclear(text))
+        if kind is Route.FOLLOW_UP:
             history = [
                 t.question
                 for t in query.history
@@ -119,6 +116,8 @@ class Workflow:
                     "clarification",
                     "Please restate the question with the relevant topic or identifier.",
                 )
+            if problem := unclear(rewrite):
+                return finish("clarification", problem)
             text = rewrite
         elif self.model.planned:
             saved = self.store.saved_vector(scope, query, text)

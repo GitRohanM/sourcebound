@@ -8,6 +8,7 @@ together and is left to the grader.
 
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 
 MAX_REQUESTS = 8
 FLAGS = re.IGNORECASE | re.VERBOSE
@@ -108,6 +109,50 @@ NEXT_TARGET = re.compile(
 )
 NAMED = re.compile(NAME, FLAGS)
 ARTICLE = re.compile(rf"\b(?:{DET})\b", FLAGS)
+
+# These openings point back at an earlier question.
+POINTS_BACK = re.compile(
+    r"""^\W*(?:and\b|what\s+about\b|how\s+about\b|why\W*$
+      |(?:can|does|is|will|would)\s+(?:it|that|this)\b)
+    |\b(?:use|apply|configure|call|change|disable)\s+(?:it|that|those|them|this)\W*$""",
+    FLAGS,
+)
+# In "is it possible to …" and "does it matter which …", "it" stands for what follows. In "is it
+# able to …" and "does it work if …" it stands for something said earlier.
+EMPTY_IT = re.compile(
+    r"""^\W*(?:
+      (?:is\s+it|(?:can|will|would)\s+it\s+be)\s+(?:\w+ly\s+)?(?:
+          (?:im)?possible|necessary|required|mandatory|recommended|advisable|allowed|permitted
+        | (?:un)?safe|ok|okay|fine|valid|acceptable|true|important|useful|worth|better|best|enough
+        | easy|easier|hard|difficult|faster|slower|common|normal
+        | (?:an?\s+)?(?:good|bad|better|best|common)\s+(?:idea|practice)
+      )
+    | (?:does|will|would)\s+it\s+(?:
+          matter|help|hurt|make\s+(?:(?:any|an?|more)\s+)?(?:sense|difference)
+      )
+    )\s+(?=(?:for\s+.+?\s+)?to\s|\w+ing\s
+        |(?:which|what|whether|if|how|when|where|who|that)\s)""",
+    FLAGS,
+)
+POINTER = r"(?:it|that|this|those|these|them|one|ones)\b"
+# The first action after "is it possible to" has to come with its own target.
+FIRST_ACTION = re.compile(
+    rf"""\b(?:to|i|we|you)\s+(?:\w+ly\s+)?(?:
+        (?P<missing>
+            [a-z]+\s+{POINTER}
+          | (?:{VERBS}|use|run|call|change|test|start|stop)
+            (?:\W*$|\s+(?:in|on|at|with|for|from|as|by|when|if|here|there|again|twice)\b)
+        )
+      | [a-z]+\b
+    )""",
+    FLAGS,
+)
+POINTS_ONLY = re.compile(rf"^\w+\s+{POINTER}|^(?!.*\band\b).*\b{POINTER}\W*$", FLAGS | re.DOTALL)
+PLAIN = re.compile(
+    rf"""\b(?:{IS}|{DO}|{PRONOUN}|{DET}|be|been|has|have|had|to|for|in|on|at|by|of|as|with|from
+    |and|or|if|which|what|whether|how|when|where|who|why|them|not|also|just|then|here)\b""",
+    FLAGS,
+)
 CODE = re.compile(r"\x60{3}.*?\x60{3}|\x60[^\x60]*\x60", re.DOTALL)
 EDGE = " \t\r\n,;"
 
@@ -202,6 +247,32 @@ def split_requests(question: str) -> list[Request]:
                 if start < end:
                     found.append(Request(len(found) + 1, start, end, question[start:end]))
     return found
+
+
+class Route(StrEnum):
+    STANDALONE = "standalone"
+    FOLLOW_UP = "follow_up"
+    AMBIGUOUS = "ambiguous"
+
+
+def route(question: str) -> Route:
+    """Decide from the wording alone whether a question can be searched as it is."""
+    if unclear(question):
+        return Route.AMBIGUOUS
+    # Later requests may point back at the first one: "which class streams, and can I use it".
+    first = mask(question)[: split_requests(question)[0].end]
+    if not POINTS_BACK.search(first):
+        return Route.STANDALONE
+    opening = EMPTY_IT.match(first)
+    return Route.STANDALONE if opening and has_target(first[opening.end() :]) else Route.FOLLOW_UP
+
+
+def has_target(text):
+    """Tell "to upload a file" from "to use it", "to use in production" and "which one"."""
+    action = FIRST_ACTION.search(text)
+    if (action and action["missing"]) or POINTS_ONLY.search(text):
+        return False
+    return len(re.findall(r"[\w\ufffc]+", PLAIN.sub(" ", text))) >= 2
 
 
 def unclear(question: str) -> str | None:

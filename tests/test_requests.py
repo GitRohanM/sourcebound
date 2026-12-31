@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.api.requests import MAX_REQUESTS, split_requests, unclear
+from apps.api.requests import MAX_REQUESTS, Route, route, split_requests, unclear
 from apps.api.starters import STARTERS
 from evals.dataset import load_development
 
@@ -147,3 +147,63 @@ def test_an_uncertain_split_asks_the_person():
     many = " and ".join(["what is a header"] * (MAX_REQUESTS + 1))
     assert str(MAX_REQUESTS) in unclear(many)
     assert unclear(many.removesuffix(" and what is a header")) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is it possible to upload a file in FastAPI?",
+        "IS IT POSSIBLE TO UPLOAD A FILE?",
+        "Does it matter which order I declare routes in FastAPI?",
+        "Does it make a difference whether middleware is added first?",
+        "Is it safe to rely on Depends for caching?",
+        "Is it better to use `Depends` or a global?",
+        "Would it be possible to stream events over POST?",
+        "Is it possible for a client to send two files?",
+        "Is it worth using background tasks for email?",
+        "Is it true that FastAPI validates response data?",
+        # The pronoun refers to something in the same question.
+        "Is it possible to upload a file and save it?",
+        "Which class streams events and how do I use it?",
+        "How do I copy a model and change it?",
+        "What does `use it` print?",
+    ],
+)
+def test_a_question_that_names_its_subject_stands_alone(question):
+    assert route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What about it?",
+        "What about streaming and validation?",
+        "And the header?",
+        "Why?",
+        "Can I use it?",
+        "How do I disable it?",
+        "Is it possible?",
+        "Is it possible to use it with FastAPI?",
+        "Is it possible to do that?",
+        "Is it possible to disable that header in FastAPI?",
+        "Is it safe to use in production?",
+        "Is that possible to change?",
+        "Does it matter?",
+        "Does it matter which one I use?",
+        "Does it matter which order I declare them?",
+        "Does it matter whether FastAPI caches it?",
+        # Here "it" is a real thing that was named earlier.
+        "Is it able to handle large files?",
+        "Is it cached by default?",
+        "Does it work if I use Redis?",
+        "Does it support files that arrive slowly?",
+    ],
+)
+def test_a_question_without_its_own_subject_is_a_follow_up(question):
+    assert route(question) is Route.FOLLOW_UP
+
+
+def test_known_questions_stand_alone_and_unclear_ones_are_ambiguous():
+    questions = [*STARTERS.values(), *(case.question for case in load_development().cases)]
+    assert {route(question) for question in questions} == {Route.STANDALONE}
+    assert route("What does `Depends do, and how do I cache it?") is Route.AMBIGUOUS
