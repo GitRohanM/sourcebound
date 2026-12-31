@@ -31,7 +31,7 @@ def origin(value):
 
 def configuration(api):
     settings = json.loads((ROOT / "vercel.json").read_text(encoding="utf8"))
-    # Only the public replay site follows main. A pilot is always published separately.
+    # A manual export must never take over the Git-connected preview.
     settings["git"]["deploymentEnabled"] = False
     settings.update(buildCommand="", installCommand="", outputDirectory="public")
     headers = settings["headers"][0]["headers"]

@@ -42,7 +42,15 @@ The public site only replays saved answers. A separate private version answers n
    SOURCEBOUND_API_TIMEOUT=45
    ```
 
-4. **Site.** Build it for that API, then deploy the folder it prints to a protected preview.
+4. **Site.** Connect a separate Vercel project to the same repository. Choose `apps/web` as the root, include files outside it for the shared fixtures, and use the Other framework preset. Keep Vercel Authentication on. Standard Protection on Hobby leaves production domains public.
+
+   - Reserve an existing, unused branch such as `vercel/pilot-no-production` as the project's production branch. Keep that branch in GitHub. The [private build](../apps/web/vercel.json) only accepts a preview from `main`.
+   - Enable system environment variables and set `NEXT_PUBLIC_API_ORIGIN` to the exact HTTPS API origin for previews of `main` only. This value is public in the browser. Keep the keys and invitation codes off Vercel.
+   - Set the ignored build step to `[ "$VERCEL_ENV:$VERCEL_GIT_COMMIT_REF" != "preview:main" ]`. Disable skipping unaffected projects so shared fixture changes deploy.
+   - On this project, set response headers for all paths. Use `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: connect-src 'self' https://YOUR-API-HOST; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`. Replace the placeholder with the API host.
+   - Verify the stable Git branch URL requires sign-in before allowing that exact origin on Render. Share this URL with testers so they get future releases. Avoid wildcards and individual commit URLs.
+
+   For a manual fallback, build a standalone export and deploy it to a protected preview. Its generated configuration disables Git builds.
 
    ```powershell
    uv run --locked --all-extras python -m scripts.pilot build --api-origin https://YOUR-API-HOST
@@ -141,7 +149,7 @@ uv run --locked --offline --all-extras python -m scripts.stage_report data/beta/
 
 ## Release a new version
 
-The site, API, database and index have to match, like the parts of one engine. The public demo stays up throughout, because it uses none of them.
+Merging into `main` starts a protected Vercel preview and a separate public replay build. Render waits for the GitHub checks. Database migrations and index updates remain manual. Keep the new site compatible with the previous API while the builds finish.
 
 1. **Note what runs now.** Copy the commit, API address and preview address from Render and Vercel. Check that both still have the old version to go back to, that every plan is still free and that billing is off.
 
@@ -150,20 +158,15 @@ The site, API, database and index have to match, like the parts of one engine. T
    uv run --locked --offline --all-extras python -m scripts.pilot note --commit OLD_COMMIT --api-origin $api --web-origin https://OLD-PREVIEW-HOST
    ```
 
-2. **Build the new site** from a clean checkout of `main`, after [every check](running.md#tests-and-ci) has passed. Deploy the folder it prints to a protected preview. Open it in a private window and make sure it asks you to sign in.
-
-   ```powershell
-   uv run --locked --offline --all-extras python -m scripts.pilot build --api-origin $api
-   ```
-
-3. **Note the new version.** This lists the migrations to apply and says whether the index changed. It stops if a migration that is already applied was edited.
+2. **Check the proposed release** before merging. Wait for the [checks](running.md#tests-and-ci) and review changes to the API, migrations and index.
+3. **Note the candidate commit** using the same stable branch URL. This lists the migrations to apply and says whether the index changed. It stops if a migration that is already applied was edited.
 
    ```powershell
    uv run --locked --offline --all-extras python -m scripts.pilot note --commit NEW_COMMIT --api-origin $api --web-origin https://NEW-PREVIEW-HOST --previous OLD_NOTE
    ```
 
-4. **Update the database first.** Wait until no question is running. Apply the listed migrations in order, then run [the permission checks](../supabase/tests/release.sql) as the owner. Stop if they fail.
-5. **Deploy the API** from the same commit. Allow only the new preview's address. Leave the keys and limits alone, and keep `SOURCEBOUND_API_GRADE_RETRY` off.
+4. **Update the database first** if needed. Wait until no question is running. Apply the listed migrations in order, then run [the permission checks](../supabase/tests/release.sql) as the owner. Stop if they fail. Publish any required index before merging.
+5. **Merge and verify** that the private preview and Render both serve the merged commit. Check the branch URL in a private window for the sign-in prompt. Keep the same allowed origin, keys and limits, and keep `SOURCEBOUND_API_GRADE_RETRY` off.
 6. **[Check it](#check-a-deployment)** without a question first. Each real question is a separate decision.
 
 The notes stay in `data/releases/notes/`, which Git ignores. They hold addresses and fingerprints, never a key or code.

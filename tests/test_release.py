@@ -142,6 +142,7 @@ def test_uploads_leave_out_keys_and_private_records(tmp_path):
     assert skipped(PRIVATE) == set(PRIVATE)
     needed = (
         "vercel.json",
+        "apps/web/vercel.json",
         "apps/web/package.json",
         "apps/web/src/app/page.tsx",
         "apps/web/public/benchmarks/recorded.json",

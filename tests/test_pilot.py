@@ -166,6 +166,20 @@ def test_only_main_deploys_the_replay_site_automatically():
     assert policy.split(";")[0] == "connect-src 'self'"
 
 
+def test_git_pilot_requires_a_live_main_preview():
+    config = json.loads((ROOT / "apps/web/vercel.json").read_text(encoding="utf8"))
+    assert config["git"]["deploymentEnabled"] == {"**": False, "main": True}
+    assert config["installCommand"].startswith("npm ci ")
+    assert config["outputDirectory"] == "out"
+    assert config["trailingSlash"] is True
+    assert config["buildCommand"].split(" && ") == [
+        'test "$VERCEL_ENV:$VERCEL_GIT_COMMIT_REF" = preview:main',
+        'test -n "$NEXT_PUBLIC_API_ORIGIN"',
+        "npm run build",
+        "grep -Fq 'Ask live' out/index.html",
+    ]
+
+
 def test_pilot_build_limits_connections_to_one_extra_host():
     target = "https://api.example.org"
     config = pilot_configuration(target)
