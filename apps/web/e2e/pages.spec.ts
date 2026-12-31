@@ -135,6 +135,84 @@ test("Back closes an open source and stays on the page", async ({ page }) => {
   await expect(page).toHaveURL(/\/sources\/$/);
 });
 
+test("Forward opens the same source again and leaves no hidden steps", async ({ page }) => {
+  await page.goto("/sources/");
+  await page.goto("/chat/");
+  await openScripted(page);
+  const trigger = page.getByRole("button", { name: /Open citation 2/ });
+  const panel = page.getByRole("dialog");
+  await trigger.click();
+  const title = await panel.getByRole("heading", { level: 2 }).innerText();
+  const quote = await panel.locator("mark").innerText();
+  const shut = async () => {
+    await expect(panel).toHaveCount(0);
+    await expect(page).toHaveURL(/\/chat\/$/);
+    await expect(trigger).toBeFocused();
+  };
+  for (const close of [() => page.goBack(), () => page.keyboard.press("Escape"),
+    () => page.getByRole("button", { name: "Close panel" }).click(),
+    // On a phone the panel covers the page, so there is nothing beside it to click.
+    () => test.info().project.name === "phone" ? page.goBack() : page.mouse.click(5, 5)]) {
+    await close();
+    await shut();
+    await page.goForward();
+    await expect(panel).toHaveCount(1);
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(panel.locator("mark")).toHaveText(quote);
+    await expect(panel.locator("mark")).toBeInViewport();
+    await expect(panel.getByRole("button", { name: "Close panel" })).toBeFocused();
+  }
+  // Two close actions at once go back only one step.
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLElement>('[aria-label="Close panel"]')!;
+    button.click();
+    button.click();
+  });
+  await shut();
+  const state = await page.evaluate(() => JSON.stringify(history.state));
+  expect(state).not.toContain(quote.slice(0, 20));
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sources\/$/);
+});
+
+test("Forward tells repeated answers apart and never opens a source that is gone", async ({ page }) => {
+  await page.goto("/chat/");
+  await openScripted(page);
+  await page.getByRole("button", { name: "Replay question" }).click();
+  const turns = page.getByRole("article");
+  await expect(turns).toHaveCount(2);
+  const panel = page.getByRole("dialog");
+  // The same answer twice. Each panel returns to its own button.
+  for (const [turn, name] of [[turns.last(), "Open citation 1"], [turns.first(), "Open citation 1"], [turns.last(), "Open citation 2"]] as const) {
+    const trigger = turn.getByRole("button", { name });
+    await trigger.click();
+    await expect(panel).toHaveCount(1);
+    await page.goBack();
+    await page.goForward();
+    await expect(panel).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  // The home page shows another answer in the same place.
+  await page.goto("/");
+  await page.getByRole("button", { name: /Open citation/ }).first().click();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("tab", { name: "Declined" }).click();
+  await page.goForward();
+  await expect(page.getByText(/do not establish/)).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("tab", { name: "Answered" }).click();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("link", { name: "See how it was tested" }).click();
+  await expect(page.locator("h1")).toHaveText("Benchmarks");
+  await page.goBack();
+  await expect(page.locator("h1")).toContainText("Ask FastAPI");
+  await expect(panel).toHaveCount(0);
+});
+
 test("benchmarks explain themselves without JavaScript", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL: baseURL! });
   const page = await context.newPage();
@@ -545,10 +623,17 @@ test("beta timeout opens verified source quotes without generating an answer", {
   await expect(page.getByText(/Retrieved excerpt/)).toHaveCount(0);
   await button("See quote in context · Handling Errors").click();
   await expect(page.locator("mark")).toContainText("RequestValidationError");
+  await page.goBack();
+  await expect(page.locator("mark")).toHaveCount(0);
+  await page.goForward();
+  await expect(page.locator("mark")).toContainText("RequestValidationError");
   await page.keyboard.press("Escape");
   await expect(button("Helpful")).toHaveCount(0);
   await button("Clear chat and switch to Replay").click();
   await expect(page.getByText("Recorded Gemini answer")).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/chat\/$/);
   await expect(page.getByText("Source quotes only")).toHaveCount(0);
   expect(questions).toHaveLength(1);
   expect(votes).toHaveLength(0);

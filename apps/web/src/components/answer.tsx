@@ -129,7 +129,8 @@ export function Answer({ turn, elapsed, failure, recorded = false }:
   return <div className="answer">
     {turn.claims.map(claim => <div key={claim.seq} className="claim">
       <ClaimText text={claim.text} />
-      {claim.citations.map(ref => <Evidence key={ref.id} turn={turn} provider={claim.provider}
+      {/* The home page swaps answers in place. Without the turn, a panel would keep another quote's history. */}
+      {claim.citations.map(ref => <Evidence key={turn.id + ref.id} turn={turn} provider={claim.provider}
         citation={ref} elapsed={elapsed} />)}
     </div>)}
     {!end && !failure && <p role="status">{stages[turn.stage ?? "prepare"]}…</p>}
@@ -141,7 +142,7 @@ export function Answer({ turn, elapsed, failure, recorded = false }:
     </div>}
     {quotes?.map(ref => {
       const p = turn.retrieval!.passages.find(p => p.id === ref.passage_id)!;
-      return <figure key={ref.id} className="source-quote">
+      return <figure key={turn.id + ref.id} className="source-quote">
         <figcaption>{pageTitle(p.source)} · {p.heading}</figcaption>
         <blockquote>{ref.quote}</blockquote>
         <Sheet title={p.heading} description={pageTitle(p.source) + " · Source quote"}
