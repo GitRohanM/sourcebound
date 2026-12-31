@@ -9,12 +9,13 @@ from test_recording import Model, Search
 
 from apps.api.grading import GradeIssue, GradingError
 from apps.api.providers import ProviderLimit, Quota, Settings
-from evals import final, recording
+from evals import attribution, final, recording
 from evals.compare.runs import new_run
 from evals.dataset import COUNTS, KINDS, Dataset, load_development, split_record
 from evals.frozen import read_pages
 from evals.recording import PLANTED, RECORDED
 from evals.review import AI_REVIEWER
+from ingestion.corpus import ROOT
 
 OUTAGE = GradingError(GradeIssue.PROVIDER)
 
@@ -344,3 +345,25 @@ def test_the_command_reports_counts_only(sealed, material, capsys):
     text = final.status(sealed)
     assert text.splitlines()[1:] == ["Approved: 19", "Questions asked: 0 of 19"]
     assert not any(c.id in text or c.question in text for c in sealed.data.cases)
+
+
+COUNTS_TABLE = json.loads((ROOT / "tests/fixtures/final-counts.json").read_text(encoding="utf8"))
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("row", COUNTS_TABLE, ids=lambda row: row["name"])
+def test_final_minimum_matches_the_shared_table(row, version):
+    """The website checks the same rows, so the two validators can't drift apart."""
+    first = json.loads((ROOT / "tests/fixtures/first-results.json").read_text(encoding="utf8"))
+    report = first["final"]
+    if version == 2:
+        now = json.loads((ROOT / "evals/data/evaluation.json").read_text(encoding="utf8"))
+        report |= {"schema_version": 2, "run_id": "f" * 32, "evaluation": now}
+    data = json.dumps({**report, **row["counts"]})
+    if row["accept"]:
+        result = final.Final.model_validate_json(data)
+        attribution.check_result(result)
+        assert result.answerable + result.unanswerable >= final.MINIMUM
+    else:
+        with pytest.raises(ValidationError):
+            final.Final.model_validate_json(data)

@@ -1,0 +1,55 @@
+{
+  "final": {
+    "answerable": 15,
+    "answered": 14,
+    "answers_checked_by": "person",
+    "commit": "e219e8d65792714ae1524c737d941c5f25557ca9",
+    "declined": 4,
+    "encoder": "gemini-embedding-2",
+    "errors": 2,
+    "grader": "gemini-3.5-flash-lite",
+    "labels_checked_by": "person",
+    "labels_planted": 4,
+    "labels_pointed_out": 2,
+    "left_out": 0,
+    "median_ms": 5253.0,
+    "reasons": {
+      "provider_error": 2
+    },
+    "recording": "b2bcacef8dc34534a4f188c375b519ea",
+    "run_id": "35b11cc7b44944418d7f7e90ce248afe",
+    "schema_version": 1,
+    "split_id": "7b5d25e9fa9c1183f53c7626336a62203279017dc9305c84bb254b01df7b4772",
+    "unanswerable": 5,
+    "writer": "gemini-3.5-flash-lite"
+  },
+  "recorded": {
+    "answerable": 8,
+    "answered": 7,
+    "answers_checked_by": "person",
+    "corpus": "293575971cb00f3e27cf437b0c2d61c27036e1cd450fd90abb0d5a5a43e1c32e",
+    "correct": [
+      "D01",
+      "D05",
+      "D08",
+      "D11",
+      "D14",
+      "D22",
+      "D25",
+      "D31",
+      "D34",
+      "D36",
+      "D37"
+    ],
+    "declined": 4,
+    "encoder": "gemini-embedding-2",
+    "errors": 1,
+    "grader": "gemini-3.5-flash-lite",
+    "labels_checked_by": "ai",
+    "median_ms": 3349.0,
+    "run_id": "b2bcacef8dc34534a4f188c375b519ea",
+    "schema_version": 1,
+    "unanswerable": 4,
+    "writer": "gemini-3.5-flash-lite"
+  }
+}

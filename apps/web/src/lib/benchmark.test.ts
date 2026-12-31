@@ -1,12 +1,23 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import report from "../../public/benchmarks/development.json";
 import indexes from "../../../../retrieval/indexes.json";
 import split from "../../../../evals/data/split.json";
-import recordedRun from "../../public/benchmarks/recorded.json";
+import publicRecording from "../../public/benchmarks/recorded.json";
 import scores from "../../../../evals/data/semantic.json";
-import finalRun from "../../../../evals/data/final.json";
+import publicFinal from "../../../../evals/data/final.json";
 import app from "../../../../evals/data/evaluation.json";
 import { developmentReport, evaluation, finalTest, recorded, recovery, semantic, standing } from "./benchmark";
+
+// The two results from before fingerprints. Tests about old results use this copy, so a newly
+// published one can't break them. Read, not imported, because uploads leave test files out.
+const { final: finalRun, recorded: recordedRun }: { final: typeof publicFinal; recorded: typeof publicRecording } =
+  JSON.parse(readFileSync("../../tests/fixtures/first-results.json", "utf8"));
+
+test("the results on the site pass their own checks", () => {
+  expect(finalTest.safeParse(publicFinal).success).toBe(true);
+  expect(recorded.safeParse(publicRecording).success).toBe(true);
+});
 
 test("the bundled report is development-only and omits unmeasured scores", () => {
   const current = developmentReport.parse(report);
@@ -94,7 +105,7 @@ test("provider reports bind each live encoder to its own index", () => {
   expect(accepts(indexes["fixture-words-v3"])).toBe(false);
 });
 
-test("what the pages say in words about the final test is true of its record", () => {
+test("the story told about the first final test is true of its record", () => {
   const run = finalTest.parse(finalRun);
   // Every reply was right. Both misses were failed Gemini requests. Two of the four planted answers were pointed out.
   expect(run.answered + run.declined + run.errors).toBe(run.answerable + run.unanswerable);
@@ -104,6 +115,17 @@ test("what the pages say in words about the final test is true of its record", (
     { answered: run.answered + 2 }, { errors: 0 }, { reasons: {} }, { left_out: 1 }, { split_id: "0" }, { schema_version: 2 }, { schema_version: 3 },
     { answers_checked_by: "ai" }, { labels_checked_by: "ai" }, { labels_pointed_out: undefined }, { question: "private" },
   ]) expect(finalTest.safeParse({ ...finalRun, ...change }).success).toBe(false);
+});
+
+// Read, not imported, so neither the site nor its uploads ever depend on a test file.
+type Row = { name: string; accept: boolean; counts: object };
+const rows: Row[] = JSON.parse(readFileSync("../../tests/fixtures/final-counts.json", "utf8"));
+
+test.each(rows)("final-minimum matches Python: $name", ({ accept, counts }) => {
+  const second = { schema_version: 2, run_id: "f".repeat(32), evaluation: app };
+  for (const version of [{}, second]) {
+    expect(finalTest.safeParse({ ...finalRun, ...version, ...counts }).success).toBe(accept);
+  }
 });
 
 test("published search scores and recorded answers match their review rules", () => {

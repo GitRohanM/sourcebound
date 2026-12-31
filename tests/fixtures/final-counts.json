@@ -1,0 +1,22 @@
+[
+  {"name": "20 asked, all correct", "accept": true, "counts": {"answerable": 15, "answered": 15, "unanswerable": 5, "declined": 5, "left_out": 0, "errors": 0, "reasons": {}}},
+  {"name": "20 asked, some wrong", "accept": true, "counts": {"answerable": 15, "answered": 11, "unanswerable": 5, "declined": 4, "left_out": 0, "errors": 0, "reasons": {}}},
+  {"name": "20 asked, one error", "accept": true, "counts": {"answerable": 15, "answered": 14, "unanswerable": 5, "declined": 5, "left_out": 0, "errors": 1, "reasons": {"provider_error": 1}}},
+  {"name": "20 asked, nothing answered", "accept": true, "counts": {"answerable": 15, "answered": 0, "unanswerable": 5, "declined": 0, "left_out": 0, "errors": 20, "reasons": {"quota": 20}}},
+  {"name": "15 asked, the minimum", "accept": true, "counts": {"answerable": 11, "answered": 11, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 0, "reasons": {}}},
+  {"name": "15 asked, one error", "accept": true, "counts": {"answerable": 11, "answered": 10, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 1, "reasons": {"timeout": 1}}},
+  {"name": "14 asked, below the minimum", "accept": false, "counts": {"answerable": 10, "answered": 10, "unanswerable": 4, "declined": 4, "left_out": 6, "errors": 0, "reasons": {}}},
+  {"name": "none asked", "accept": false, "counts": {"answerable": 0, "answered": 0, "unanswerable": 0, "declined": 0, "left_out": 20, "errors": 0, "reasons": {}}},
+  {"name": "19 in total", "accept": false, "counts": {"answerable": 11, "answered": 11, "unanswerable": 4, "declined": 4, "left_out": 4, "errors": 0, "reasons": {}}},
+  {"name": "21 in total", "accept": false, "counts": {"answerable": 12, "answered": 12, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 0, "reasons": {}}},
+  {"name": "negative left out", "accept": false, "counts": {"answerable": 16, "answered": 16, "unanswerable": 5, "declined": 5, "left_out": -1, "errors": 0, "reasons": {}}},
+  {"name": "half a question left out", "accept": false, "counts": {"answerable": 15, "answered": 15, "unanswerable": 5, "declined": 5, "left_out": 0.5, "errors": 0, "reasons": {}}},
+  {"name": "half an answer", "accept": false, "counts": {"answerable": 15, "answered": 14.5, "unanswerable": 5, "declined": 5, "left_out": 0, "errors": 0, "reasons": {}}},
+  {"name": "text instead of a count", "accept": false, "counts": {"answerable": 15, "answered": 15, "unanswerable": 5, "declined": 5, "left_out": "0", "errors": 0, "reasons": {}}},
+  {"name": "more answered than answerable", "accept": false, "counts": {"answerable": 11, "answered": 12, "unanswerable": 4, "declined": 3, "left_out": 5, "errors": 0, "reasons": {}}},
+  {"name": "more declined than unanswerable", "accept": false, "counts": {"answerable": 11, "answered": 10, "unanswerable": 4, "declined": 5, "left_out": 5, "errors": 0, "reasons": {}}},
+  {"name": "successes and errors above the number asked", "accept": false, "counts": {"answerable": 11, "answered": 11, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 1, "reasons": {"timeout": 1}}},
+  {"name": "an error without a reason", "accept": false, "counts": {"answerable": 11, "answered": 10, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 1, "reasons": {}}},
+  {"name": "a reason without an error", "accept": false, "counts": {"answerable": 11, "answered": 10, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 0, "reasons": {"timeout": 1}}},
+  {"name": "a reason that counts nothing", "accept": false, "counts": {"answerable": 11, "answered": 10, "unanswerable": 4, "declined": 4, "left_out": 5, "errors": 1, "reasons": {"timeout": 1, "quota": 0}}}
+]

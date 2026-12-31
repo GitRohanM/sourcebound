@@ -83,8 +83,13 @@ def test_changed_settings_are_named(module, name, value, part, dev, monkeypatch)
         provenance.check(dev)
 
 
+def first_results():
+    """The two results from before fingerprints, kept here so that a new one can replace them."""
+    return json.loads((ROOT / "tests/fixtures/first-results.json").read_text(encoding="utf8"))
+
+
 def test_older_results_stay_readable_and_never_gain_a_fingerprint(dev, tmp_path):
-    saved = json.loads(final.RESULT.read_text(encoding="utf8"))
+    saved = first_results()["final"]
     old = final.Final.model_validate(saved)
     assert old.schema_version == 1 and old.commit.startswith("e219e8d")
     assert old.model_dump(mode="json", exclude_none=True) == saved
@@ -92,7 +97,7 @@ def test_older_results_stay_readable_and_never_gain_a_fingerprint(dev, tmp_path)
     # A run without a saved fingerprint can only be published as an older record.
     assert provenance.remembered(tmp_path) == {"schema_version": 1}
     now = describe(dev).model_dump()
-    summary = json.loads(recording.SUMMARY.read_text(encoding="utf8"))
+    summary = first_results()["recorded"]
     for model, data in ((final.Final, saved), (recording.Summary, summary)):
         for change in (
             {"evaluation": now},
@@ -104,7 +109,7 @@ def test_older_results_stay_readable_and_never_gain_a_fingerprint(dev, tmp_path)
 
 
 def test_missing_incompatible_and_older_results_are_told_apart(dev, tmp_path, monkeypatch):
-    saved = json.loads(final.RESULT.read_text(encoding="utf8"))
+    saved = first_results()["final"]
     monkeypatch.setattr(final, "RESULT", tmp_path / "final.json")
 
     def state(data):
@@ -126,8 +131,7 @@ def test_missing_incompatible_and_older_results_are_told_apart(dev, tmp_path, mo
 
 @pytest.mark.parametrize("module, model", [(final, "Final"), (recording, "Summary")])
 def test_published_results_keep_the_reviewers_they_were_published_with(module, model):
-    path = final.RESULT if module is final else recording.SUMMARY
-    saved = json.loads(path.read_text(encoding="utf8"))
+    saved = first_results()["final" if module is final else "recorded"]
     record = getattr(module, model).model_validate(saved)
     attribution.check_result(record)
     # Later reviews can't upgrade an old result, and nobody can relabel it by hand.
