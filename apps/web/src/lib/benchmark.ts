@@ -53,7 +53,7 @@ const config = z.strictObject({
   encoder: z.enum(["fixture-words-v3", "gemini-embedding-2", "gemini-embedding-001"]),
   generator: z.enum(["extractive-v1", "gemini-helium"]),
   grader: z.enum(["overlap-v1", "gemini-3.5-flash-lite"]),
-  retrieval_k: z.literal(8), selected_k: z.literal(5),
+  retrieval_k: z.literal(8), selected_k: z.union([z.literal(5), z.literal(8)]),
   max_output_tokens: z.literal(3072).nullable(),
   fallback: z.literal(false), cache: z.literal(false),
   timing: z.enum(["cold", "warm"]), timeout_seconds: ms,

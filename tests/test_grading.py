@@ -1346,6 +1346,17 @@ def test_answering_only_the_first_question_fails_grading(first, rest, passages, 
     assert not any(e.type == "claim" for e in events)
 
 
+@pytest.mark.parametrize("ending", [", can you show me an example?", "? Please explain it simply."])
+def test_a_polite_ending_never_costs_the_answer(ending, passages, caplog):
+    first = "Which response class streams events"
+    part = {"topic": first, "evidence": [1]}
+    answer = {"claims": [{"text": "One fact.", "references": [0]}]}
+    replies = [sdk_reply(json.dumps({"parts": [part]})), sdk_reply(json.dumps(answer))]
+    events, log, _ = simulate(passages, replies, caplog, question=first + ending)
+    assert (log["outcome"], log["usage"]["calls"]) == ("answered", 3)
+    assert any(e.type == "claim" for e in events)
+
+
 @pytest.mark.parametrize("question", ["How does it work?", "Tell me more", "Thanks!"])
 @pytest.mark.parametrize("turns", HISTORIES)
 def test_vague_questions_cost_nothing_on_a_normal_invitation(question, turns, passages, caplog):

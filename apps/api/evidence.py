@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
-from .contracts import Citation, Passage, Span, Strict
+from .contracts import MAX_PASSAGES, Citation, Passage, Span, Strict
 from .database import Scope
 
 PartName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=220)]
@@ -73,7 +73,7 @@ def select(grade: Grade, rows: list[Passage], scope: Scope):
             covers[span.passage_id].add(part.topic)
     selected = []
     missing = {part.topic for part in grade.parts}
-    while missing and len(selected) < 5 and rows:
+    while missing and len(selected) < MAX_PASSAGES and rows:
         best = max(rows, key=lambda p: len(missing & covers[p.id]))
         if not missing & covers[best.id]:
             break

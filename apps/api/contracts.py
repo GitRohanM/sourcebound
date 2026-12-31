@@ -9,6 +9,10 @@ PageId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]{1,96}$")]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1200)]
 
 
+# A question has at most eight parts. With room for one passage each, none has to be dropped.
+MAX_PASSAGES = 8
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True, allow_inf_nan=False)
 
@@ -106,7 +110,7 @@ class Status(Envelope):
 class Retrieval(Envelope):
     type: Literal["retrieval"] = "retrieval"
     document_ids: list[PageId]
-    passages: list[Passage] = Field(max_length=5)
+    passages: list[Passage] = Field(max_length=MAX_PASSAGES)
     search: Literal["hybrid", "lexical", "none"]
 
 

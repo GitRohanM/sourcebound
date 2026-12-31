@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from pydantic import Field, TypeAdapter, model_validator
 
-from apps.api.contracts import Error, Query, Strict
+from apps.api.contracts import MAX_PASSAGES, Error, Query, Strict
 from apps.api.database import Scope, Store
 from apps.api.failures import ProviderIssue
 from apps.api.grading import GradeIssue
@@ -98,6 +98,7 @@ def configuration(dev, cfg, live, cold, limits):
         encoder=encoder,
         generator="gemini-helium" if live else "extractive-v1",
         grader="gemini-3.5-flash-lite" if live else "overlap-v1",
+        selected_k=MAX_PASSAGES,
         max_output_tokens=3072 if live else None,
         prompt=digest((ROOT / "apps/api/providers.py").read_text(encoding="utf-8")),
         timing="cold" if cold else "warm",

@@ -677,6 +677,10 @@ def test_boundary_cases_keep_the_opening_with_a_wrapped_list():
         "Which URL serves the docs, could you tell me please?",
         "Which field is public and is also required?",
         "Which field is public and is usually enabled?",
+        "Which header sets the origin and is now required?",
+        "Which parameter sets the default and is often required?",
+        "Which argument sets the status and is sometimes optional?",
+        "Which argument sets the alias and is both required?",
     ],
 )
 def test_boundary_cases_leave_one_question_whole(question):
@@ -781,3 +785,47 @@ def test_empty_items_need_words(question):
 )
 def test_empty_items_do_not_include_code(question):
     assert unclear(question) is None
+
+
+ENDINGS = (
+    "can you show me an example?",
+    "could you please explain it simply?",
+    "can you explain step by step?",
+    "can you show me the code?",
+    "can you help me with this?",
+    "could you give me a short example, please?",
+    "please show me an example",
+    "give me an example.",
+)
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+@pytest.mark.parametrize("joint", [", ", "? ", " and ", ", and ", "?\n", "; "])
+def test_polite_endings_belong_to_the_question(joint, ending):
+    question = "How do I upload a file" + joint + ending
+    assert parts(question) == [question]
+    assert unclear(question) is None and route(question) is Route.STANDALONE
+
+
+@pytest.mark.parametrize("joint", [", ", "? ", " and "])
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "can you show me how to disable OpenAPI?",
+        "can you show me, step by step, how to disable OpenAPI?",
+        "can you show me an example of middleware?",
+        "can you show me an example.py file?",
+        "can you explain `yield`?",
+        "can you give me the status code?",
+        "can you explain how it works?",
+    ],
+)
+def test_polite_endings_with_a_subject_are_still_requests(joint, ending):
+    first = "How do I upload a file"
+    assert parts(first + joint + ending) == [first + joint.strip(" ,and"), ending]
+
+
+def test_polite_endings_never_swallow_the_next_question():
+    first = "How do I upload a file? Can you show me an example?"
+    assert parts(first + " What is yield?") == [first, "What is yield?"]
+    assert parts(first + "\nWhat is yield?") == [first, "What is yield?"]

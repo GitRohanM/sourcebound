@@ -14,7 +14,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from apps.api.contracts import Error, Strict
+from apps.api.contracts import MAX_PASSAGES, Error, Strict
 from apps.api.database import Store
 from apps.api.providers import FAST, Live
 from apps.api.workflow import LOG
@@ -78,6 +78,7 @@ def configuration(dev):
         encoder=PREFERRED,
         generator=FAST,
         grader=FAST,
+        selected_k=MAX_PASSAGES,
         max_output_tokens=3072,
         prompt=digest((ROOT / "apps/api/providers.py").read_text(encoding="utf-8")),
         timing="warm",

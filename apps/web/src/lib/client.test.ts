@@ -113,3 +113,10 @@ test("a stale revision does not cause an automatic resubmission", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+test("accepts one passage for each of eight parts and no more", () => {
+  const event = sample.find(e => e.type === "retrieval")!;
+  const passages = Array.from({ length: 9 }, () => event.passages![0]!);
+  expect(eventSchema.safeParse({ ...event, passages: passages.slice(1) }).success).toBe(true);
+  expect(eventSchema.safeParse({ ...event, passages }).success).toBe(false);
+});
