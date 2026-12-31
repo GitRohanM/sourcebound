@@ -1345,5 +1345,21 @@ def test_empty_items_are_clarified_once_and_cost_nothing(question, passages, cap
     assert log["usage"]["calls"] == 0
 
 
+@pytest.mark.parametrize("change", ["no history", "old version", "other page", "no allowance"])
+def test_technical_subject_that_is_missing_costs_nothing(change, passages, caplog):
+    page = passages[0].source
+    turn = {"question": "What is Depends?", "document_ids": [page], "revision": SCOPE.revision}
+    turn |= {"old version": {"revision": "0" * 64}, "other page": {"document_ids": ["gone"]}}.get(
+        change, {}
+    )
+    options = {"turns": [Turn(**turn)]} if change != "no history" else {}
+    if change == "no allowance":
+        options["calls"] = 3  # A rewrite needs a fourth.
+    events, log, _ = simulate(
+        passages, unused, caplog, question="Can I use one with FastAPI?", **options
+    )
+    assert events[-1].outcome == "clarification" and log["usage"]["calls"] == 0
+
+
 def unused(**_):
     raise AssertionError("No call was expected")

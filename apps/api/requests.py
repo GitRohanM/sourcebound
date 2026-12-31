@@ -207,7 +207,7 @@ FILLER = rf"""(?:{IS}|{DO}|{PRONOUN}|{DET}|how|what|when|where|why|must|may|to|a
 NO_SUBJECT = re.compile(
     rf"""^\W*(?:(?:in|with|for|on|using)\s+[^,?;]+,\s*)?(?:{FILLER}\W+)*
     (?:{VERBS}|use|run|call|change|test|start|stop|load|save|store|cache|access)
-    \s+(?:it|that|this|these|those|them)\s+
+    \s+(?:it|that|this|these|those|them|(?:another\s+)?ones?(?:\s+of\s+(?:them|these|those))?)[\s:]+
     (?:with|without|in|inside|on|for|from|to|as|at|by|alongside|instead)\b""",
     FLAGS,
 )
@@ -225,8 +225,17 @@ POINTS_BACK = re.compile(
 THIS_ONE = re.compile(
     rf"^\W*{ASKING_WORD}(?:{IS}|{DO})\s+(?:that|this|these|those)\b(?P<rest>.*)", FLAGS | re.DOTALL
 )
-# "What does this do:" and "what is this error" above a code block show what they mean.
-SHOWN = re.compile(r":\s*\S|\n\s*\ufffc")
+# "What does this do:" and "what is this error" above a code block show what they mean. A colon
+# alone doesn't: something with a name has to follow it, not just "with FastAPI".
+SHOWN = re.compile(
+    r"""\n\s*\ufffc
+      | :(?=[\s\ufffc])\s*(?!(?:with|without|in|inside|on|for|from|to|at|by)\b)(?P<shown>\S.*)""",
+    FLAGS | re.DOTALL,
+)
+# "What is GET" names an HTTP method, but "where do I get it" and "how do I PUT it" don't.
+METHOD = re.compile(
+    r"\b(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS|TRACE|CONNECT)\b(?!\s+(?:it|that|this|them|one)\b)"
+)
 # Words that name nothing by themselves. "How does it work" and "tell me more" have no others.
 VAGUE = re.compile(
     r"""\b(?:\w+n['\u2019]t|works?|working|do|done|doing|means?|meant|needs?|needed|examples?|more|less
@@ -264,7 +273,7 @@ EMPTY_IT = re.compile(
 # "One" points back in "use one" and "one of them", but counts something in "one file".
 POINTER = rf"""(?:(?:it|that|this|those|these|them|ones)\b
   |one\b(?!\s+(?!(?:{IS}|{DO}|{PRONOUN}|{DET}|of|in|on|at|with|without|for|from|to|by|as|per|and
-    |or|which|who|when|if|again|twice|instead|too|now|later|first|here)\b)\w))"""
+    |or|which|who|when|if|again|twice|instead|too|now|later|first|here)\b)[\w\ufffc]))"""
 # The first action after "is it possible to" has to come with its own target.
 FIRST_ACTION = re.compile(
     rf"""\b(?:to|i|we|you)\s+(?:\w+ly\s+)?(?:
@@ -486,7 +495,8 @@ def route(question: str) -> Route:
         return Route.AMBIGUOUS
     # Later requests may point back at the first one: "which class streams, and can I use it".
     first = mask(question)[: split_requests(question)[0].end]
-    if SHOWN.search(first):
+    shown = SHOWN.search(first)
+    if shown and (shown["shown"] is None or named(shown["shown"])):
         return Route.STANDALONE
     pointed = THIS_ONE.match(first)
     if not named(first) or (pointed and len(named(pointed["rest"])) < 2):
@@ -499,6 +509,8 @@ def route(question: str) -> Route:
 
 def named(text):
     """List the words that name something. Operators and symbols count, punctuation doesn't."""
+    if re.search(r"[a-z]{2}", text):  # In a question typed in capitals, "GET" is just a verb.
+        text = METHOD.sub("\ufffc", text)
     left = VAGUE.sub(" ", PLAIN.sub(" ", text)).split()
     return [word for word in left if not wordless(word)]
 
