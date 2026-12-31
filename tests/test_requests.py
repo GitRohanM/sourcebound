@@ -567,3 +567,112 @@ def test_vague_and_separator_rules_leave_ordinary_questions_alone(question):
 def test_vague_this_needs_to_say_which_one():
     assert route("What does this header do?") is Route.FOLLOW_UP
     assert route("How does that class work?") is Route.FOLLOW_UP
+
+
+URL = "What is the Swagger UI URL"
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        (f"{URL}, is OpenAPI enabled by default?", [URL, "is OpenAPI enabled by default?"]),
+        (f"{URL} and is OpenAPI enabled by default?", [URL, "is OpenAPI enabled by default?"]),
+        (f"{URL}, and is OpenAPI enabled by default?", [URL, "is OpenAPI enabled by default?"]),
+        (f"{URL}, is it public?", [URL, "is it public?"]),
+        (f"{URL}, does fastapi set it?", [URL, "does fastapi set it?"]),
+        ("How do I add CORS, are cookies allowed?", ["How do I add CORS", "are cookies allowed?"]),
+        # Capital letters don't decide.
+        (
+            f"{URL} and does fastapi enable OpenAPI by default?",
+            [URL, "does fastapi enable OpenAPI by default?"],
+        ),
+        (
+            f"{URL.lower()} and does fastapi enable openapi?",
+            [URL.lower(), "does fastapi enable openapi?"],
+        ),
+        (
+            "How do I add CORS and can dependencies use it?",
+            ["How do I add CORS", "can dependencies use it?"],
+        ),
+        # The second verb can be any word.
+        (
+            "How do I stream a file, does nginx buffer it?",
+            ["How do I stream a file", "does nginx buffer it?"],
+        ),
+        (
+            "Do tasks run after the response, and do errors in them matter?",
+            ["Do tasks run after the response", "do errors in them matter?"],
+        ),
+        # A place belongs to the second question.
+        (
+            f"{URL} and is OpenAPI in the default installation?",
+            [URL, "is OpenAPI in the default installation?"],
+        ),
+        (f"{URL} and is openapi on every route?", [URL, "is openapi on every route?"]),
+    ],
+)
+def test_boundary_cases_find_the_second_question(question, expected):
+    assert parts(question) == expected
+    assert unclear(question) is None
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("marks", [("1. ", "2. "), ("- ", "- "), ("* ", "* "), ("1) ", "2) ")])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (f"{URL}?", "Is OpenAPI enabled\n   by default?"),
+        ("What is the Swagger UI\n   URL?", "Is OpenAPI enabled by default?"),
+        ("What happens\n   when a client disconnects?", "Tell me\n   how to upload a file."),
+        ("What is na\u00efve \U0001f680\n   mode?", "What does `- a\n- b` print\n   here?"),
+    ],
+)
+def test_boundary_cases_keep_wrapped_items_whole(first, second, marks, newline):
+    first, second = first.replace("\n", newline), second.replace("\n", newline)
+    question = f"{marks[0]}{first}{newline}{marks[1]}{second}"
+    assert parts(question) == [first, second]
+    # A real third question after the list still counts, and a closing remark doesn't.
+    assert parts(f"{question}{newline}What is yield?") == [first, second, "What is yield?"]
+    assert len(parts(f"{question}{newline}{newline}I use Windows.")) == 2
+
+
+def test_boundary_cases_keep_the_opening_with_a_wrapped_list():
+    question = "How do I:\n- upload a file\n  in the background\n- set a header"
+    assert parts(question) == ["upload a file\n  in the background", "set a header"]
+    assert parts(question + "\nWhat is yield?")[-1] == "What is yield?"
+    assert parts(question + "\n\nAlso what is yield?")[-1] == "what is yield?"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which field is required and is Optional by default?",
+        "Which class is async and can run background tasks?",
+        "What is the value and is cached in Redis?",
+        "How do I declare a dependency that yields and is cached?",
+        "How do I write a route that streams and does not buffer?",
+        "If I use a proxy, is OpenAPI still enabled?",
+        "When both models exist, does one win?",
+        "In production, is OpenAPI enabled?",
+        "What does `a, is B on` print?",
+        "What if I use a proxy, is OpenAPI still enabled?",
+        "What does it mean when a field is required and can be null?",
+        "What happens if a route is async and does blocking work?",
+        "How do I write tests that call the app and can run in parallel?",
+        "How do I upload a file, is it possible?",
+    ],
+)
+def test_boundary_cases_leave_one_question_whole(question):
+    assert parts(question) == [question]
+    assert unclear(question) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which class streams events and does fastapi enable OpenAPI?",
+        "Which setting is required and is OpenAPI in the default installation?",
+    ],
+)
+def test_boundary_cases_ask_when_both_readings_fit(question):
+    assert "own sentence" in unclear(question)
