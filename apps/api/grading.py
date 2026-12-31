@@ -8,7 +8,7 @@ from pydantic import Field
 
 from .contracts import Passage, Span, Strict
 from .evidence import Grade, Part
-from .requests import split_requests
+from .requests import Request, split_requests
 
 
 class GradeIssue(StrEnum):
@@ -64,6 +64,25 @@ def fold(text: str) -> tuple[str, list[int]]:
     return "".join(folded), positions
 
 
+def covered_requests(topic: str, question: str, requests: list[Request]) -> list[int]:
+    """List the requests this wording can stand for.
+
+    A match has to touch exactly one of them. It may include shared words outside every request,
+    as in "the URLs for Swagger UI". Shared words alone stand for nothing.
+    """
+    needle, _ = fold(topic)
+    text, positions = fold(question)
+    found = set()
+    start = text.find(needle)
+    while start >= 0:
+        first, last = positions[start], positions[start + len(needle) - 1]
+        touched = [r.id for r in requests if first < r.end and last >= r.start]
+        if len(touched) == 1:
+            found.update(touched)
+        start = text.find(needle, start + 1)
+    return sorted(found)
+
+
 def find_topic(topic: str, question: str) -> str | None:
     """Return the question's own wording, never the model's. Any other difference is a mismatch."""
     topic = topic.strip().rstrip(END)
@@ -90,10 +109,8 @@ class LineAssessment(Strict):
 
     def resolve(self, question: str, choices: dict[int, Span], repairs: Counter) -> Grade:
         requests = split_requests(question)
-        wording = {request.id: fold(request.text)[0] for request in requests}
         parts = []
         seen = set()
-        covered = set()
         for part in self.parts:
             topic = find_topic(part.topic, question)
             if topic is None:
@@ -103,12 +120,11 @@ class LineAssessment(Strict):
                 raise GradingError(GradeIssue.DUPLICATE_TOPIC)
             seen.add(key)
             # A word that several requests share, like "which", can't stand in for one of them.
-            matches = [number for number, text in wording.items() if key in text]
+            matches = covered_requests(topic, question, requests)
             claimed = getattr(part, "request", None)
             if claimed is not None and claimed not in matches:
                 raise GradingError(GradeIssue.TOPIC)
-            if len(matches) == 1:
-                covered.update(matches)
+            request = matches[0] if len(matches) == 1 else None
             distinct = list(dict.fromkeys(part.evidence))
             known = [line for line in distinct if line in choices]
             repairs.update(
@@ -122,10 +138,14 @@ class LineAssessment(Strict):
             # An empty list says the pages lack support. Only invalid IDs say nothing at all.
             if distinct and not known:
                 raise GradingError(GradeIssue.REFERENCE)
-            parts.append(Part(topic=topic, evidence=[choices[k] for k in known[:MAX_LINES]]))
-        if len(requests) > 1 and covered != wording.keys():
+            evidence = [choices[k] for k in known[:MAX_LINES]]
+            parts.append(Part(topic=topic, evidence=evidence, request=request))
+        if len(requests) < 2:
+            return Grade(parts=parts)
+        required = [request.id for request in requests]
+        if {part.request for part in parts} - {None} != set(required):
             raise GradingError(GradeIssue.OMITTED)
-        return Grade(parts=parts)
+        return Grade(parts=parts, required=required)
 
 
 class RequestSelection(Selection):
@@ -175,6 +195,7 @@ LINE_INSTRUCTIONS = (
 )
 REQUEST_INSTRUCTIONS = LINE_INSTRUCTIONS + (
     " The question contains the numbered requests listed as [request number, text]. "
+    "A later request can continue wording from an earlier one, so read each in the full question. "
     "Set request to the number each part belongs to and copy its topic from that request. "
     "Cover EVERY request number with at least one part. "
     "A request without direct support still needs a part with an empty evidence list."

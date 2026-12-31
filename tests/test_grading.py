@@ -187,6 +187,35 @@ def test_shared_words_cannot_cover_a_clause_through_capitalization():
         assessment.resolve(question, CHOICES, Counter())
 
 
+def test_a_shared_subject_cannot_stand_for_one_of_its_targets():
+    question = PAIRS["two-urls"][0]
+
+    def grade(first, second):
+        parts = [
+            {"request": 1, "topic": first, "evidence": [1]},
+            {"request": 2, "topic": second, "evidence": [2]},
+        ]
+        assessment = RequestAssessment.model_validate({"parts": parts})
+        return assessment.resolve(question, CHOICES, Counter())
+
+    # The shared words may come along, but one target has to be named.
+    kept = grade("local URLs for Swagger UI", "raw OpenAPI document")
+    assert [p.request for p in kept.parts] == kept.required == [1, 2]
+    for first in ("local URLs", "Swagger UI and the raw OpenAPI document"):
+        with pytest.raises(GradingError, match="invalid_topic"):
+            grade(first, "raw OpenAPI document")
+
+
+def test_one_request_can_have_several_topics():
+    parts = [
+        {"request": 1, "topic": "response class", "evidence": [1]},
+        {"request": 1, "topic": "streams events", "evidence": [2]},
+        {"request": 2, "topic": TOPICS[1], "evidence": [3]},
+    ]
+    grade = RequestAssessment.model_validate({"parts": parts}).resolve(QUESTION, CHOICES, Counter())
+    assert [p.request for p in grade.parts] == [1, 1, 2] and grade.required == [1, 2]
+
+
 def test_topic_offsets_survive_characters_that_grow_when_folded():
     question = "Does stra\u00dfe work, and how is \u201cQuery\u201d declared?"
     assert find_topic('HOW IS "QUERY" DECLARED', question) == "how is \u201cQuery\u201d declared"
@@ -832,3 +861,173 @@ def test_an_unclear_question_costs_nothing(passages, caplog):
     events, log, _ = simulate(passages, [], caplog, question=question)
     assert log["outcome"] == "clarification" and log["usage"]["calls"] == 0
     assert "backtick" in events[-1].message
+
+
+# Two requested facts each. The grader once could leave out the second one unnoticed.
+# Each fact has the wording that asks for it, then the frozen passage and quote that settle it.
+STREAMS = "streams events", "server-sent-events", "sse-with-post", RULES[STREAM][0]
+HANDLES = "handling-errors", "override-request-validation-exceptions", RULES[VALIDATION][0]
+PAIRS = {
+    "two-urls": (
+        "What are the local URLs for Swagger UI and the raw OpenAPI document in the first example?",
+        ("Swagger UI", "first-steps", "interactive-api-docs", "http://127.0.0.1:8000/docs"),
+        (
+            "raw OpenAPI document",
+            "first-steps",
+            "check-the-openapi-json",
+            "http://127.0.0.1:8000/openapi.json",
+        ),
+    ),
+    "two-actions": (
+        (
+            "How do I copy a stored model with updated data and convert the resulting object to a "
+            "JSON-compatible representation?"
+        ),
+        (
+            "copy a stored model with updated data",
+            "body-updates",
+            "using-pydantics-update-parameter",
+            "stored_item_model.model_copy(update=update_data)",
+        ),
+        (
+            "convert the resulting object",
+            "encoder",
+            "using-the-jsonable-encoder",
+            "You can use jsonable_encoder for that.",
+        ),
+    ),
+    "two-constraints": (
+        (
+            "How can I require a path ID of at least one and declare a query parameter matching "
+            "exactly fixedquery?"
+        ),
+        (
+            "require a path ID of at least one",
+            "path-params-numeric-validations",
+            "number-validations-greater-than-or-equal",
+            "with ge=1",
+        ),
+        (
+            "matching exactly fixedquery",
+            "query-params-str-validations",
+            "add-regular-expressions",
+            'pattern="^fixedquery$"',
+        ),
+    ),
+    "named-subject": (
+        "Which response class streams events? Is RequestValidationError used for invalid bodies?",
+        STREAMS,
+        ("RequestValidationError used for invalid bodies", *HANDLES),
+    ),
+    "second-command": (
+        "Which response class streams events and explain how to handle invalid bodies.",
+        STREAMS,
+        ("explain how to handle invalid bodies", *HANDLES),
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def library():
+    return {(page.source, p.anchor): (page.url, p) for page in read_pages() for p in page.passages}
+
+
+def ask_pair(name, library, caplog, change, *, cite=(0, 1), **options):
+    """Grade both facts correctly, apply one change to the grade, then write an answer."""
+    question, *facts = PAIRS[name]
+    rows = []
+    for rank, (_, source, anchor, _) in enumerate(facts, 1):
+        url, p = library[source, anchor]
+        rows.append(
+            Passage(
+                id=p.id,
+                revision=SCOPE.revision,
+                source=source,
+                heading=p.heading,
+                anchor=anchor,
+                url=url,
+                text=p.body,
+                attempt=1,
+                rank=rank,
+                dense_rank=rank,
+                lexical_rank=None,
+                symbol_rank=None,
+                score=0.5,
+                matched=[],
+            )
+        )
+
+    def reply(*, model, contents, config):
+        payload = json.loads(contents)
+        if "references" in payload:
+            given = [i for i in cite if i < len(payload["references"])]
+            claim = {"text": "Everything asked.", "references": given}
+            return sdk_reply(json.dumps({"claims": [claim]}))
+        grades = []
+        for number, (topic, _, _, quote) in enumerate(facts, 1):
+            lines = payload["passages"][number - 1]
+            line = next(key for key, text in lines if quote in text)
+            grades.append({"request": number, "topic": topic, "evidence": [line]})
+        grades = change(grades)
+        if "requests" not in payload:
+            grades = [{k: v for k, v in g.items() if k != "request"} for g in grades]
+        return sdk_reply(json.dumps({"parts": grades}))
+
+    pages = tuple(dict.fromkeys(row.source for row in rows))
+    return simulate(rows, reply, caplog, question=question, pages=pages, **options)
+
+
+def swap(grades):
+    first, second = grades
+    return [{**first, "request": 2}, {**second, "request": 1}]
+
+
+@pytest.mark.parametrize("name", PAIRS)
+@pytest.mark.parametrize(
+    ("change", "outcome", "failure"),
+    [
+        (lambda g: g[:1], "grader", "omitted_topic"),
+        (lambda g: g[1:], "grader", "omitted_topic"),
+        (lambda g: [g[0], {**g[1], "evidence": []}], "abstained", None),
+        (lambda g: [{**g[0], "evidence": []}, g[1]], "abstained", None),
+        (lambda g: [g[0], {**g[1], "evidence": [9999]}], "grader", "invalid_reference"),
+        (swap, "grader", "invalid_topic"),
+        (lambda g: [g[0], {**g[0], "request": 2}], "grader", "duplicate_topic"),
+        (lambda g: g, "answered", None),
+        (lambda g: g[::-1], "answered", None),
+    ],
+    ids=[
+        "second-omitted",
+        "first-omitted",
+        "second-unsupported",
+        "first-unsupported",
+        "unknown-lines",
+        "swapped",
+        "repeated",
+        "complete",
+        "reversed",
+    ],
+)
+def test_every_requested_fact_is_graded_before_writing(
+    name, change, outcome, failure, library, caplog
+):
+    events, log, _ = ask_pair(name, library, caplog, change)
+    assert (log["outcome"], log.get("grade_failure")) == (outcome, failure)
+    answered = outcome == "answered"
+    assert log["usage"]["calls"] == (3 if answered else 2)
+    assert sum(e.type == "claim" for e in events) == answered
+    assert any(getattr(e, "stage", None) == "generate" for e in events) == answered
+    assert [e.type for e in events if e.type in ("done", "error")] == [events[-1].type]
+    if answered:
+        [claim] = [e for e in events if e.type == "claim"]
+        quotes = " ".join(c.quote for c in claim.citations)
+        assert all(quote in quotes for *_, quote in PAIRS[name][1:])
+
+
+@pytest.mark.parametrize("name", PAIRS)
+@pytest.mark.parametrize("cite", [(0,), (1,)])
+def test_an_answer_that_skips_a_request_shows_nothing(name, cite, library, caplog):
+    events, log, _ = ask_pair(name, library, caplog, lambda g: g, cite=cite)
+    assert (log["outcome"], log["usage"]["calls"]) == ("citation", 3)
+    assert not any(e.type == "claim" for e in events)
+    assert events[-1].type == "error" and not events[-1].incomplete
