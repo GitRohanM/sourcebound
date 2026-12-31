@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from test_recording import Model, Search
 
 from apps.api.grading import GradeIssue, GradingError
-from apps.api.providers import Quota, Settings
+from apps.api.providers import ProviderLimit, Quota, Settings
 from evals import final, recording
 from evals.compare.runs import new_run
 from evals.dataset import COUNTS, KINDS, Dataset, load_development, split_record
@@ -98,18 +98,28 @@ def approve(sealed, material, **options):
     return final.import_labels(sealed, *material, source, "tester")
 
 
-def run(sealed, material, monkeypatch, *, failing=(), asked=None, max_calls=60, **options):
+def run(
+    sealed,
+    material,
+    monkeypatch,
+    *,
+    failing=(),
+    asked=None,
+    max_calls=60,
+    stage="grade",
+    **options,
+):
     search = Search(sealed.data, material[1])
     monkeypatch.setattr(recording, "Store", lambda url, cache_queries: search)
 
     class Watched(Model):
-        async def grade(self, question, rows, gaps):
+        async def search(self, case):
+            await super().search(case)
             if asked is not None:
-                asked.append(self.cases[question].id)
-            return await super().grade(question, rows, gaps)
+                asked.append(case.id)
 
     cfg = Settings(database_url="postgresql://unused", timeout=5)
-    model = lambda: Watched(search.cases, failing)
+    model = lambda: Watched(search.cases, failing, stage=stage)
     work = final.ask(cfg, sealed, *material, max_calls=max_calls, pause=0, model=model, **options)
     return asyncio.run(work)
 
@@ -223,15 +233,35 @@ def test_every_question_is_asked_once_and_an_outage_spares_the_rest(sealed, mate
         approve(sealed, material)
     with pytest.raises(ValueError, match="14 questions have not been asked yet"):
         final.answer_board(sealed, *material)
-    # A quota stop is not an outcome, so that question waits. Failed ones are never repeated.
-    assert run(sealed, material, monkeypatch, failing={"H09": Quota()}, asked=asked) == "quota"
+    # A denial before the first call is not an attempt, so that question waits.
+    denied = {"failing": {"H09": Quota()}, "stage": "denied"}
+    assert run(sealed, material, monkeypatch, asked=asked, **denied) == "quota"
+    assert "H09" not in asked
+    # A rate limit after a call is one, so it is saved as failed and never repeated.
+    limited = {"H09": ProviderLimit()}
+    assert run(sealed, material, monkeypatch, failing=limited, asked=asked) == "throttled"
+    assert final.status(sealed).splitlines()[-1] == "Saved as failed: 3"
     assert run(sealed, material, monkeypatch, stopped=lambda: True, asked=asked) == "stopped"
     steps = []
     tell = lambda *step: steps.append(step)
     assert run(sealed, material, monkeypatch, asked=asked, tell=tell) == "complete"
-    assert [i for i in asked if asked.count(i) > 1] == ["H09", "H09"]
-    assert steps[0] == (7, 19) and steps[-1] == (19, 19)
-    assert run(sealed, material, monkeypatch, asked=asked) == "complete" and len(asked) == 20
+    assert steps[0] == (8, 19) and steps[-1] == (19, 19)
+    assert run(sealed, material, monkeypatch, asked=asked) == "complete"
+    assert len(asked) == len(set(asked)) == 19
+
+
+def test_a_rate_limit_on_the_last_sealed_question_counts_once(
+    sealed, material, monkeypatch, capsys
+):
+    approve(sealed, material)
+    assert run(sealed, material, monkeypatch, failing={"H20": ProviderLimit()}) == "complete"
+    assert run(sealed, material, monkeypatch) == "complete"
+    final.import_answers(sealed, *material, answer_file(sealed, material), "tester")
+    result = final.publish(sealed, material[1])
+    assert (result.answered + result.declined, result.errors) == (19, 1)
+    assert result.reasons == {"quota": 1}
+    shown = capsys.readouterr().out
+    assert not any(c.question in shown for c in sealed.data.cases)
 
 
 def test_the_public_result_counts_everything_and_names_nothing(sealed, material, monkeypatch):

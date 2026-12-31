@@ -118,12 +118,16 @@ def inputs(case, pages, encoder=FIXTURE):
     )
 
 
+def binding(run, case, scope):
+    return digest(run.model_dump(), case.fingerprint, scope.pages)
+
+
 def checkpoint(path, run, case, scope, raw=None):
-    binding = digest(run.model_dump(), case.fingerprint, scope.pages)
+    bound = binding(run, case, scope)
     if raw is not None:
-        write(path, {"binding": binding, "result": raw, "checksum": digest(binding, raw)})
+        write(path, {"binding": bound, "result": raw, "checksum": digest(bound, raw)})
     obj = load(path)
-    if obj["binding"] != binding or obj["checksum"] != digest(binding, obj["result"]):
+    if obj["binding"] != bound or obj["checksum"] != digest(bound, obj["result"]):
         raise ValueError(f"Stale or damaged checkpoint for {case.id}")
     if run.stage in ("heldout", "recording"):
         result = Result.model_validate(obj["result"])

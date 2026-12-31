@@ -27,7 +27,11 @@ from scripts.rehearse import docker
 ENDINGS = {
     "complete": "Every question has been asked.",
     "limit": "This session reached its limit. Run it again to continue.",
-    "quota": "The free limit is used up for now. The questions that are left can wait.",
+    "quota": "The free limit is used up for now. The next question was not asked, so it can wait.",
+    "throttled": (
+        "A rate limit stopped the last question. It is saved as failed and won't be asked again. "
+        "The questions that are left can wait."
+    ),
     "failures": "Two questions failed in a row, so the ones that are left can wait.",
     "stopped": "Stopped. The questions that are left can wait.",
 }
