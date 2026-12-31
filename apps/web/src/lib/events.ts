@@ -29,7 +29,7 @@ export const eventSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...envelope, type: z.literal("retrieval"), document_ids: z.array(source).max(20),
-    passages: z.array(passage).max(5), search: z.enum(["hybrid", "lexical", "none"]),
+    passages: z.array(passage).max(8), search: z.enum(["hybrid", "lexical", "none"]),
   }),
   z.strictObject({
     ...envelope, type: z.literal("claim"), text: limitedText(1200),

@@ -586,7 +586,7 @@
             "items": {
               "$ref": "#/components/schemas/Passage"
             },
-            "maxItems": 5,
+            "maxItems": 8,
             "title": "Passages",
             "type": "array"
           },

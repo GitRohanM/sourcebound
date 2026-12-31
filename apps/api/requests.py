@@ -99,9 +99,10 @@ OWN_SUBJECT = re.compile(
 )
 OWN_NAME = re.compile(rf"(?:{IS})\s+{NAME}", FLAGS)
 # "Is authentication required" has its own subject even after "Which URL serves the docs".
-# An adverb in "is also required" or "is usually enabled" doesn't supply a subject.
+# An adverb in "is also required", "is now required" or "is usually enabled" doesn't supply one.
 OWN_STATE = re.compile(
-    rf"""(?:{IS})\s+(?:(?:{DET})\s+)?(?!(?:{DET}|not|also|still|always|never|\w+ly)\b)
+    rf"""(?:{IS})\s+(?:(?:{DET})\s+)?(?!(?:{DET}|not|also|still|always|never|now|then|thus|often
+      |sometimes|already|again|just|even|both|either|\w+ly)\b)
     [\w\ufffc.-]+\s+(?:required|optional|enabled|disabled|allowed|supported|available|public|private)\b""",
     FLAGS,
 )
@@ -188,10 +189,20 @@ VERB_FIRST = re.compile(rf"(?:{DO})\s+(?:{PREDICATE}|\w+ing\s+work\b)", FLAGS)
 # possible?" ask nothing new.
 CONDITION = re.compile(r"\W*(?:what|how\s+about|what\s+about)\s+(?:if|when)\b", re.IGNORECASE)
 TAG = re.compile(
-    r"""(?:can|could|do|would|will)\s+(?:you|we|i)\s+(?:please\s+)?(?:know|tell|explain|help|say|show)\b
-        (?:\s+(?:me|us))?(?:\s+please)?[.!?,\s]*$
-      | (?:is|are|was|does|do|did|can|will|would|should)\s+(?:it|that|this|they|i|we|you)
+    r"""(?:is|are|was|does|do|did|can|will|would|should)\s+(?:it|that|this|they|i|we|you)
         (?:\s+(?:possible|ok|okay|right|correct|true|allowed|matter))?\W*$""",
+    FLAGS,
+)
+# "Can you show me an example?" and "please explain it simply" ask for a kind of answer, not for
+# another fact. Every word has to be listed, so "show me how to …" and "an example of middleware"
+# stay requests of their own.
+POLITE = re.compile(
+    r"""(?:(?:can|could|do|would|will)\s+(?:you|we|i)\s+)?(?:please\s+)?
+    (?:know|tell|explain|help|say|show|give|describe|provide)
+    (?:[ \t,]+(?:me|us|it|this|that|please|with|to|in|by|and|a|an|the|one|some|any|more|short|small|simple
+      |quick|full|complete|basic|working|code|examples?|samples?|snippets?|answers?|details?|steps?
+      |words|terms|simply|clearly|briefly|quickly))*
+    [ \t,]*(?:[.!?;]+(?=\s|$)|\s*$|(?=\n))""",
     FLAGS,
 )
 BARE_VERBS = re.compile(r"\w+(?:\s*,\s*\w+)*")
@@ -403,6 +414,8 @@ def _clauses(text, unsure):
     start = 0
     for match in (NUMBERED if FIRST_ITEM.match(text) else BREAK).finditer(text):
         piece = text[start : match.start()]
+        if ASKED.search(piece) and POLITE.match(text, match.end()):
+            continue
         if match["loose"] is not None:
             new = after_asking(piece, text[match.end() :])
             if new is None and unsure is not None:

@@ -36,7 +36,7 @@ class Config(Strict):
     generator: Literal["extractive-v1", "gemini-helium", "gemini-3.5-flash-lite"]
     grader: Literal["overlap-v1", "gemini-3.5-flash-lite"]
     retrieval_k: Literal[8] = 8
-    selected_k: Literal[5] = 5
+    selected_k: Literal[5, 8] = 5  # Runs saved before the limit was raised have 5
     max_output_tokens: Literal[3072] | None
     prompt: Digest
     fallback: Literal[False] = False

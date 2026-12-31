@@ -110,6 +110,31 @@ def test_sixth_rank_covers_second_fact():
     assert [p.rank for e in events if e.type == "retrieval" for p in e.passages] == [1, 6]
 
 
+@pytest.mark.parametrize("count", [5, 6, 8])
+def test_every_supported_part_keeps_its_own_passage(count):
+    rows = [
+        row(i).model_copy(update={"id": f"{i:064x}", "text": f"Fact {i} is here."})
+        for i in range(1, count + 1)
+    ]
+    parts = [
+        Part(topic=f"fact {i}", evidence=[reference(p)], request=i) for i, p in enumerate(rows, 1)
+    ]
+
+    class Many(Fixture):
+        async def grade(self, question, rows, gaps):
+            return Grade(parts=parts, required=list(range(1, count + 1)))
+
+        async def generate(self, question, grade, *, fallback=False):
+            return Answer(
+                claims=[Draft(text=f"Claim {i}.", references=[i]) for i in range(len(grade.parts))]
+            )
+
+    events = checked(Workflow(Search([rows]), Many(), corrective=False))
+    assert events[-1].type == "done" and events[-1].outcome == "answered", events[-1]
+    assert [len(e.passages) for e in events if e.type == "retrieval"] == [count]
+    assert sum(e.type == "claim" for e in events) == count
+
+
 def test_retry_keeps_only_permitted_evidence_and_searches_for_gap():
     search = Search([[row()], [row(), row(2, VALIDATION).model_copy(update={"attempt": 2})]])
     events = checked(Workflow(search, Fixture()))

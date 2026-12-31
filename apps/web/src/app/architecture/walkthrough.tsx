@@ -11,7 +11,7 @@ import type { StreamEvent } from "@/lib/events";
 const stages = {
   prepare: ["Prepare", "Pin the selected pages and corpus revision for the whole request."],
   retrieve: ["Search", "Combine vector, keyword and symbol ranks. Each search is limited to the selected pages before ranking."],
-  grade: ["Grade", "Check up to eight passages for both parts of the question. Keep at most five complementary passages."],
+  grade: ["Grade", "Check up to eight passages for both parts of the question. Keep only the ones needed to cover every part."],
   correct: ["Second search", "Search again for the missing validation evidence. It can still only read the streaming page. This example turns the step on. The app leaves it off."],
   generate: ["Generate", "Check each proposed quote against the selected passage, its revision and exact character offsets."],
 };
