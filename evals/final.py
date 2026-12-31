@@ -15,7 +15,7 @@ from ingestion.corpus import ROOT, digest
 from . import attribution
 from .attribution import checked_by
 from .compare.report import Commit, Run, RunID
-from .compare.runs import RUNS, checkpoint, git, inputs, load, new_run, read_run, review, write
+from .compare.runs import RUNS, git, inspect_run, load, new_run, read_run, reasons, review, write
 from .dataset import (
     DATA,
     Dataset,
@@ -275,50 +275,42 @@ class AnswerBatch(Strict):
 def results(sealed, pages):
     if not sealed.started:
         raise ValueError("The final test has not been run yet")
-    run, cases = Run.model_validate(load(sealed.folder / "run.json")), usable(sealed)
-    if left := len(unfinished(sealed.folder, cases)):
-        raise ValueError(f"{left} questions have not been asked yet")
-    encoder = run.config.encoder
-    return (
-        run,
-        cases,
-        [
-            checkpoint(sealed.folder / (c.id + ".json"), run, c, inputs(c, pages, encoder)[1])
-            for c in cases
-        ],
-    )
+    run = Run.model_validate(load(sealed.folder / "run.json"))
+    return run, inspect_run(run, sealed.folder, usable(sealed), pages)
 
 
 def answer_board(sealed, dev, pages, *, owner=None):
     with writing(RUNS, owner):
-        return _answer_board(sealed, dev, pages)
-
-
-def _answer_board(sealed, dev, pages):
-    run, cases, found = results(sealed, pages)
-    rows = answer_rows(cases, found, pages) + planted_rows(dev, pages, WRONG_ANSWERS)
-    cited = [q["quote"].strip() for r in rows for claim in r["claims"] for q in claim["quotes"]]
-    return write_page(
-        sealed.home / "final-answers.html",
-        rows,
-        run.id,
-        mode="answers",
-        title="Check the app’s answers",
-        key="sourcebound-final-" + run.id,
-        file="sourcebound-final-answers.json",
-        head={"format": "sourcebound-final-v1", "run": run.id},
-        words=sealed.explain("questions", [r["id"] for r in rows]) | sealed.explain("cited", cited),
-    )
+        run, checked = results(sealed, pages)
+        rows = answer_rows(checked.cases, checked.results, pages)
+        rows += planted_rows(dev, pages, WRONG_ANSWERS)
+        cited = [q["quote"].strip() for r in rows for claim in r["claims"] for q in claim["quotes"]]
+        return write_page(
+            sealed.home / "final-answers.html",
+            rows,
+            run.id,
+            mode="answers",
+            title="Check the app’s answers",
+            key="sourcebound-final-" + run.id,
+            file="sourcebound-final-answers.json",
+            head={"format": "sourcebound-final-v1", "run": run.id},
+            words=sealed.explain("questions", [r["id"] for r in rows])
+            | sealed.explain("cited", cited),
+        )
 
 
 def import_answers(sealed, dev, pages, source, reviewer):
     if checked_by({reviewer.strip()} - {""}) != "person":
         raise ValueError("A person has to check the answers")
-    run, cases, found = results(sealed, pages)
-    batch = AnswerBatch.model_validate_json(source.read_bytes())
-    refuse_planted(batch.planted, planted_rows(dev, pages, WRONG_ANSWERS))
-    labels = {c.id for c in cases}
-    save_audits(sealed.folder, run, cases, found, labels, batch, reviewer, release=False)
+    with writing(RUNS):
+        run, checked = results(sealed, pages)
+        batch = AnswerBatch.model_validate_json(source.read_bytes())
+        refuse_planted(batch.planted, planted_rows(dev, pages, WRONG_ANSWERS))
+        cases = checked.cases
+        labels = {c.id for c in cases}
+        save_audits(
+            sealed.folder, run, cases, checked.results, labels, batch, reviewer, release=False
+        )
 
 
 class Final(Strict):
@@ -366,15 +358,24 @@ class Final(Strict):
 
 
 def publish(sealed, pages):
-    run, cases, found = results(sealed, pages)
+    # Nothing can change between the check and the result, so both see the same answers.
+    with writing(RUNS):
+        return _publish(sealed, pages)
+
+
+def _publish(sealed, pages):
+    run, checked = results(sealed, pages)
+    cases, found = checked.cases, checked.results
     audits = review(sealed.folder, cases, found, ("B",), {c.id for c in cases})["B"]
     pairs = list(zip(cases, found, strict=True))
     if missing := sum(r.outcome != "error" and c.id not in audits for c, r in pairs):
         raise ValueError(f"{missing} answers still need a person's check")
     good = [c for c, r in pairs if c.id in audits and correct(c, r, audits[c.id])]
-    notes = sealed.folder / "failures.json"
-    reasons = load(notes) if notes.exists() else {}
-    failed = [reasons[c.id] for c, r in pairs if r.outcome == "error"]
+    failed = [
+        checked.reasons.get(c.id, {"code": r.events[-1].code})
+        for c, r in pairs
+        if r.outcome == "error"
+    ]
     final = Final(
         **remembered(sealed.folder),
         run_id=run.id,
@@ -427,9 +428,8 @@ def status(sealed):
             f"Approved: {len(cases)}",
             f"Questions asked: {len(cases) - left} of {len(cases)}",
         ]
-        notes = sealed.folder / "failures.json"
-        reasons = load(notes) if notes.exists() else {}
-        if failed := sum((sealed.folder / (name + ".json")).exists() for name in reasons):
+        noted = reasons(sealed.folder)
+        if failed := sum((sealed.folder / (name + ".json")).exists() for name in noted):
             lines.append(f"Saved as failed: {failed}")
     return "\n".join(lines)
 

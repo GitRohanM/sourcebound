@@ -2,16 +2,23 @@
 
 import json
 import os
+import re
 import subprocess
+from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated, Self
 from uuid import uuid4
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter, model_validator
 
-from apps.api.contracts import Query
+from apps.api.contracts import Error, Query, Strict
 from apps.api.database import Scope, Store
+from apps.api.failures import ProviderIssue
+from apps.api.grading import GradeIssue
 from evals.dataset import DATA, approved, load_development, verify_manifest
 from evals.frozen import read_pages
+from evals.writer import writing
 from ingestion.corpus import ROOT, digest
 from retrieval.encoders import FIXTURE
 from retrieval.indexes import INDEXES
@@ -156,6 +163,118 @@ def checkpoint(path, run, case, scope, raw=None):
     return result
 
 
+class Uncertain(ValueError):
+    """A question may have been asked without a saved result. Asking again could hide a failure."""
+
+
+class Failure(Strict):
+    """Why a scored question failed. The code has to be the one in its saved result."""
+
+    code: str
+    failed_stage: Annotated[str, Field(pattern=r"^[12]\.[a-z]+$")] | None = None
+    grade_failure: GradeIssue | None = None
+    provider_failures: list[ProviderIssue] = Field(default_factory=list)
+    error_types: list[Annotated[str, Field(pattern=r"^\w+$")]] = Field(default_factory=list)
+    timings_ms: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def fits_its_stage(self) -> Self:
+        stage = self.failed_stage or "1.grade"
+        if self.grade_failure and (self.code != "grader" or not stage.endswith(".grade")):
+            raise ValueError("Only a grading failure has a grading reason")
+        return self
+
+
+@dataclass(frozen=True)
+class Checked:
+    """Every question of one run, its saved result (None if it wasn't asked) and each reason."""
+
+    cases: list
+    results: list
+    reasons: dict
+
+
+CASE_FILE = re.compile(r"([DH][0-9]{2})\.(?:json|started|conflict)")
+PROBLEMS = {
+    "interrupted": "{} interrupted, so a call may have been used",
+    "damaged": "{} a saved result that is damaged or from another run",
+    "conflict": "{} results that disagree",
+    "reason": "{} a missing or wrong reason for its failure",
+    "unknown": "{} not in this run",
+}
+VERBS = {"interrupted": ("was", "were"), "unknown": ("is", "are")}
+
+
+def marker(folder, case_id):
+    return folder / (case_id + ".started")
+
+
+def reasons(folder):
+    path = folder / "failures.json"
+    return load(path) if path.exists() else {}
+
+
+def inspect_run(run, folder, cases, pages, *, complete=True) -> Checked:
+    """Check a whole scored run before anyone uses any of it. This changes nothing.
+
+    Every score, review and replay starts here, so one disputed question stops all of them.
+    `complete=False` is for asking the questions that are left.
+    """
+    from evals.attribution import published  # It reads files with this module.
+
+    found, problems = [], Counter()
+    known = {case.id for case in cases}
+    try:
+        noted = reasons(folder)
+        broken = not isinstance(noted, dict)
+    except ValueError:
+        broken = True
+    if broken:
+        raise Uncertain("The saved reasons for failures can't be read. Nothing was changed")
+    # The two pinned results are older than the file with reasons. Nothing can be added to them now.
+    older = not noted and run.id in published().runs
+    named = {m[1] for path in folder.iterdir() if (m := CASE_FILE.fullmatch(path.name))}
+    problems["unknown"] = len((named | noted.keys()) - known)
+    for case in cases:
+        path, reason = folder / (case.id + ".json"), noted.get(case.id)
+        result = None
+        disputed = marker(folder, case.id).with_suffix(".conflict").exists()
+        if not path.exists():
+            # A reason without its result means the session ended between the two.
+            problems["interrupted"] += marker(folder, case.id).exists() or case.id in noted
+        else:
+            try:
+                scope = inputs(case, pages, run.config.encoder)[1]
+                result = checkpoint(path, run, case, scope)
+            except (ValueError, KeyError, TypeError):
+                problems["damaged"] += 1
+        if result:
+            last = result.events[-1]
+            if not isinstance(last, Error):
+                disputed |= case.id in noted
+            elif not older and not explains(reason, last.code):
+                problems["reason"] += 1
+        problems["conflict"] += disputed
+        found.append(result)
+    said = []
+    for kind, text in PROBLEMS.items():
+        if n := problems[kind]:
+            verb = VERBS.get(kind, ("has", "have"))[n > 1]
+            said.append(text.format(f"{n} question{'s' if n > 1 else ''} {verb}"))
+    if said:
+        raise Uncertain(". ".join(said) + ". Nothing was sent, and nothing was changed")
+    if complete and (left := found.count(None)):
+        raise ValueError(f"{left} questions have not been asked yet")
+    return Checked(list(cases), found, noted)
+
+
+def explains(reason, code):
+    try:
+        return Failure.model_validate_json(json.dumps(reason)).code == code
+    except ValueError:
+        return False
+
+
 async def execute(folder, run, cases, pages, cfg):
     if not cfg.database_url:
         raise ValueError("Set SOURCEBOUND_API_DATABASE_URL to the migrated API database")
@@ -296,16 +415,28 @@ def approved_replay(run, folder, case_id, variant):
     dev = load_development()
     if variant not in (("B",) if run.stage == "recording" else VARIANTS):
         raise ValueError("Unknown variant")
-    case = next((c for c in choose(dev, run.stage) if c.id == case_id), None)
+    cases = choose(dev, run.stage)
+    case = next((c for c in cases if c.id == case_id), None)
     if not case:
         raise ValueError("Unknown development case")
     if case.id not in approved(dev, DATA / "reviews.json"):
         raise ValueError("Unapproved label")
-    query, scope = inputs(case, read_pages(), run.config.encoder)
-    result = checkpoint(folder / (case.id + ".json"), run, case, scope)
-    if isinstance(result, Pair):
-        result = result.outcomes()[variant]
+    pages = read_pages()
+    if run.stage in SCORED:
+        # One disputed question puts the whole recording in doubt, not just its own replay.
+        result = inspect_run(run, folder, cases, pages).results[cases.index(case)]
+    else:
+        scope = inputs(case, pages, run.config.encoder)[1]
+        result = checkpoint(folder / (case.id + ".json"), run, case, scope).outcomes()[variant]
     audit = Audit.model_validate(load(folder / "audits.json")[case_id + "-" + variant])
+    return bundle(run, case, variant, result, audit, pages)
+
+
+def bundle(run, case, variant, result, audit, pages):
+    """Turn a checked result into a public replay, if its review allows that."""
+    if run.stage == "heldout":
+        raise ValueError("Private replays are forbidden")
+    query, scope = inputs(case, pages, run.config.encoder)
     audit.check(case, result)
     if not audit.release_replay or not (
         audit.correct_refusal or (case.expected == "answer" and audit.complete)
@@ -317,7 +448,7 @@ def approved_replay(run, folder, case_id, variant):
         "version": 1,
         "mode": "replay",
         "run_id": run.id,
-        "case_id": case_id,
+        "case_id": case.id,
         "variant": variant,
         "question": query.question,
         "document_ids": list(scope.pages),
@@ -327,5 +458,6 @@ def approved_replay(run, folder, case_id, variant):
 
 
 def replay(run, folder, case_id, variant):
-    payload = approved_replay(run, folder, case_id, variant)
-    write(PUBLIC.parent / "replays" / f"{case_id}-{variant}.json", payload)
+    with writing(RUNS):
+        payload = approved_replay(run, folder, case_id, variant)
+        write(PUBLIC.parent / "replays" / f"{case_id}-{variant}.json", payload)

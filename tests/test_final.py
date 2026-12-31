@@ -5,7 +5,7 @@ import json
 
 import pytest
 from pydantic import ValidationError
-from test_recording import Model, Search
+from test_recording import Model, Search, everything
 
 from apps.api.grading import GradeIssue, GradingError
 from apps.api.providers import ProviderLimit, Quota, Settings
@@ -345,6 +345,45 @@ def test_the_command_reports_counts_only(sealed, material, capsys):
     text = final.status(sealed)
     assert text.splitlines()[1:] == ["Approved: 19", "Questions asked: 0 of 19"]
     assert not any(c.id in text or c.question in text for c in sealed.data.cases)
+
+
+@pytest.mark.parametrize("dispute", ["conflict", "wrong reason", "left out", "interrupted"])
+def test_run_integrity_a_disputed_final_test_stops_every_use(
+    dispute, sealed, material, monkeypatch, tmp_path
+):
+    approve(sealed, material, turned_down=["H03"])
+    limited = {"H05": ProviderLimit("private")}
+    run(sealed, material, monkeypatch, failing=limited)
+    assert run(sealed, material, monkeypatch) == "complete"
+    source = answer_file(sealed, material)
+    final.import_answers(sealed, *material, source, "tester")
+    assert final.publish(sealed, material[1]).reasons == {"quota": 1}
+    folder = sealed.folder
+    if dispute == "conflict":
+        (folder / "H01.conflict").touch()
+    elif dispute == "wrong reason":
+        notes = json.loads((folder / "failures.json").read_text(encoding="utf8"))
+        notes["H05"]["code"] = "timeout"
+        (folder / "failures.json").write_text(json.dumps(notes))
+    elif dispute == "left out":  # A result for a question whose expected answer was turned down.
+        (folder / "H03.json").write_bytes((folder / "H01.json").read_bytes())
+    else:
+        (folder / "H01.json").unlink()
+        (folder / "H01.started").touch()
+    before = everything(tmp_path)
+    for attempt in (
+        lambda: run(sealed, material, monkeypatch),
+        lambda: final.answer_board(sealed, *material),
+        lambda: final.import_answers(sealed, *material, source, "tester"),
+        lambda: final.publish(sealed, material[1]),
+    ):
+        with pytest.raises(recording.Uncertain) as refused:
+            attempt()
+        assert everything(tmp_path) == before
+        said = str(refused.value)
+        assert "private" not in said and not any(
+            c.id in said or c.question in said for c in sealed.data.cases
+        )
 
 
 COUNTS_TABLE = json.loads((ROOT / "tests/fixtures/final-counts.json").read_text(encoding="utf8"))

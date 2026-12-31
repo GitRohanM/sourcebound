@@ -12,7 +12,7 @@ from apps.api.evidence import Answer, Draft, Grade, Part
 from apps.api.grading import GradeIssue, GradingError
 from apps.api.providers import Fixture, ProviderLimit, Quota, Settings
 from apps.api.workflow import LOG
-from evals import final, recording, semantic
+from evals import attribution, final, recording, semantic
 from evals.compare import runs
 from evals.compare.runs import PUBLIC
 from evals.dataset import load_development
@@ -20,6 +20,7 @@ from evals.frozen import read_pages
 from evals.recording import RECORDED
 from evals.review import AI_REVIEWER
 from evals.scoring import ScopeLeak, trace
+from evals.writer import Busy, writing
 from ingestion.corpus import ROOT
 from retrieval.encoders import PREFERRED, fixture
 from retrieval.indexes import INDEXES
@@ -324,7 +325,9 @@ def test_a_damaged_or_foreign_result_stops_before_anything_is_asked(material, fo
     for text in (good[:50], json.dumps({**data, "binding": "0" * 64}), "{}"):
         path.write_text(text, encoding="utf8")
         before = saved(folder)
-        with pytest.raises(recording.Uncertain, match="1 saved result is damaged"):
+        with pytest.raises(
+            recording.Uncertain, match="1 question has a saved result that is damaged"
+        ):
             session(material, monkeypatch)
         assert saved(folder) == before
     path.write_text(good, encoding="utf8")
@@ -593,3 +596,148 @@ def test_scores_reject_rows_from_the_other_index(material):
 @pytest.mark.parametrize("value", ["", "short", "has a space " * 4, "x" * 200, 'quote"' * 8])
 def test_key_window_rejects_text_that_is_not_a_key(value):
     assert not KEY.fullmatch(value)
+
+
+def everything(root):
+    """Every file and its exact bytes. The lock's own file holds nothing."""
+    found = (p for p in root.rglob("*") if p.is_file() and p.name != "writer.lock")
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in found}
+
+
+@pytest.fixture
+def reviewed(material, folders, monkeypatch):
+    """A finished, reviewed and published recording with one failed question."""
+    limited = {"D11": ProviderLimit("private")}
+    session(material, monkeypatch, failing=limited)
+    _, run, folder = session(material, monkeypatch)
+    source = decisions(run, folder, material)
+    recording.import_reviews(run, folder, *material, source, "tester")
+    recording.board(run, folder, *material)
+    recording.publish(run, folder, *material)
+    monkeypatch.setattr(runs, "PUBLIC", folders / "public")
+    everyone = {c.id for c in material[0].cases}
+    monkeypatch.setattr(runs, "approved", lambda *_: everyone)
+
+    def attempts():
+        return {
+            "resume": lambda: session(material, monkeypatch),
+            "board": lambda: recording.board(run, folder, *material),
+            "import": lambda: recording.import_reviews(run, folder, *material, source, "tester"),
+            "publish": lambda: recording.publish(run, folder, *material),
+            "replay": lambda: runs.replay(run, folder, "D05", "B"),
+        }
+
+    return run, folder, attempts()
+
+
+def change_reason(folder, change):
+    path = folder / "failures.json"
+    path.write_text(json.dumps(change(json.loads(path.read_text(encoding="utf8")))))
+
+
+DISPUTES = {
+    "conflict": (lambda f: (f / "D01.conflict").touch(), "1 question has results that disagree"),
+    "damaged": (lambda f: (f / "D01.json").write_text("{}"), "damaged or from another run"),
+    "interrupted": (
+        lambda f: ((f / "D01.json").unlink(), (f / "D01.started").touch()),
+        "1 question was interrupted",
+    ),
+    "unknown result": (lambda f: (f / "H01.json").write_text("{}"), "1 question is not in this"),
+    "unknown reason": (
+        lambda f: change_reason(f, lambda d: {**d, "D99": {"code": "quota"}}),
+        "1 question is not in this",
+    ),
+    "orphan reason": (
+        lambda f: change_reason(f, lambda d: {**d, "D01": {"code": "quota"}}),
+        "1 question has results that disagree",
+    ),
+    "other code": (
+        lambda f: change_reason(f, lambda d: {"D11": {**d["D11"], "code": "timeout"}}),
+        "missing or wrong reason",
+    ),
+    "missing reason": (lambda f: (f / "failures.json").unlink(), "missing or wrong reason"),
+    "no code": (lambda f: change_reason(f, lambda d: {"D11": {}}), "missing or wrong reason"),
+    "wrong stage": (
+        lambda f: change_reason(
+            f, lambda d: {"D11": {**d["D11"], "grade_failure": "invalid_json"}}
+        ),
+        "missing or wrong reason",
+    ),
+    "invented detail": (
+        lambda f: change_reason(f, lambda d: {"D11": {**d["D11"], "question": "private"}}),
+        "missing or wrong reason",
+    ),
+    "unreadable": (lambda f: (f / "failures.json").write_text("{"), "can't be read"),
+    "not a list of reasons": (lambda f: (f / "failures.json").write_text("[]"), "can't be read"),
+}
+
+
+@pytest.mark.parametrize("dispute", DISPUTES)
+def test_run_integrity_a_disputed_recording_stops_every_use(dispute, reviewed, folders, material):
+    _, _, attempts = reviewed
+    folder = reviewed[1]
+    damage, message = DISPUTES[dispute]
+    damage(folder)
+    before = everything(folders)
+    for attempt_ in attempts.values():
+        with pytest.raises(recording.Uncertain, match=message) as refused:
+            attempt_()
+        assert everything(folders) == before
+        said = str(refused.value)
+        assert "private" not in said and not any(c.question in said for c in material[0].cases)
+
+
+def test_run_integrity_a_clean_recording_still_publishes_the_same_files(reviewed, folders):
+    _, folder, attempts = reviewed
+    before = everything(folders)
+    # The result was saved, but the session ended before it removed its marker.
+    (folder / "D05.started").touch()
+    for name in ("board", "import", "publish", "replay"):
+        attempts[name]()
+        assert everything(folders) == before | {f"runs/{folder.name}/D05.started": b""}
+    assert attempts["resume"]()[0] == "complete"
+    assert everything(folders) == before
+    summary = json.loads(recording.SUMMARY.read_text(encoding="utf8"))
+    assert summary["errors"] == 1 and len(summary["correct"]) == 11
+
+
+def test_run_integrity_a_marker_stays_until_the_whole_run_is_valid(reviewed, folders):
+    _, folder, attempts = reviewed
+    (folder / "D01.started").touch()
+    good = (folder / "D36.json").read_bytes()
+    (folder / "D36.json").write_text("{}")
+    before = everything(folders)
+    with pytest.raises(recording.Uncertain, match="1 question has a saved result that is damaged"):
+        attempts["resume"]()
+    assert everything(folders) == before
+    (folder / "D36.json").write_bytes(good)
+    assert attempts["resume"]()[0] == "complete" and not (folder / "D01.started").exists()
+
+
+def test_run_integrity_nothing_is_reviewed_or_published_while_another_session_works(
+    reviewed, folders
+):
+    before = everything(folders)
+    with writing(recording.RUNS):
+        for attempt_ in reviewed[2].values():
+            with pytest.raises(Busy):
+                attempt_()
+    assert everything(folders) == before
+
+
+def test_run_integrity_only_the_pinned_older_results_may_lack_reasons(
+    reviewed, folders, monkeypatch
+):
+    run, folder, attempts = reviewed
+    (folder / "failures.json").unlink()
+    with pytest.raises(recording.Uncertain, match="missing or wrong reason"):
+        attempts["publish"]()
+    pinned = attribution.published()
+    older = next(iter(pinned.runs.values()))
+    changed = pinned.model_copy(update={"runs": {**pinned.runs, run.id: older}})
+    monkeypatch.setattr(attribution, "published", lambda: changed)
+    assert attempts["publish"]().errors == 1
+    # Being older excuses a missing file, never a dispute.
+    (folder / "D01.conflict").touch()
+    with pytest.raises(recording.Uncertain, match="disagree"):
+        attempts["publish"]()
