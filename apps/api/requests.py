@@ -2,8 +2,9 @@
 
 This recognizes four explicit forms: another question, another command ("and explain …"),
 another action ("how do I copy … and convert …") and another target of a plural question
-("what are the URLs for … and …"). Any other list, such as "which status and detail", stays
-together and is left to the grader.
+("what are the URLs for … and …"). They can be joined by a word, a sign, a new sentence, a new
+line or a numbered list. Any other list, such as "which status and detail", stays together and is
+left to the grader.
 """
 
 import re
@@ -22,7 +23,7 @@ NAME = r"(?:(?-i:[A-Z])|\ufffc)"
 # Joined clauses often continue the same request: "yields and is the default", "on a timeout
 # and when the client disconnects". Only word order that asks something starts a new one.
 CLAUSE = rf"""(?:
-    (?:which|what|who|why|how)\b
+    (?:which|what|who|why|how|(?:what|who|how|where|when)s)\b
   | (?:when|where)\s+(?:{IS}|{DO})\b
   | (?:{IS})\s+(?:{PRONOUN})\b
   | (?:{DO})\s+(?:(?:{PRONOUN}|{DET})\b|{NAME})
@@ -33,24 +34,54 @@ COMMAND = rf"""(?:please\s+)?(?:
     (?:explain|describe)\s+\S
   | (?:show|list|name|give|tell)\s+(?:me|us|all|every|each|how|why|what|which|when|where|{DET})\b
 )"""
-BREAK = re.compile(
-    rf"""
-    [,;]?\s+(?:and|or|but)\s+(?:also\s+)?(?={CLAUSE})
-  | (?:(?<=[?;])|;)\s+(?:(?:and|or|but|also)\s+)*(?={CLAUSE}|{TELL}|(?:{IS}|{DO})\s+\S)
+START = rf"(?:{CLAUSE}|{COMMAND}|(?:{IS}|{DO})\s+\S)"
+AND = r"(?:and|&|\+|/|plus|as\s+well\s+as)"
+ITEM = r"(?:\(?\d{1,2}[.)]|[-*\u2022\u2013])"
+BREAK = rf"""
+    [,;]?\s+(?:{AND}|or|but)\s+(?:also\s+)?(?={CLAUSE})
+  | (?:(?<=[?;])|;)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?={CLAUSE}|{TELL}|(?:{IS}|{DO})\s+\S)
     # After a question mark, anything that ends in another one is a question too.
-  | (?<=\?)\s+(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
-  | [,;]?\s+and\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
-  | (?P<comma>,)?\s+and\s+(?:also\s+)?(?P<subject>(?=(?:{IS})\s))
+  | (?<=\?)\s+(?:{ITEM}\s+)?(?:(?:and|or|but|also)\s+)*(?=[^?]*[\w\ufffc][^?]*\?)
+  | (?<=\?)(?=(?-i:Wh|How|Is|Are|Can|Do|Explain|Describe|Show|Tell)\w*\s)
+  | [,;]?\s+{AND}\s+(?:(?:also|then)\s+)*(?P<command>(?={COMMAND}))
+  | (?P<comma>,)?\s+{AND}\s+(?:also\s+)?(?P<subject>(?=(?:{IS})\s))
     # "Which class streams events, how do I use it?"
   | (?P<splice>,)\s+(?=(?:what|who|why|how|when|where)\s+(?:{IS}|{DO})\s+
         (?:(?:{PRONOUN}|{DET})\b|{NAME}))
-    """,
+    # A new sentence, a new line or a dash. These also follow background, so they only count
+    # after something was asked.
+  | (?P<loose>(?<=[.!])\s+|\s*\n\s*(?:{ITEM}\s+)?|\s+(?:--?|[\u2013\u2014])\s+)
+        (?:(?:and|or|but|also)\s+)*(?={START})
+"""
+NUMBERED = re.compile(rf"\s+{ITEM}\s+(?={START}) | {BREAK}", FLAGS)
+BREAK = re.compile(BREAK, FLAGS)
+FIRST_ITEM = re.compile(rf"\s*{ITEM}\s+")
+LIST_LINE = re.compile(rf"(?:^|\n)[ \t]*{ITEM}[ \t]+")
+# Something was asked: at the start, after a lead-in, or in an earlier sentence.
+ASKED = re.compile(
+    rf"""(?:^\W*(?:{ITEM}\s+)?|[.!?:\n]\s*)(?:{COMMAND}|(?:{IS}|{DO})\s
+      |(?:which|what|who|why|how|(?:what|who|how|where|when)s|(?:when|where)\s+(?:{IS}|{DO}))\b)
+    |,\s+(?:(?:what|who|why|how|when|where)\s|(?:{IS}|{DO})\s)""",
+    FLAGS,
+)
+# "Can you tell me" and "what does the page say about" go on in the next line.
+UNFINISHED = re.compile(
+    r"""\b(?:tell|show|explain|describe|know|see|understand|wonder|ask|say|me|us|about|of|and|or|but
+    |the|an?|to|if|explains|shows|says)\W*$""",
+    FLAGS,
+)
+SHORT_FORM = re.compile(r"\b(?:e\.g|i\.e|etc|vs|approx)\.$", re.IGNORECASE)
+# Word order that can't continue the line before it. "Which explains uploads" could.
+INVERTED = re.compile(
+    rf"""(?:which|what|who|why|how|when|where)\s+(?:\S+\s+)?(?:{IS}|{DO}|to)\b
+      | (?:what|who|how|where|when)['\u2019]?s\b | {TELL} | (?:{DO})\s
+      | (?:{IS})\s+(?:(?:{PRONOUN})\b|{NAME})""",
     FLAGS,
 )
 # "How and why" and "can and should" are one request with two question words.
 # "What does it do and how" is two, because a verb and a question word don't pair up.
 PAIRED = tuple(
-    re.compile(rf"\b(?:{words})\s+(?:and|or|but)\s+(?:{words})\b", re.IGNORECASE)
+    re.compile(rf"\b(?:{words})\s+(?:{AND}|or|but)\s+(?:{words})\b", re.IGNORECASE)
     for words in (
         "which|what|when|where|who|why|how",
         "can|could|should|will|would|is|are",
@@ -72,12 +103,15 @@ COMPLETE = re.compile(
         (?:where|when|why|how|(?:which|what)\s+\S+(?=\s+(?:do|does|did)\b))?\s*
         (?:{IS}|{DO})\s+\S
       | (?:what|who)\s+(?:{IS}|{DO})\s+(?!\w+ed\b)\S
+      | (?:what|who|how|where|when)['\u2019]?s\s+\S
     )""",
     FLAGS,
 )
 RELATIVE = re.compile(r"\s(?:that|which|who)\s", re.IGNORECASE)
 ASKS = re.compile(
-    rf"\W*(?:(?:which|what|who|why|how|{IS}|{DO})\b|(?:when|where)\s+(?:{IS}|{DO})\b)", FLAGS
+    rf"""\W*(?:(?:which|what|who|why|how|(?:what|who|how|where|when)s|{IS}|{DO})\b
+      |(?:when|where)\s+(?:{IS}|{DO})\b)""",
+    FLAGS,
 )
 # "…, which exception handles …" is a second question or a remark about the first one.
 EITHER = re.compile(
@@ -99,7 +133,9 @@ VERBS = r"""(?:add|allow|apply|attach|catch|choose|configure|connect|convert|cop
   |declare|define|delete|deploy|disable|enable|ensure|exclude|extract|fetch|generate|get|handle
   |hide|ignore|include|inject|install|make|merge|modify|omit|override|parse|pass|prevent|protect
   |provide|put|raise|receive|register|remove|rename|render|replace|require|restrict|retrieve
-  |reuse|send|serialize|serve|set|skip|specify|transform|turn|validate|verify|wrap)"""
+  |reuse|send|serialize|serve|set|skip|specify|transform|turn|validate|verify|wrap
+  |return(?!\s+(?:type|value|annotation|model|statement|code)s?\b)
+  |upload(?!\s+(?:size|limit|speed|time|path|folder|directory|progress)))"""
 NOT_VERBS = rf"""(?:{DET}|{PRONOUN}|{IS}|{DO}|has|have|had|be|not|no|only|also|then|both|either
   |all|any|each|every|some|in|on|at|by|for|from|to|with|without|of|as|into|onto|across|between
   |under|over|inside|outside|before|after|during|within|through|via|per|against|around|until
@@ -217,11 +253,59 @@ def new_subject(piece, rest, comma):
     return True if comma or not re.search(rf"\b(?:{IS})\b", piece, re.IGNORECASE) else None
 
 
+def after_asking(piece, rest):
+    """Decide whether a new sentence or line asks something else. None means that it's unclear."""
+    if not ASKED.search(piece) or SHORT_FORM.search(piece):
+        return False
+    if piece[-1:] in ".!?:":
+        return True
+    if UNFINISHED.search(piece):
+        return False
+    if INVERTED.match(rest) or (rest[:1].isupper() and re.match(CLAUSE, rest, FLAGS)):
+        return True
+    return None if re.match(CLAUSE, rest, FLAGS) else False
+
+
+def sections(text):
+    """Take a list apart, line by line. Its opening belongs to every item."""
+    marks = list(LIST_LINE.finditer(text))
+    if len(marks) < 2:
+        return [(0, len(text))]
+    ends = [mark.start() for mark in marks[1:]] + [len(text)]
+    items = [(mark.end(), end) for mark, end in zip(marks, ends, strict=True)]
+    # Text after the last item is not part of it.
+    start, end = items[-1]
+    after = text.find("\n", start, end)
+    rest = (after, end) if after >= 0 and text[after:end].strip() else None
+    if rest:
+        items[-1] = (start, after)
+    opening = text[: marks[0].start()].rstrip()
+    if any(re.match(START, text[a:b].lstrip(), FLAGS) for a, b in items):
+        own = ASKED.search(opening) and not opening.endswith(":")
+        return [*([(0, len(opening))] if own else []), *items, *([rest] if rest else [])]
+    shared = rf"(?:{DO})\s+(?:i|we|you)\W*$|\b(?:{IS}|{DO})\s+(?:these|the\s+following|each)\b"
+    if not rest and ASKED.search(opening) and re.search(shared, opening, FLAGS):
+        return items
+    return [(0, len(text))]
+
+
 def clauses(text, unsure=None):
     """Separate questions and commands. Add the places that could be read both ways to `unsure`."""
+    for start, end in sections(text):
+        for a, b in _clauses(text[start:end], unsure):
+            yield start + a, start + b
+
+
+def _clauses(text, unsure):
     start = 0
-    for match in BREAK.finditer(text):
+    for match in (NUMBERED if FIRST_ITEM.match(text) else BREAK).finditer(text):
         piece = text[start : match.start()]
+        if match["loose"] is not None:
+            new = after_asking(piece, text[match.end() :])
+            if new is None and unsure is not None:
+                unsure.append(match.start())
+            if not new:
+                continue
         word = re.search(r"\w*$", text[: match.start()]).start()
         if any(pair.match(text, word) for pair in PAIRED):
             continue
@@ -286,7 +370,10 @@ def targets(text, start, end):
 def split_requests(question: str) -> list[Request]:
     text = mask(question)
     found = []
-    for clause in clauses(text):
+    parts = list(clauses(text))
+    if len(parts) > 1 and (number := FIRST_ITEM.match(text, *parts[0])):
+        parts[0] = number.end(), parts[0][1]
+    for clause in parts:
         for step in actions(text, *clause):
             for start, end in targets(text, *step):
                 while start < end and question[start] in EDGE:

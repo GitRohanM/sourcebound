@@ -1296,3 +1296,17 @@ def test_route_context_an_empty_selection_is_still_named_first(caplog):
 def test_route_context_blank_and_oversized_questions_never_reach_the_workflow(question):
     with pytest.raises(ValidationError):
         Query(question=question, expected_revision=SCOPE.revision)
+
+
+@pytest.mark.parametrize("joint", ["\n", ". ", " & ", "\n2. "])
+@pytest.mark.parametrize("reply", ["complete", "omitted"])
+def test_separators_never_turn_half_an_answer_into_a_whole_one(joint, reply, passages, caplog):
+    first, second = "Which response class streams events", "Which exception handles invalid bodies"
+    lead = "1. " if "2." in joint else ""
+    grade = [decision(first), {**decision(second), "request": 2}][: 2 if reply == "complete" else 1]
+    answer = {"claims": [{"text": "Both facts.", "references": [0, 1]}]}
+    replies = [sdk_reply(json.dumps({"parts": grade})), sdk_reply(json.dumps(answer))]
+    events, log, _ = simulate(passages, replies, caplog, question=lead + first + joint + second)
+    wanted = ("answered", 3) if reply == "complete" else ("grader", 2)
+    assert (log["outcome"], log["usage"]["calls"]) == wanted
+    assert any(e.type == "claim" for e in events) == (reply == "complete")
