@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 import tomllib
@@ -154,6 +155,16 @@ def test_uploads_leave_out_keys_and_private_records(tmp_path):
     )
     assert skipped(needed) == set()
     assert all((ROOT / path).is_file() for path in needed)
+    # The build also checks the types of test files, so their imports have to be there too.
+    web = ROOT / "apps/web"
+    imported = {
+        (path.parent / name).resolve()
+        for path in (web / "src").rglob("*.ts*")
+        for name in re.findall(r'from "(\.\.?/[^"]+\.json)"', path.read_text(encoding="utf8"))
+    }
+    outside = {p.relative_to(ROOT).as_posix() for p in imported if web not in p.parents}
+    assert "evals/data/attribution.json" in outside
+    assert skipped(sorted(outside)) == set()
 
 
 @pytest.mark.parametrize(
