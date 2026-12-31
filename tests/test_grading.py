@@ -953,11 +953,23 @@ PAIRS = {
         ("explain how to handle invalid bodies", *HANDLES),
     ),
 }
+# No frozen page says whether OpenAPI is on by default, so only this invented passage does.
+INVENTED = "Invented for a test. OpenAPI is enabled by default."
+for pair, joint in (("with-comma", ", and "), ("without-comma", " and ")):
+    PAIRS[pair] = (
+        f"What is the Swagger UI URL{joint}is OpenAPI enabled by default?",
+        ("the Swagger UI URL", "first-steps", "interactive-api-docs", "http://127.0.0.1:8000/docs"),
+        ("OpenAPI enabled by default", "first-steps", "invented", INVENTED),
+    )
 
 
 @pytest.fixture(scope="module")
 def library():
-    return {(page.source, p.anchor): (page.url, p) for page in read_pages() for p in page.passages}
+    found = {(page.source, p.anchor): (page.url, p) for page in read_pages() for p in page.passages}
+    assert not any(INVENTED in p.body for _, p in found.values())
+    url = found["first-steps", "interactive-api-docs"][0]
+    invented = SimpleNamespace(id="f" * 64, heading="Invented", body=INVENTED)
+    return found | {("first-steps", "invented"): (url, invented)}
 
 
 def ask_pair(name, library, caplog, change, *, cite=(0, 1), **options):
@@ -1225,3 +1237,34 @@ def test_a_cancelled_charge_leaves_nothing_to_spend():
 def test_an_outage_is_no_other_kind_of_failure():
     """Search and writing have fallbacks for these. A storage failure must reach neither."""
     assert not issubclass(StorageFailure, (Quota, RuntimeError, ValueError, TimeoutError))
+
+
+def test_compound_coverage_is_the_same_with_and_without_a_comma(library, caplog):
+    for name in ("with-comma", "without-comma"):
+        instruction, data, schema = grading_task(PAIRS[name][0], [])
+        assert schema is RequestAssessment and "EVERY request number" in instruction
+        assert data["requests"] == [
+            (1, "What is the Swagger UI URL"),
+            (2, "is OpenAPI enabled by default?"),
+        ]
+        caplog.clear()
+        events, log, _ = ask_pair(name, library, caplog, lambda g: g)
+        assert (log["outcome"], log["usage"]["calls"], log["rewrites"]) == ("answered", 3, 0)
+        [claim] = [e for e in events if e.type == "claim"]
+        for (*_, quote), citation in zip(PAIRS[name][1:], claim.citations, strict=True):
+            assert quote in citation.quote
+
+
+def test_compound_coverage_declines_when_the_real_pages_say_nothing(library, caplog):
+    """The frozen pages give the address, but not the default."""
+    unsupported = lambda g: [g[0], {**g[1], "evidence": []}]
+    events, log, _ = ask_pair("without-comma", library, caplog, unsupported)
+    assert (log["outcome"], log["usage"]["calls"]) == ("abstained", 2)
+    assert "OpenAPI enabled by default" in events[-1].message
+
+
+def test_compound_coverage_an_ambiguous_question_costs_nothing(passages, caplog):
+    question = "Which setting is required and is OpenAPI enabled by default?"
+    events, log, _ = simulate(passages, [], caplog, question=question)
+    assert log["outcome"] == "clarification" and "own sentence" in events[-1].message
+    assert (log["usage"]["calls"], log["admissions"], log["searches"]) == (0, 0, [])
