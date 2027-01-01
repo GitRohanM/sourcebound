@@ -28,6 +28,8 @@ htmlcov/
 node_modules/
 .next/
 next-env.d.ts
+# The dev server writes this file each time it starts.
+/apps/web/AGENTS.md
 .vercel/
 out/
 dist/
