@@ -205,6 +205,23 @@ POLITE = re.compile(
     [ \t,]*(?:[.!?;]+(?=\s|$)|\s*$|(?=\n))""",
     FLAGS,
 )
+# The app answers "show me an example" with code from the docs, so it has to notice the wish. "For
+# example" and "in the chat stream example" only mention one, and a "status code" is a number.
+SAMPLE = r"(?:examples?|samples?|snippets?)"
+KIND = r"(?:an?|some|any|one|more|short|small|simple|quick|full|complete|basic|clear|minimal|working|python|code)"
+WANTS_CODE = re.compile(
+    rf"""\b(?:show|give|see|provide|share|need|want|have|include|write|send)\b
+        (?:\s+(?!(?:the|this|that|these|those|for)\b)[\w'\u2019-]+){{0,5}}?\s+{SAMPLE}\b
+      | \b(?:with|using|by|{KIND})\s+(?:{KIND}\s+)*{SAMPLE}\b
+      | \b(?:show|give|see|provide|share|write|send)\s+(?:me\s+|us\s+)?(?:(?:the|{KIND})\s+)*code\b
+        (?!\s+(?!(?:for|that|to|of|please)\b)\w)
+      | ^\W*{SAMPLE}\s+(?:of|for)\b""",
+    FLAGS,
+)
+JOINS = re.compile(r"(?:\s*[,;.?!\n]\s*|\s+)(?:(?:and|also|but|plus)\s+)*", re.IGNORECASE)
+WITH_SAMPLE = re.compile(
+    rf"\s+(?:with|using)\s+(?:{KIND}\s+)*{SAMPLE}(?:\s+please)?\W*$", re.IGNORECASE
+)
 # The question mark in "/items?is active=true" belongs to the address. After "/docs?is it public"
 # a question follows, because it names what it asks about.
 ADDRESS = re.compile(r"(?:^|\s)(?:https?://|[/?])\S*$", re.IGNORECASE)
@@ -592,3 +609,32 @@ def unclear(question: str) -> str | None:
     if unsure or any(ASKS.match(piece) and EITHER.search(piece) for piece in pieces):
         return "Please write each question as its own sentence, then ask again."
     return None
+
+
+def wants_code(question: str) -> bool:
+    return bool(WANTS_CODE.search(mask(question)))
+
+
+def without_sample(question: str) -> str:
+    """Drop a closing "can you show me an example?". The app finds that code without the model."""
+    text = mask(question).rstrip()
+    end = None
+    if ending := WITH_SAMPLE.search(text):
+        end = ending.start()
+    else:
+        for join in JOINS.finditer(text):
+            polite = POLITE.match(text, join.end())
+            # "And describe it" can be one of the things that the question is about.
+            if (
+                polite
+                and polite.end() == len(text)
+                and WANTS_CODE.search(polite.group())
+                and not re.search(r"\b(?:explain|describe)\b", polite.group(), re.IGNORECASE)
+            ):
+                mark = re.match(r"\s*[.?!]", join.group())
+                end = join.start() + (mark.end() if mark else 0)
+                break
+    # Without a question of its own before it, the ending is the question.
+    if end is None or not ASKED.search(text[:end]) or not named(text[:end]):
+        return question
+    return question[:end].rstrip(EDGE)

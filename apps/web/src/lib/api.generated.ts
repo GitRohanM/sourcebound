@@ -202,6 +202,7 @@ export interface components {
              * @enum {integer}
              */
             attempt: 1 | 2;
+            example?: components["schemas"]["Example"] | null;
             /** Message */
             message: string;
             /**
@@ -260,6 +261,20 @@ export interface components {
              * @constant
              */
             version: 1;
+        };
+        /**
+         * Example
+         * @description Code from a cited passage, exactly as the docs have it.
+         */
+        Example: {
+            /** Code */
+            code: string;
+            /** End */
+            end: number;
+            /** Passage Id */
+            passage_id: string;
+            /** Start */
+            start: number;
         };
         /** Feedback */
         Feedback: {
@@ -531,6 +546,7 @@ export interface operations {
         parameters: {
             query?: {
                 timeout_evidence?: boolean;
+                examples?: boolean;
             };
             header?: never;
             path?: never;

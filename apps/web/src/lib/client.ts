@@ -108,6 +108,7 @@ export async function ask(
   pilotToken?: string, timeoutEvidence = false,
 ) {
   const url = new URL("/api/v1/query/stream", baseUrl);
+  url.searchParams.set("examples", "true");
   if (timeoutEvidence) url.searchParams.set("timeout_evidence", "true");
   const response = await fetch(url, {
     method: "POST", signal, redirect: "error", cache: "no-store", credentials: "omit",

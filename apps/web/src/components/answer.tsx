@@ -1,10 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { ExternalLink, FileText, CircleAlert, SearchX } from "lucide-react";
+import { CodeXml, ExternalLink, FileText, CircleAlert, SearchX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import Markdown from "react-markdown";
-import { evidenceFor, type Citation, type Passage, type TurnState } from "@/lib/events";
+import { evidenceFor, type Citation, type Example, type Passage, type TurnState } from "@/lib/events";
 import { pageTitle } from "@/lib/replay";
 import type { Entry } from "@/lib/conversation";
 import { NewTab } from "./new-tab";
@@ -55,6 +55,20 @@ function Evidence({ turn, citation, provider, elapsed }: {
     </dl>
     <p className="mt-4 text-sm">The highlighted text matches the saved quote. Check whether it supports the claim.</p>
   </Sheet>;
+}
+
+function DocsCode({ passage, example }: { passage: Passage; example: Example }) {
+  const { passage_id, start, end, code } = example;
+  const { url } = evidenceFor(passage, { passage_id, start, end, quote: code });
+  return <figure className="docs-code">
+    <figcaption>
+      <span><CodeXml size={16} /> <strong>Code from the docs</strong></span>
+      <a className="link" href={url} target="_blank" rel="noopener noreferrer">
+        {passage.heading}<NewTab /> <ExternalLink size={14} />
+      </a>
+    </figcaption>
+    <pre tabIndex={0}><Python code={code} /></pre>
+  </figure>;
 }
 
 export function ClaimText({ text }: { text: string }) {
@@ -125,6 +139,7 @@ export function Answer({ turn, elapsed, failure, recorded = false }:
   const end = turn.terminal;
   const outcome = typeof end === "object" && end.type === "done" ? end.outcome : undefined;
   const quotes = typeof end === "object" && end.type === "error" ? end.excerpts : undefined;
+  const example = typeof end === "object" && end.type === "done" ? end.example : undefined;
   const message = notice(turn, failure, recorded);
   return <div className="answer">
     {turn.claims.map(claim => <div key={claim.seq} className="claim">
@@ -134,7 +149,10 @@ export function Answer({ turn, elapsed, failure, recorded = false }:
         citation={ref} elapsed={elapsed} />)}
     </div>)}
     {!end && !failure && <p role="status">{stages[turn.stage ?? "prepare"]}…</p>}
-    {message && <div className="notice" role="status">
+    {example && <DocsCode example={example}
+      passage={turn.retrieval!.passages.find(p => p.id === example.passage_id)!} />}
+    {message && outcome === "answered" && <p className="code-note">{message}</p>}
+    {message && outcome !== "answered" && <div className="notice" role="status">
       {outcome ? <SearchX /> : <CircleAlert />}
       <div><strong>{quotes ? "Source quotes only" :
         outcome === "abstained" ? "Missing evidence" : outcome === "clarification"

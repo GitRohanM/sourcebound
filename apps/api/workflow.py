@@ -13,7 +13,7 @@ from langsmith import tracing_context
 from psycopg import Error as DatabaseError
 from psycopg_pool import PoolTimeout
 
-from .contracts import Claim, Done, Error, Passage, Query, Retrieval, Status
+from .contracts import Claim, Done, Error, Example, Passage, Query, Retrieval, Status
 from .database import Scope
 from .evidence import (
     UNTRUSTED,
@@ -26,9 +26,10 @@ from .evidence import (
     timeout_excerpts,
     validate_answer,
 )
+from .examples import find_example
 from .grading import GradeIssue, GradingError
 from .providers import Quota, Retryable, StorageFailure
-from .requests import Route, route, unclear
+from .requests import Route, route, unclear, wants_code, without_sample
 
 LOG = logging.getLogger("uvicorn.error.sourcebound")
 # The web client stops waiting after 90 s. Leave room for auth, catalog, recording and delivery.
@@ -38,6 +39,9 @@ CLOSING = set()
 STANDALONE = (
     "Please ask this as a complete question that names the topic. "
     "A follow-up needs more calls than your allowance has left. No calls were used."
+)
+NO_CODE = (
+    "The cited passages have no complete code example. Open a citation to read more of the page."
 )
 IDENTIFIERS = re.compile(r"--[\w-]+|\x60[^\x60]+\x60|\b\w+_\w+\b|\b[A-Z]\w*[A-Z]\w*\b")
 
@@ -58,6 +62,8 @@ class State(TypedDict, total=False):
     message: str
     provider: str
     claims: list
+    show_code: bool
+    example: Example | None
 
 
 def finish(outcome, message):
@@ -123,8 +129,12 @@ class Workflow:
             saved = self.store.saved_vector(scope, query, text)
             if not await self.model.admit(text, scope.encoder, cached=saved is not None):
                 raise Quota
+        # The app shows the docs' code by itself. If the model looked for it too, it could only
+        # describe the code in a sentence, or decline when no line says "example".
+        show = state["show_code"] and (wants_code(query.question) or wants_code(text))
         return {
-            "question": text,
+            "question": without_sample(text) if show else text,
+            "show_code": show,
             "search_text": text,
             "saved_vector": saved,
             "next_stage": "retrieve",
@@ -185,9 +195,15 @@ class Workflow:
         claims = validate_answer(
             Answer.model_validate(answer), state["grade"], state["selected"], state["scope"]
         )
-        return {"provider": provider, "claims": claims, **finish("answered", "")}
+        result = {"provider": provider, "claims": claims}
+        if not state["show_code"]:
+            return {**result, **finish("answered", "")}
+        example = find_example(state["question"], claims, state["selected"])
+        return {**result, "example": example, **finish("answered", "" if example else NO_CODE)}
 
-    async def events(self, query, scope, request_id, *, tester=None, timeout_evidence=False):
+    async def events(
+        self, query, scope, request_id, *, tester=None, timeout_evidence=False, examples=False
+    ):
         start = perf_counter()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + BETA_WORKFLOW_SECONDS if tester is not None else None
@@ -201,6 +217,7 @@ class Workflow:
             rows=[],
             search="none",
             next_stage="prepare",
+            show_code=examples,
         )
         seq = 0
         sent_retrieval = False
@@ -296,7 +313,9 @@ class Workflow:
                 yield claim
             outcome = state["outcome"]
             await record()
-            yield event(Done, outcome=outcome, message=state["message"])
+            yield event(
+                Done, outcome=outcome, message=state["message"], example=state.get("example")
+            )
         except Exception as exc:  # noqa: BLE001 - a connected stream needs a safe terminal event
             # Never expose SDK messages, prompts or the original input on the wire.
             stage = state["next_stage"]

@@ -120,3 +120,27 @@ test("accepts one passage for each of eight parts and no more", () => {
   expect(eventSchema.safeParse({ ...event, passages: passages.slice(1) }).success).toBe(true);
   expect(eventSchema.safeParse({ ...event, passages }).success).toBe(false);
 });
+
+test("code from the docs must match a cited passage exactly", async () => {
+  const text = sample[1]!.passages![0]!.text;
+  const ref = sample[3]!.citations![0]!;
+  const example = { passage_id: ref.passage_id, start: ref.start, end: ref.end, code: ref.quote };
+  const read = (done: object) =>
+    consume(stream([...sample.slice(0, -1), { ...sample.at(-1), ...done }]), id, query, new AbortController().signal, () => {});
+  expect(Array.from(text).slice(example.start, example.end).join("")).toBe(example.code);
+  expect((await read({ example })).terminal).toMatchObject({ outcome: "answered", example });
+  for (const patch of [{ code: "invented" }, { start: 0 }, { end: 9999 }, { passage_id: "4".repeat(64) }]) {
+    expect((await read({ example: { ...example, ...patch } })).terminal).toBe("interrupted");
+  }
+});
+
+test("asks for code from the docs, which older services ignore", async () => {
+  const post = vi.fn(async (_: URL) => new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", post);
+  try {
+    await expect(ask("https://example.org", query, new AbortController().signal, vi.fn())).rejects.toThrow("503");
+    expect(post.mock.calls[0]![0].searchParams.get("examples")).toBe("true");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
