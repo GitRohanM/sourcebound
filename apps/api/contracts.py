@@ -11,6 +11,8 @@ Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 
 # A question has at most eight parts. With room for one passage each, none has to be dropped.
 MAX_PASSAGES = 8
+# The longest code example to show. Anything longer is a whole file, not an example.
+MAX_CODE = 3000
 
 
 class Strict(BaseModel):
@@ -93,6 +95,15 @@ class Citation(Span):
     id: str = Field(pattern=r"^c[1-9]\d*$")
 
 
+class Example(Strict):
+    """Code from a cited passage, exactly as the docs have it."""
+
+    passage_id: Digest
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    code: str = Field(min_length=1, max_length=MAX_CODE)
+
+
 class Envelope(Strict):
     version: Literal[1] = 1
     request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
@@ -125,6 +136,8 @@ class Done(Envelope):
     type: Literal["done"] = "done"
     outcome: Literal["answered", "abstained", "clarification"]
     message: str
+    # Omitted unless the client asked for it, so older strict clients keep working.
+    example: Example | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class Error(Envelope):

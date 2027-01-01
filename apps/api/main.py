@@ -292,7 +292,9 @@ def create_app(settings=None, *, store=None, model_factory=None):
         },
     )
     async def stream(
-        resolved: Annotated[tuple, Depends(resolve)], timeout_evidence: bool = False
+        resolved: Annotated[tuple, Depends(resolve)],
+        timeout_evidence: bool = False,
+        examples: bool = False,
     ) -> AsyncIterator[Event]:
         database = api.state.store
         query, scope, request_id, tester = resolved
@@ -304,7 +306,12 @@ def create_app(settings=None, *, store=None, model_factory=None):
             model = Fixture()
         workflow = Workflow(database, model, corrective=config.corrective, timeout=config.timeout)
         async for item in workflow.events(
-            query, scope, request_id, tester=tester, timeout_evidence=timeout_evidence
+            query,
+            scope,
+            request_id,
+            tester=tester,
+            timeout_evidence=timeout_evidence,
+            examples=examples,
         ):
             yield item
 

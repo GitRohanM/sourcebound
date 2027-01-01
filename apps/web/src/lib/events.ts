@@ -18,6 +18,10 @@ const citation = z.strictObject({
   id: z.string().regex(/^c[1-9]\d*$/), passage_id: digest, quote: limitedText(600),
   start: z.number().int().nonnegative(), end: z.number().int().positive(),
 });
+const example = z.strictObject({
+  passage_id: digest, code: limitedText(3000),
+  start: z.number().int().nonnegative(), end: z.number().int().positive(),
+});
 const envelope = {
   request_id: z.string().regex(/^[a-f0-9]{32}$/), revision: digest, attempt,
   version: z.literal(1), seq: z.number().int().positive(),
@@ -38,6 +42,7 @@ export const eventSchema = z.discriminatedUnion("type", [
   z.strictObject({
     ...envelope, type: z.literal("done"),
     outcome: z.enum(["answered","abstained","clarification"]), message: z.string(),
+    example: example.optional(),
   }),
   z.strictObject({
     ...envelope, type: z.literal("error"), incomplete: z.boolean(),
@@ -50,8 +55,9 @@ export type StreamEvent = z.infer<typeof eventSchema>;
 export type Query = Schema["Query"];
 export type Passage = Schema["Passage"];
 export type Citation = Schema["Citation"];
+export type Example = Schema["Example"];
 
-export function evidenceFor(p: Passage, ref: Citation) {
+export function evidenceFor(p: Passage, ref: Omit<Citation, "id">) {
   // Python slices Unicode code points. JavaScript String.slice indexes UTF-16 units.
   const points = Array.from(p.text);
   const quote = points.slice(ref.start, ref.end).join("");
@@ -128,6 +134,14 @@ export function reduceTurn(state: TurnState, action: StreamEvent | "cancelled" |
     case "done":
       if (!state.retrieval || (event.outcome === "answered") !== Boolean(state.claims.length)) {
         throw new Error("Inconsistent answer");
+      }
+      if (event.example) {
+        const { passage_id, start, end, code } = event.example;
+        const p = state.retrieval.passages.find(p => p.id === passage_id);
+        if (!p || !state.claims.some(c => c.citations.some(ref => ref.passage_id === passage_id))) {
+          throw new Error("Code from an uncited passage");
+        }
+        evidenceFor(p, { passage_id, start, end, quote: code });
       }
       return { ...next, terminal: event };
     case "error":

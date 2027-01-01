@@ -213,6 +213,16 @@
             "title": "Attempt",
             "type": "integer"
           },
+          "example": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Example"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -337,6 +347,41 @@
           "incomplete"
         ],
         "title": "Error",
+        "type": "object"
+      },
+      "Example": {
+        "additionalProperties": false,
+        "description": "Code from a cited passage, exactly as the docs have it.",
+        "properties": {
+          "code": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "end": {
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "passage_id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Passage Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passage_id",
+          "start",
+          "end",
+          "code"
+        ],
+        "title": "Example",
         "type": "object"
       },
       "Feedback": {
@@ -897,6 +942,16 @@
             "schema": {
               "default": false,
               "title": "Timeout Evidence",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "examples",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Examples",
               "type": "boolean"
             }
           }

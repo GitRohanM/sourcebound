@@ -157,6 +157,12 @@ footer.frame, footer.frame .link { font-size: .86rem; }
 .source-quote { margin: 1rem 0; border-left: 3px solid var(--brand); padding-left: 1rem; min-width: 0; overflow-wrap: anywhere; }
 .source-quote figcaption { font-size: .88rem; font-weight: 650; color: var(--brand); }
 .source-quote blockquote { margin-top: .4rem; white-space: pre-wrap; font: .94rem/1.6 ui-monospace, monospace; }
+.docs-code { margin-top: 1.3rem; min-width: 0; border: 1px solid var(--rule); border-radius: .7rem; overflow: hidden; }
+.docs-code figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem 1rem; padding: .6rem 1rem; font-size: .88rem; background: var(--color-tint); border-bottom: 1px solid var(--rule); }
+.docs-code figcaption span { display: inline-flex; align-items: center; gap: .45rem; color: var(--brand); }
+.docs-code figcaption .link { font-size: inherit; }
+.docs-code pre { margin: 0; overflow-x: auto; padding: 1rem; background: var(--paper); font: .86rem/1.5 ui-monospace, monospace; }
+.code-note { margin-top: 1rem; font-size: .92rem; color: var(--muted); }
 .allowance { display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; padding: .55rem .85rem; margin-top: .8rem; background: var(--color-tint); border-radius: .6rem; }
 .allowance p { flex: 1 1 16rem; line-height: 1.45; }
 .allowance button { min-height: 2.6rem; }

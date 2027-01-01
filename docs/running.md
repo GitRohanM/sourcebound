@@ -147,6 +147,8 @@ The answer arrives as JSON events. The [OpenAPI schema](../apps/api/openapi.json
 | `done` | The end of an answer, a refusal or a request for clarification |
 | `error` | A failure. The browser never sends the question again by itself |
 
+With `?examples=true`, a question that asks for an example also gets code in `done`. The server copies one complete Python block from a cited passage, and the browser checks that it matches. Gemini neither picks nor writes it. If the cited passages have no complete block, the message says so.
+
 ## Configuration
 
 Nothing loads an environment file, so set variables in your shell. [.env.example](../.env.example) lists the common ones.

@@ -95,7 +95,7 @@ uv run --locked --all-extras python -m scripts.beta revoke tester-01
 - Send the code and the preview link separately. The code opens the API, and the preview has its own sign-in.
 - Invite only adults you know. Tell them that Google may review what they type to improve its models, so nothing personal or confidential belongs there.
 
-Testers choose **Live**, enter their code and ask. They can check their allowance and rate each answer. If writing times out after the evidence check, they see the quotes that were found. The browser never sends a question again by itself.
+Testers choose **Live**, enter their code and ask. They can check their allowance and rate each answer. If writing times out after the evidence check, they see the quotes that were found. If they ask for an example, the docs' own code appears under the answer. The browser never sends a question again by itself.
 
 ## Read the report
 
