@@ -27,7 +27,9 @@ Each row links to the pull requests with the full change.
 | Results that explain themselves | Every claim on the site comes from the saved result it describes, and the tests check that | [#40](https://github.com/GitRohanM/sourcebound/pull/40), [#45](https://github.com/GitRohanM/sourcebound/pull/45), [#46](https://github.com/GitRohanM/sourcebound/pull/46), [#53](https://github.com/GitRohanM/sourcebound/pull/53) |
 | Outages and small fixes | An outage no longer looks like an empty allowance, Back and Forward work with open sources, and charts explain themselves without JavaScript | [#39](https://github.com/GitRohanM/sourcebound/pull/39), [#41](https://github.com/GitRohanM/sourcebound/pull/41), [#49](https://github.com/GitRohanM/sourcebound/pull/49), [#54](https://github.com/GitRohanM/sourcebound/pull/54) |
 | Automatic releases | Merging into `main` updates the public site, the private site and the API | [#56](https://github.com/GitRohanM/sourcebound/pull/56), [#57](https://github.com/GitRohanM/sourcebound/pull/57) |
-| Fewer wrong refusals | Polite endings stay with their question, and every supported part keeps its passage | [#58](https://github.com/GitRohanM/sourcebound/pull/58) |
+| Fewer wrong refusals | Polite endings stay with their question, web addresses stay whole, and every supported part keeps its passage | [#58](https://github.com/GitRohanM/sourcebound/pull/58), [#60](https://github.com/GitRohanM/sourcebound/pull/60) |
+| Database releases | A job that checks each database change and search index before publishing it. It stays off until it's needed | [#59](https://github.com/GitRohanM/sourcebound/pull/59) |
+| Code examples | Someone who asks for an example sees the docs' own code under the answer | [#61](https://github.com/GitRohanM/sourcebound/pull/61) |
 
 ## What changed along the way
 
@@ -54,6 +56,8 @@ Each row links to the pull requests with the full change.
 **Half an answer can look complete.** Asked two things at once, the grader could return evidence for one, and the app showed that as the whole answer. The server now counts the requests itself. Finding them by rule took several rounds, because people join questions with commas, new lines, "&" and lists.
 
 **A rule can be too eager.** The same rules then counted "can you show me an example?" as a second question, and a missing example could cost the whole answer. Endings like that now stay with the question. Each new rule needs tests for what it must leave alone, not only for what it should catch.
+
+**A correct answer can still miss the point.** Asked live for an example, the app named the right class, then listed three imports in a sentence. Every quote matched, but there was no example, because answers are plain sentences. Now the server copies a complete block of code from the cited page, and Gemini isn't asked for one.
 
 **A retry can hide a failure.** When a rate limit stopped a scored question, the recorder saved nothing, so the next session could ask it again and keep only the success. Now the first result counts, whatever it is.
 
